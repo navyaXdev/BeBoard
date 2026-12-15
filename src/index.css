@@ -4,16 +4,32 @@
   --font-hud-heading: 'Oswald', Impact, sans-serif;
   --font-hud-data: 'Barlow Condensed', system-ui, sans-serif;
   --font-hud-note: 'Caveat', cursive;
+
+  /* Shared Case-Paper UI tokens (used by dossier tab, Size panel, toolbar & Field Controls) */
   --hud-paper: #D8C49A;
-  --hud-paper-light: #E6D6B4;
-  --hud-paper-edge: #A98E62;
+  --hud-paper-top: #E3D2AC;
+  --hud-paper-bottom: #CEB88B;
+  --hud-paper-border: #7C6343;
+  --hud-paper-stitch: #8A6F4D;
+
   --hud-ink: #2B2118;
-  --hud-ink-soft: #574433;
-  --hud-leather: #2A1D14;
-  --hud-leather-deep: #170F0A;
-  --hud-brass: #B08D57;
-  --hud-brass-bright: #D6B479;
-  --hud-brass-dark: #7B5E32;
+  --hud-ink-soft: #5B4735;
+  --hud-ink-disabled: #B9A57C;
+
+  --hud-key-bg: #EADBB8;
+  --hud-key-top: #F2E6C8;
+  --hud-key-hover: #F3E7C8;
+  --hud-key-hover-top: #F8EED6;
+  --hud-key-shadow: #6D563B;
+  --hud-key-disabled-bg: #DFCEAA;
+
+  --hud-leather: #1F1812;
+  --hud-leather-top: #2E241B;
+  --hud-leather-deep: #120D09;
+  --hud-brass: #C9A46A;
+  --hud-brass-bright: #E0BC7C;
+  --hud-brass-cream: #EAD9B0;
+  --hud-brass-dark: #8B6D3F;
   --hud-red: #8E2F25;
 }
 
@@ -47,70 +63,71 @@
   font-family: var(--font-hud-note);
 }
 
-/* Layered dark leather deck with inner bevel, stitching, and brass trim */
+/* Clipboard leather backing (for SizePanel clipboard frame) */
 .hud-leather-deck {
   position: relative;
   background-color: var(--hud-leather);
   background-image:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cfilter id='l'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.15' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.04 0 0 0 0 0.02 0 0 0 0 0.01 0 0 0 0.22 0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23l)'/%3E%3C/svg%3E"),
-    linear-gradient(180deg, #35251A 0%, #261A11 58%, #1C130C 100%);
+    linear-gradient(180deg, var(--hud-leather-top) 0%, var(--hud-leather) 48%, #16100C 100%);
   border: 1.5px solid var(--hud-brass);
   box-shadow:
     0 14px 28px rgba(0, 0, 0, 0.72),
     0 4px 10px rgba(0, 0, 0, 0.55),
-    inset 0 1px 0 rgba(214, 180, 121, 0.35),
-    inset 0 -2px 5px rgba(0, 0, 0, 0.75);
+    inset 0 1px 0 rgba(234, 217, 176, 0.24),
+    inset 0 -2px 5px rgba(0, 0, 0, 0.78);
 }
 
-.hud-leather-stitch {
-  border: 1px dashed rgba(176, 141, 87, 0.36);
-}
-
-/* Aged manila paper with grain, bevel highlight, and curled corner shadows */
+/* Shared aged manila paper surface (#D8C49A) with subtle grain & bevel */
 .hud-paper-sheet {
   position: relative;
   background-color: var(--hud-paper);
   background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.26 0 0 0 0 0.18 0 0 0 0 0.09 0 0 0 0.095 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E"),
-    linear-gradient(145deg, rgba(255, 249, 234, 0.36) 0%, rgba(216, 196, 154, 0.05) 55%, rgba(112, 82, 46, 0.18) 100%);
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.26 0 0 0 0 0.18 0 0 0 0 0.09 0 0 0 0.075 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E"),
+    linear-gradient(160deg, rgba(255, 249, 234, 0.28) 0%, rgba(216, 196, 154, 0.04) 55%, rgba(112, 82, 46, 0.14) 100%);
   color: var(--hud-ink);
-  border: 1px solid #7C6343;
+  border: 1px solid var(--hud-paper-border);
   box-shadow:
-    0 10px 22px rgba(0, 0, 0, 0.55),
-    0 3px 6px rgba(0, 0, 0, 0.4),
-    inset 0 1px 0 rgba(255, 250, 238, 0.55),
-    inset 0 -2px 6px rgba(105, 78, 44, 0.22);
+    0 10px 22px rgba(0, 0, 0, 0.52),
+    0 3px 6px rgba(0, 0, 0, 0.38),
+    inset 0 1px 0 rgba(255, 250, 238, 0.52),
+    inset 0 -2px 6px rgba(105, 78, 44, 0.18);
 }
 
-/* Slight curled-corner lift shadows beneath paper panels */
+/* Thin dashed dark-brown inner stitch line */
+.hud-paper-stitch {
+  border: 1px dashed var(--hud-paper-stitch);
+}
+
+/* Subtle curled-corner lift shadows beneath paper panels (z-index: -1, never over text) */
 .hud-paper-curl::before,
 .hud-paper-curl::after {
   content: "";
   position: absolute;
   bottom: 5px;
-  width: 38%;
-  height: 10px;
+  width: 36%;
+  height: 9px;
   z-index: -1;
-  background: rgba(0, 0, 0, 0.48);
+  background: rgba(0, 0, 0, 0.42);
   filter: blur(4px);
   pointer-events: none;
 }
 
 .hud-paper-curl::before {
   left: 6px;
-  transform: rotate(-2.2deg);
+  transform: rotate(-2deg);
 }
 
 .hud-paper-curl::after {
   right: 6px;
-  transform: rotate(2.2deg);
+  transform: rotate(2deg);
 }
 
 /* Brushed brass plate / label / rivet accents */
 .hud-brass-label {
-  background: linear-gradient(180deg, #D9B87D 0%, #B08D57 52%, #8A6A3B 100%);
-  color: #20160E;
-  border: 1px solid #E5C891;
+  background: linear-gradient(180deg, var(--hud-brass-bright) 0%, var(--hud-brass) 52%, var(--hud-brass-dark) 100%);
+  color: var(--hud-ink);
+  border: 1px solid var(--hud-brass-cream);
   box-shadow:
     0 4px 10px rgba(0, 0, 0, 0.55),
     inset 0 1px 0 rgba(255, 244, 214, 0.65),
@@ -121,65 +138,97 @@
   width: 6px;
   height: 6px;
   border-radius: 9999px;
-  background: radial-gradient(circle at 35% 30%, #EDD29E 0%, #B08D57 55%, #5C4421 100%);
-  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.75);
+  background: radial-gradient(circle at 35% 30%, #F2DEC0 0%, #C9A46A 55%, #6B5027 100%);
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.72);
 }
 
-/* Chunky raised key button on dark leather deck */
+/* Raised cream paper key (#EADBB8) with dark ink outline, icon & label (#2B2118) */
 .hud-key {
-  background: linear-gradient(180deg, #433022 0%, #2B1E15 100%);
-  border: 1px solid #9A7947;
-  color: var(--hud-paper);
+  background: linear-gradient(180deg, var(--hud-key-top) 0%, var(--hud-key-bg) 100%);
+  border: 1px solid var(--hud-ink);
+  color: var(--hud-ink);
+  --hud-icon-color: var(--hud-ink);
+  --hud-label-color: var(--hud-ink);
   box-shadow:
-    0 3px 0 #120B07,
-    0 5px 8px rgba(0, 0, 0, 0.55),
-    inset 0 1px 0 rgba(226, 196, 144, 0.34);
+    0 2.5px 0 var(--hud-key-shadow),
+    0 4px 6px rgba(43, 33, 24, 0.28),
+    inset 0 1px 0 rgba(255, 252, 244, 0.78);
   transition: transform 120ms ease-out, opacity 120ms ease-out;
 }
 
-.hud-key:hover:not(:disabled) {
+.hud-key:hover:not(:disabled):not([aria-pressed="true"]) {
   transform: translateY(-1.5px);
-  background: linear-gradient(180deg, #4F3929 0%, #34241A 100%);
-  border-color: var(--hud-brass-bright);
+  background: linear-gradient(180deg, var(--hud-key-hover-top) 0%, var(--hud-key-hover) 100%);
+  border-color: var(--hud-ink);
+  --hud-icon-color: var(--hud-ink);
+  --hud-label-color: var(--hud-ink);
   box-shadow:
-    0 4.5px 0 #120B07,
-    0 7px 12px rgba(0, 0, 0, 0.62),
-    inset 0 1px 0 rgba(242, 215, 166, 0.45);
+    0 4px 0 var(--hud-key-shadow),
+    0 6px 10px rgba(43, 33, 24, 0.34),
+    inset 0 1px 0 rgba(255, 253, 248, 0.9);
 }
 
-.hud-key:active:not(:disabled),
+.hud-key:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    0 0.5px 0 var(--hud-key-shadow),
+    0 1px 3px rgba(43, 33, 24, 0.25),
+    inset 0 2px 3px rgba(43, 33, 24, 0.26);
+}
+
+/* Active toggle button (Grid / Size / Fullscreen): dark ink #2B2118 fill with cream #EADBB8 text & icon */
 .hud-key[aria-pressed="true"]:not(:disabled) {
   transform: translateY(2px);
-  background: linear-gradient(180deg, #1B120C 0%, #261A12 100%);
-  border-color: var(--hud-red);
+  background: linear-gradient(180deg, #3A2D22 0%, var(--hud-ink) 100%);
+  border-color: var(--hud-ink);
+  color: var(--hud-key-bg);
+  --hud-icon-color: var(--hud-key-bg);
+  --hud-label-color: var(--hud-key-bg);
   box-shadow:
-    0 1px 0 #120B07,
-    0 2px 4px rgba(0, 0, 0, 0.45),
-    inset 0 2px 5px rgba(0, 0, 0, 0.88);
+    0 0.5px 0 #140E09,
+    0 2px 4px rgba(43, 33, 24, 0.35),
+    inset 0 1px 0 rgba(234, 219, 184, 0.2),
+    inset 0 -1px 3px rgba(0, 0, 0, 0.6);
+}
+
+.hud-key[aria-pressed="true"]:hover:not(:disabled) {
+  transform: translateY(1px);
+  background: linear-gradient(180deg, #453629 0%, #34281E 100%);
 }
 
 .hud-key:focus-visible {
-  outline: 2px solid var(--hud-brass-bright);
+  outline: 2px solid var(--hud-ink);
   outline-offset: 2px;
 }
 
 .hud-key:disabled {
-  background: #231811;
-  border-color: rgba(176, 141, 87, 0.16);
-  color: rgba(216, 196, 154, 0.35);
+  background: var(--hud-key-disabled-bg);
+  border-color: rgba(43, 33, 24, 0.24);
+  color: var(--hud-ink-disabled);
+  --hud-icon-color: var(--hud-ink-disabled);
+  --hud-label-color: var(--hud-ink-disabled);
   box-shadow: none;
-  opacity: 0.42;
   cursor: not-allowed;
   transform: none;
 }
 
-/* Raised tactile key/card on manila paper panels */
-.hud-paper-key {
-  background: linear-gradient(180deg, #EFE2C4 0%, #DDD0AC 100%);
-  border: 1px solid #826946;
+/* Raised cream key-caps inside the Field Controls paper note (matches .hud-key) */
+.hud-keycap {
+  background: linear-gradient(180deg, var(--hud-key-top) 0%, var(--hud-key-bg) 100%);
+  border: 1px solid var(--hud-ink);
   color: var(--hud-ink);
   box-shadow:
-    0 2px 0 #7E6544,
+    0 2px 0 var(--hud-key-shadow),
+    inset 0 1px 0 rgba(255, 252, 244, 0.78);
+}
+
+/* Raised tactile key/card on SizePanel paper sheet (uses shared key tokens) */
+.hud-paper-key {
+  background: linear-gradient(180deg, var(--hud-key-top) 0%, var(--hud-key-bg) 100%);
+  border: 1px solid var(--hud-ink);
+  color: var(--hud-ink);
+  box-shadow:
+    0 2px 0 var(--hud-key-shadow),
     0 3px 6px rgba(43, 33, 24, 0.25),
     inset 0 1px 0 rgba(255, 252, 242, 0.72);
   transition: transform 130ms ease-out, opacity 130ms ease-out;
@@ -187,9 +236,9 @@
 
 .hud-paper-key:hover:not(:disabled) {
   transform: translateY(-1.5px);
-  background: linear-gradient(180deg, #F5EAD0 0%, #E5D6B3 100%);
+  background: linear-gradient(180deg, var(--hud-key-hover-top) 0%, var(--hud-key-hover) 100%);
   box-shadow:
-    0 3.5px 0 #7E6544,
+    0 3.5px 0 var(--hud-key-shadow),
     0 6px 10px rgba(43, 33, 24, 0.32),
     inset 0 1px 0 rgba(255, 253, 246, 0.85);
 }
@@ -198,21 +247,20 @@
 .hud-paper-key[aria-pressed="true"]:not(:disabled) {
   transform: translateY(2px);
   box-shadow:
-    0 0 0 #7E6544,
+    0 0 0 var(--hud-key-shadow),
     inset 0 2px 4px rgba(43, 33, 24, 0.36);
 }
 
 .hud-paper-key:focus-visible {
-  outline: 2px solid var(--hud-brass-dark);
+  outline: 2px solid var(--hud-ink);
   outline-offset: 2px;
 }
 
 .hud-paper-key:disabled {
-  background: #CBB78E;
-  border-color: #9C8662;
-  color: #6B5742;
+  background: var(--hud-key-disabled-bg);
+  border-color: rgba(43, 33, 24, 0.24);
+  color: var(--hud-ink-disabled);
   box-shadow: none;
-  opacity: 0.45;
   cursor: not-allowed;
   transform: none;
 }
@@ -242,7 +290,7 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: rgba(176, 141, 87, 0.16);
+  background: rgba(138, 111, 77, 0.16);
 }
 
 ::-webkit-scrollbar-thumb {

@@ -39,13 +39,22 @@ Matte dark green surface, chalk texture, bevelled wooden frame, warm top light,
 soft shadows on a wall. It should feel like a real physical object.
 
 ## UI theme
-- Theme: "Detective Game HUD" — physical, layered, tactile detective desk interface.
-- Palette: dark leather (`#2A1D14`), brass (`#B08D57`), aged manila paper (`#D8C49A`), dark ink (`#2B2118`), and muted stamp red (`#8E2F25`).
-- Physical layering (CSS-only: layered box-shadows, gradients, and SVG filters; no external images or heavy UI libraries): inner bevel highlights, stitched leather edges, brass corner rivets and dividers, curled paper edges, and chunky raised keys that lift on hover (`1–2px`) and sink `2px` when pressed; disabled buttons look dim and flat.
-- Components: pinned dossier tab at top-left (`~-1deg` rotation), brass-and-leather bottom control deck grouped into View / Board / Tools with edge-safe hover+focus tooltips showing real shortcuts only, sliding right clipboard Size panel (`200–300ms` transform/opacity) with stacked index-card presets, brass live-size drag badge, and a game-style key-cap controls note.
-- Fonts (bundled locally with `@fontsource`, zero external links): `"Oswald"` (bold, uppercase, letter-spaced) for headings and button labels; `"Barlow Condensed"` for numbers, tooltips, and small labels; `"Caveat"` reserved strictly for the handwritten help note.
-- Accessibility & layout: minimum `12px` text on mobile, reachable controls and closable Size panel at `375px`, clear brass `focus-visible` outlines, animations on `transform` and `opacity` only while respecting `prefers-reduced-motion`.
+- Theme: "Detective Game HUD" — unified aged manila paper & dark ink detective desk interface across all four 2D surfaces (top-left dossier tab, Size panel, bottom toolbar, and Field Controls note) using shared CSS tokens.
+- Palette: aged manila paper (`#D8C49A`) with subtle grain, dashed dark-brown inner stitch (`#8A6F4D`), brass corner rivets (`#C9A46A`), raised cream paper keys (`#EADBB8`, hover `#F3E7C8`), dark ink (`#2B2118`) text/icons/outlines, muted ink (`#5B4735`) group labels, disabled text (`#B9A57C`), and muted stamp red (`#8E2F25` for small markers only).
+- Physical layering (CSS-only: layered box-shadows, gradients, and SVG filters; no external images or heavy UI libraries): inner bevel highlights, thin dashed dark-brown borders inside deck padding, brass corner rivets, curled paper shadows, and raised cream keys that lift on hover (`1–2px`) and sink `2px` when pressed; disabled buttons look dim and flat; active toggle buttons (`Grid` when grid is on, `Size` when panel is open, `Fullscreen` when active) use solid dark ink `#2B2118` fill with `#EADBB8` cream text/icons and a small `#8E2F25` marker.
+- Toolbar and Field Controls share the same paper surface and key style.
+- Components: pinned dossier tab at top-left (`~-1deg` rotation); paper bottom control deck with inline group labels (`[VIEW] ... | [BOARD] ... | [TOOLS] ...`), `#8A6F4D` dividers, zero scrollbars on the toolbar, and fixed `#2B2118`/`#EADBB8` hover+focus tooltips positioned `12px` above the deck showing real shortcuts only; sliding right Size panel (`200–300ms` transform/opacity) with stacked index-card presets; brass live-size drag badge; and a matching paper Field Controls note (`1366px+`) with equal-width single-line cream key-caps and `Caveat` dark-ink action words.
+- Fonts (bundled locally with `@fontsource`, zero external links): `"Oswald"` (bold, uppercase, letter-spaced) for headings and button labels; `"Barlow Condensed"` for numbers, tooltips, and small labels; `"Caveat"` reserved strictly for the Field Controls action words/title.
+- Accessibility & layout: `>= 4.5:1` text contrast, reachable controls with `aria-label`s and closable Size panel at `375px`, `2px` dark-ink `focus-visible` outlines (`2px` offset), animations on `transform` and `opacity` only while respecting `prefers-reduced-motion`.
 - Theme changes must not touch the 3D scene.
+
+### Spacing rules
+- No scrollbars on the toolbar at any screen size; max deck width `calc(100vw - 24px)`.
+- Control deck (`>= 800px`): single row, `12px` vertical / `20px` horizontal padding, centered `20px` above bottom edge, `10px` button gap, `20px` group gap with centered divider, inline `12px` Barlow Condensed group labels (button text shown at `>= 1024px`).
+- Buttons & labels: `44px` minimum height (`44×44px` icon-only; `16px` horizontal padding with text), `20px` icons, `14px` Oswald labels (`0.08em` tracking); active marker sits clear below button text.
+- Tablet & mobile (`< 800px`, including `375px` & `768px`): hide group/button text labels, keep icon-only buttons `>= 40px`, and wrap onto a centered second row with `flex-wrap` (never horizontal scrolling, `<= ~15%` screen height).
+- Help note & dossier badge: `13px` board size text with generous dossier padding; paper Field Controls note (`>= 1366px`, `>= 24px` clear of deck) uses equal-width `white-space: nowrap` key-caps with `8px` row / `12px` column gaps.
+- Size panel: `10px` gaps, `44px` minimum buttons, and minimum `14px` labels.
 
 ## Work process
 1. Read the existing code before changing it.
