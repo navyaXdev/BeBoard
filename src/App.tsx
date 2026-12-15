@@ -19,6 +19,9 @@ import {
   DocumentDeleteDialog,
   DocumentStatusToast,
 } from './components/ui/DocumentOverlays';
+import { AnnotationContextMenu } from './components/ui/AnnotationContextMenu';
+import { DrawingStatusToast } from './components/ui/DrawingToolbarPopover';
+import { TextBoxEditorOverlay } from './components/ui/TextBoxEditorOverlay';
 import { DocumentViewer } from './components/ui/DocumentViewer';
 import { NoteViewer } from './components/ui/NoteViewer';
 import { PhotoViewer } from './components/ui/PhotoViewer';
@@ -26,6 +29,7 @@ import { useBoardStore } from './store/useBoardStore';
 import { useCameraStore } from './store/useCameraStore';
 import { useDocumentFlipStore } from './store/useDocumentFlipStore';
 import { useDocumentsStore } from './store/useDocumentsStore';
+import { useDrawingsStore } from './store/useDrawingsStore';
 import { useNotesStore } from './store/useNotesStore';
 import { usePhotosStore } from './store/usePhotosStore';
 import {
@@ -39,6 +43,7 @@ import { getDocumentStackDimensions } from './utils/documentBounds';
 import { isPdfFilenameOrMime, preparePdfImport } from './utils/pdfLoader';
 import type { CameraPresetId } from './types/camera';
 import {
+  resolveAnnotationShortcutAction,
   shouldTriggerNoteZoomShortcut,
   shouldTriggerViewShortcut,
 } from './utils/shortcutGuard';
@@ -202,6 +207,7 @@ export function App() {
 
       const ropesState = useRopesStore.getState();
       const docsState = useDocumentsStore.getState();
+      const drawingsState = useDrawingsStore.getState();
       const viewerState = useViewerStore.getState();
       const isDocumentDialogOpen =
         docsState.isDocumentsDialogOpen ||
@@ -219,6 +225,7 @@ export function App() {
         photosState.editingCaptionPhotoId !== null ||
         photosState.confirmDeletePhotoId !== null ||
         ropesState.editingLabelRopeId !== null ||
+        drawingsState.editingTextBoxId !== null ||
         isDocumentDialogOpen ||
         isTypingInInput
       ) {
@@ -230,6 +237,35 @@ export function App() {
         e.stopPropagation();
         e.stopImmediatePropagation();
         ropesState.setRopeMode(false);
+        return;
+      }
+
+      if (
+        e.key === 'Escape' &&
+        drawingsState.annotationContextMenu !== null
+      ) {
+        e.preventDefault();
+        drawingsState.closeAnnotationContextMenu();
+        return;
+      }
+
+      if (
+        e.key === 'Escape' &&
+        !useCameraStore.getState().isViewsOpen &&
+        drawingsState.selectedAnnotationIds.length > 0
+      ) {
+        e.preventDefault();
+        drawingsState.selectAnnotation(null);
+        return;
+      }
+
+      if (
+        e.key === 'Escape' &&
+        !useCameraStore.getState().isViewsOpen &&
+        drawingsState.activeTool !== null
+      ) {
+        e.preventDefault();
+        drawingsState.setActiveTool(null);
         return;
       }
 
@@ -250,10 +286,45 @@ export function App() {
         photosState.resizingPhotoId !== null ||
         docsState.draggingDocumentId !== null ||
         docsState.resizingDocumentId !== null ||
-        ropesState.isRopeDragging;
+        ropesState.isRopeDragging ||
+        drawingsState.isDrawing;
 
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key;
+
+      const annotationShortcut = resolveAnnotationShortcutAction({
+        key,
+        ctrlOrMeta: mod,
+        altKey: e.altKey,
+        isDragging,
+        isViewerOpen: viewerState.activeViewer !== null,
+        isDialogOpen: isDocumentDialogOpen,
+        isTypingInInput,
+        hasOpenEditor:
+          notesState.editingNoteId !== null ||
+          photosState.editingCaptionPhotoId !== null ||
+          ropesState.editingLabelRopeId !== null ||
+          drawingsState.editingTextBoxId !== null,
+        activeTool: drawingsState.activeTool,
+        selectedAnnotationCount: drawingsState.selectedAnnotationIds.length,
+        hasHigherPriorityBoardItemSelection: Boolean(ropesState.selectedRopeId),
+      });
+
+      if (annotationShortcut === 'duplicateAnnotations') {
+        e.preventDefault();
+        drawingsState.duplicateSelectedAnnotations(useBoardStore.getState().bounds);
+        return;
+      }
+      if (annotationShortcut === 'selectAllAnnotations') {
+        e.preventDefault();
+        drawingsState.selectAllAnnotations();
+        return;
+      }
+      if (annotationShortcut === 'deleteAnnotations') {
+        e.preventDefault();
+        drawingsState.deleteSelectedAnnotations();
+        return;
+      }
 
       // Arrow keys move selected photo or document stack cleanly without moving the camera
       if (
@@ -293,6 +364,7 @@ export function App() {
         toggleGrid();
       } else if (key.toLowerCase() === 'n' && !mod && !e.altKey && !isDragging) {
         e.preventDefault();
+        drawingsState.setActiveTool(null);
         ropesState.setRopeMode(false);
         ropesState.selectRope(null);
         photosState.selectPhoto(null);
@@ -302,17 +374,20 @@ export function App() {
         createNoteAt(center?.x ?? 0, center?.y ?? 0, currentBounds);
       } else if (key.toLowerCase() === 'p' && !mod && !e.altKey && !isDragging) {
         e.preventDefault();
+        drawingsState.setActiveTool(null);
         ropesState.setRopeMode(false);
         ropesState.selectRope(null);
         window.dispatchEvent(new CustomEvent('beboard:open-photo-picker'));
       } else if (key.toLowerCase() === 'r' && !mod && !e.altKey && !isDragging) {
         e.preventDefault();
+        drawingsState.setActiveTool(null);
         notesState.selectNote(null);
         photosState.selectPhoto(null);
         docsState.selectDocument(null);
         ropesState.toggleRopeMode();
       } else if (key.toLowerCase() === 'd' && !mod && !e.altKey && !isDragging) {
         e.preventDefault();
+        drawingsState.setActiveTool(null);
         ropesState.setRopeMode(false);
         docsState.openDocumentsDialog();
       } else if (
@@ -407,6 +482,9 @@ export function App() {
         if (ropesState.selectedRopeId) {
           e.preventDefault();
           ropesState.deleteRope(ropesState.selectedRopeId);
+        } else if (drawingsState.selectedAnnotationIds.length > 0) {
+          e.preventDefault();
+          drawingsState.deleteSelectedAnnotations();
         } else if (docsState.selectedDocumentId) {
           e.preventDefault();
           docsState.requestDeleteStackConfirm(docsState.selectedDocumentId);
@@ -531,6 +609,9 @@ export function App() {
         <PagePickerDialog />
         <DocumentDeleteDialog />
         <DocumentStatusToast />
+        <TextBoxEditorOverlay />
+        <AnnotationContextMenu />
+        <DrawingStatusToast />
       </div>
       {activeViewer?.kind === 'note' && <NoteViewer />}
       {activeViewer?.kind === 'photo' && <PhotoViewer />}

@@ -5,6 +5,7 @@ import { Html } from '@react-three/drei';
 import { Eye, Pencil, Trash2, ZoomIn } from 'lucide-react';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
+import { useDrawingsStore } from '../../store/useDrawingsStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { useRopesStore } from '../../store/useRopesStore';
 import { useViewerStore } from '../../store/useViewerStore';
@@ -268,6 +269,7 @@ export function StickyNote({
     if (
       isEditing ||
       useViewerStore.getState().activeViewer !== null ||
+      useDrawingsStore.getState().activeTool !== null ||
       useNotesStore.getState().editingNoteId !== null ||
       useRopesStore.getState().ropeMode ||
       useBoardStore.getState().draggingHandle !== null ||
@@ -313,6 +315,10 @@ export function StickyNote({
   const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     if (useViewerStore.getState().activeViewer !== null) return;
+    if (useDrawingsStore.getState().activeTool !== null) {
+      e.stopPropagation();
+      return;
+    }
     if (useBoardStore.getState().draggingHandle !== null) return;
 
     e.stopPropagation();

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
+import { useDrawingsStore } from '../../store/useDrawingsStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
@@ -416,6 +417,10 @@ export function ConnectedRope({
 
   const handleHitPointerDown = (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (useDrawingsStore.getState().activeTool !== null) {
+      e.stopPropagation();
+      return;
+    }
 
     const draggingBoardHandle = useBoardStore.getState().draggingHandle;
     const resizingPhotoId = usePhotosStore.getState().resizingPhotoId;

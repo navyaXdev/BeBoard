@@ -5,6 +5,7 @@ import { Html } from '@react-three/drei';
 import { Copy, Eye, MessageSquare, Trash2, ZoomIn } from 'lucide-react';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
+import { useDrawingsStore } from '../../store/useDrawingsStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
 import { useViewerStore } from '../../store/useViewerStore';
@@ -237,6 +238,10 @@ export function PinnedPhoto({
   const handleBodyPointerDown = (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     if (useViewerStore.getState().activeViewer !== null) return;
+    if (useDrawingsStore.getState().activeTool !== null) {
+      e.stopPropagation();
+      return;
+    }
     const boardDragging = useBoardStore.getState().draggingHandle;
     const photoResizing = usePhotosStore.getState().resizingPhotoId;
     if (
@@ -265,6 +270,7 @@ export function PinnedPhoto({
     if (
       isEditingCaption ||
       useViewerStore.getState().activeViewer !== null ||
+      useDrawingsStore.getState().activeTool !== null ||
       useRopesStore.getState().ropeMode ||
       useBoardStore.getState().draggingHandle !== null ||
       usePhotosStore.getState().draggingPhotoId !== null ||

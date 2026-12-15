@@ -18,6 +18,7 @@ import {
   useDocumentFlipStore,
 } from '../../store/useDocumentFlipStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
+import { useDrawingsStore } from '../../store/useDrawingsStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
@@ -767,6 +768,7 @@ export function PinnedDocument({
   const openDocumentViewer = () => {
     if (
       useViewerStore.getState().activeViewer !== null ||
+      useDrawingsStore.getState().activeTool !== null ||
       useRopesStore.getState().ropeMode ||
       useBoardStore.getState().draggingHandle !== null ||
       useDocumentsStore.getState().draggingDocumentId !== null ||
@@ -816,6 +818,10 @@ export function PinnedDocument({
   const handleBodyPointerDown = (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     if (useViewerStore.getState().activeViewer !== null) return;
+    if (useDrawingsStore.getState().activeTool !== null) {
+      e.stopPropagation();
+      return;
+    }
     if (
       !canInteractWithDocumentBody({
         draggingBoardHandle: useBoardStore.getState().draggingHandle,

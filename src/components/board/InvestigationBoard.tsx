@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import * as THREE from 'three';
 import { Canvas } from '@react-three/fiber';
 import { Board } from './Board';
+import { DrawingsLayer } from './DrawingsLayer';
 import { Frame } from './Frame';
 import { ResizeHandles } from './ResizeHandles';
 import { StickyNotesLayer } from './StickyNotesLayer';
@@ -11,6 +12,7 @@ import { RopesLayer } from './RopesLayer';
 import { Lighting } from './Lighting';
 import { CameraRig } from './CameraRig';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
+import { useDrawingsStore } from '../../store/useDrawingsStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
@@ -27,9 +29,15 @@ export function InvestigationBoard() {
   const docFiles = useDocumentsStore((s) => s.files);
   const selectedDocumentId = useDocumentsStore((s) => s.selectedDocumentId);
   const selectDocument = useDocumentsStore((s) => s.selectDocument);
+  const activeDrawTool = useDrawingsStore((s) => s.activeTool);
 
   return (
-    <div className="relative h-full w-full">
+    <div
+      className={[
+        'relative h-full w-full',
+        activeDrawTool !== null ? 'cursor-crosshair' : '',
+      ].join(' ')}
+    >
       <Canvas
         shadows
         dpr={[1, 2]}
@@ -55,6 +63,7 @@ export function InvestigationBoard() {
         <Suspense fallback={null}>
           <Lighting />
           <Board />
+          <DrawingsLayer />
           <Frame />
           <StickyNotesLayer />
           <PhotosLayer />

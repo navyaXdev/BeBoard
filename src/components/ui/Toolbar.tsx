@@ -10,6 +10,7 @@ import {
   Link2,
   Maximize,
   Minimize,
+  Pencil,
   Redo2,
   RotateCcw,
   Scan,
@@ -21,11 +22,13 @@ import {
 import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
+import { useDrawingsStore } from '../../store/useDrawingsStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
 import { getBoardDimensions } from '../../types/board';
 import { handlePhotoFileBatch } from '../../utils/uploadPhotos';
+import { DrawingToolbarPopover } from './DrawingToolbarPopover';
 import { ViewsPopover } from './ViewsPopover';
 
 interface TooltipState {
@@ -208,10 +211,13 @@ export function Toolbar() {
   const pendingFrom = useRopesStore((s) => s.pendingFrom);
   const toggleRopeMode = useRopesStore((s) => s.toggleRopeMode);
   const setRopeMode = useRopesStore((s) => s.setRopeMode);
+  const activeDrawTool = useDrawingsStore((s) => s.activeTool);
+  const setActiveDrawTool = useDrawingsStore((s) => s.setActiveTool);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const [controlsCollapsed, setControlsCollapsed] = useState(false);
 
   const handleOpenDocuments = () => {
+    setActiveDrawTool(null);
     setRopeMode(false);
     selectNote(null);
     selectPhoto(null);
@@ -219,6 +225,7 @@ export function Toolbar() {
   };
 
   const handleAddNote = () => {
+    setActiveDrawTool(null);
     setRopeMode(false);
     selectPhoto(null);
     const getCenter = useCameraStore.getState().getBoardCenterPoint;
@@ -228,10 +235,21 @@ export function Toolbar() {
   };
 
   const handleToggleRopeMode = () => {
+    setActiveDrawTool(null);
     selectNote(null);
     selectPhoto(null);
     useDocumentsStore.getState().clearDocumentSelection();
     toggleRopeMode();
+  };
+
+  const handleToggleDrawMode = () => {
+    setRopeMode(false);
+    useCameraStore.getState().setViewsOpen(false);
+    selectNote(null);
+    selectPhoto(null);
+    useDocumentsStore.getState().clearDocumentSelection();
+    useRopesStore.getState().selectRope(null);
+    setActiveDrawTool(activeDrawTool ? null : 'chalk');
   };
 
   useEffect(() => {
@@ -246,6 +264,7 @@ export function Toolbar() {
   const [activeTooltip, setActiveTooltip] = useState<TooltipState | null>(null);
   const deckRef = useRef<HTMLElement>(null);
   const viewsBtnRef = useRef<HTMLButtonElement>(null);
+  const drawBtnRef = useRef<HTMLButtonElement>(null);
 
   const { width, height } = getBoardDimensions(bounds);
 
@@ -436,6 +455,9 @@ export function Toolbar() {
       {/* Camera Views & Mouse Mode Paper Popover above the toolbar */}
       <ViewsPopover anchorRef={viewsBtnRef} deckRef={deckRef} />
 
+      {/* Drawing Tools Paper Popover (Pen, Pencil, Chalk) above the toolbar */}
+      <DrawingToolbarPopover anchorRef={drawBtnRef} deckRef={deckRef} />
+
       {/* Bottom aged manila paper control deck (no scrollbars anywhere; wraps below 960px, one row >= 960px) */}
       <div className="pointer-events-none fixed bottom-[12px] min-[960px]:bottom-[20px] left-1/2 z-20 flex w-max max-w-[calc(100vw-24px)] -translate-x-1/2 flex-col items-center gap-1.5">
         <nav
@@ -612,6 +634,7 @@ export function Toolbar() {
 
             <ToolbarButton
               onClick={() => {
+                setActiveDrawTool(null);
                 setRopeMode(false);
                 photoInputRef.current?.click();
               }}
@@ -658,6 +681,21 @@ export function Toolbar() {
               onHideTooltip={hideTooltip}
             >
               <FileText className="h-[20px] w-[20px]" />
+            </ToolbarButton>
+
+            <ToolbarButton
+              buttonRef={drawBtnRef}
+              onClick={handleToggleDrawMode}
+              isToggle
+              active={activeDrawTool !== null}
+              expanded={activeDrawTool !== null}
+              hasPopup="dialog"
+              tooltip="Draw on Board (Pen, Pencil, Chalk)"
+              label="Draw"
+              onShowTooltip={showTooltip}
+              onHideTooltip={hideTooltip}
+            >
+              <Pencil className="h-[20px] w-[20px]" />
             </ToolbarButton>
 
             <ToolbarButton

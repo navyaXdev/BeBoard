@@ -113,20 +113,24 @@
     inset 0 -2px 5px rgba(0, 0, 0, 0.78);
 }
 
-/* Shared aged manila paper surface (#D8C49A) with subtle grain & bevel */
-.hud-paper-sheet {
-  position: relative;
-  background-color: var(--hud-paper);
-  background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.26 0 0 0 0 0.18 0 0 0 0 0.09 0 0 0 0.075 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E"),
-    linear-gradient(160deg, rgba(255, 249, 234, 0.28) 0%, rgba(216, 196, 154, 0.04) 55%, rgba(112, 82, 46, 0.14) 100%);
-  color: var(--hud-ink);
-  border: 1px solid var(--hud-paper-border);
-  box-shadow:
-    0 10px 22px rgba(0, 0, 0, 0.52),
-    0 3px 6px rgba(0, 0, 0, 0.38),
-    inset 0 1px 0 rgba(255, 250, 238, 0.52),
-    inset 0 -2px 6px rgba(105, 78, 44, 0.18);
+/* Shared aged manila paper surface (#D8C49A) with subtle grain & bevel.
+ * Layered in `@layer components` so Tailwind utilities such as `fixed` or `absolute`
+ * cleanly override default `position: relative` when elements float in viewport overlays. */
+@layer components {
+  .hud-paper-sheet {
+    position: relative;
+    background-color: var(--hud-paper);
+    background-image:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.26 0 0 0 0 0.18 0 0 0 0 0.09 0 0 0 0.075 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E"),
+      linear-gradient(160deg, rgba(255, 249, 234, 0.28) 0%, rgba(216, 196, 154, 0.04) 55%, rgba(112, 82, 46, 0.14) 100%);
+    color: var(--hud-ink);
+    border: 1px solid var(--hud-paper-border);
+    box-shadow:
+      0 10px 22px rgba(0, 0, 0, 0.52),
+      0 3px 6px rgba(0, 0, 0, 0.38),
+      inset 0 1px 0 rgba(255, 250, 238, 0.52),
+      inset 0 -2px 6px rgba(105, 78, 44, 0.18);
+  }
 }
 
 /* Thin dashed dark-brown inner stitch line */
