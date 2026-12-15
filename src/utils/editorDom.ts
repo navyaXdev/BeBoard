@@ -101,7 +101,8 @@ export function renderRunsIntoEditor(
   runs: ReadonlyArray<ColorRun>,
   defaultTextColor: string,
   blocks?: ReadonlyArray<NoteBlock>,
-  align: NoteAlign = 'left'
+  align: NoteAlign = 'left',
+  lineIndentsPx?: ReadonlyArray<number>
 ): void {
   rootEl.replaceChildren();
 
@@ -121,6 +122,7 @@ export function renderRunsIntoEditor(
     lineDiv.style.textAlign = block.type === 'text' ? align : 'left';
     lineDiv.style.opacity = isChecked ? '0.55' : '1';
     lineDiv.style.textDecoration = isChecked ? 'line-through' : 'none';
+    lineDiv.style.paddingLeft = `${lineIndentsPx?.[i] ?? 0}px`;
 
     if (line.start === line.end) {
       const br = document.createElement('br');
@@ -417,4 +419,38 @@ export function restorePlainTextSelectionOffsets(
 
   sel.removeAllRanges();
   sel.addRange(range);
+}
+
+/**
+ * Counts how many visual wrapped rows Chromium rendered per `[data-beboard-line]` block
+ * via `Range.getClientRects()` (used in dev mode to detect canvas vs DOM wrap drift).
+ */
+export function countVisualLinesPerBlock(rootEl: HTMLElement): number[] {
+  const counts: number[] = [];
+  for (let i = 0; i < rootEl.children.length; i++) {
+    const lineEl = rootEl.children[i] as HTMLElement;
+    if (!lineEl.hasAttribute('data-beboard-line')) continue;
+    const tns = collectTextNodes(lineEl);
+    if (tns.length === 0) {
+      counts.push(1);
+      continue;
+    }
+    const lineTops: number[] = [];
+    for (const tn of tns) {
+      const len = tn.nodeValue?.length ?? 0;
+      if (len === 0) continue;
+      const r = document.createRange();
+      r.setStart(tn, 0);
+      r.setEnd(tn, len);
+      const rects = r.getClientRects();
+      for (let j = 0; j < rects.length; j++) {
+        const top = rects[j].top;
+        if (!lineTops.some((t) => Math.abs(t - top) < 2)) {
+          lineTops.push(top);
+        }
+      }
+    }
+    counts.push(Math.max(1, lineTops.length));
+  }
+  return counts;
 }

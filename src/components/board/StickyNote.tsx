@@ -18,6 +18,7 @@ import { createBoardCheckboxClickController } from '../../utils/noteBlocks';
 import {
   NOTE_CANVAS_SIZE,
   NOTE_LOW_RES_CANVAS_SIZE,
+  bumpLayoutFontCacheVersion,
   computeNoteTextLayout,
   findCheckboxLineAtLocalPoint,
   worldPointToNoteLocal,
@@ -168,6 +169,7 @@ export function StickyNote({
       align: note.align,
       noteSize: note.noteSize,
       canvasSize,
+      hideText: isEditing,
     }),
     [
       note.text,
@@ -182,6 +184,7 @@ export function StickyNote({
       note.align,
       note.noteSize,
       canvasSize,
+      isEditing,
     ]
   );
 
@@ -240,7 +243,8 @@ export function StickyNote({
     let active = true;
     ensureNoteFontLoaded(descriptor.fontFamily, descriptor.bold, descriptor.italic).then(
       () => {
-        if (active) {
+        if (active && !descriptor.hideText) {
+          bumpLayoutFontCacheVersion();
           redrawCachedNoteTexture(descriptor);
         }
       }
@@ -471,8 +475,8 @@ export function StickyNote({
         </mesh>
       </group>
 
-      {/* Selected brass outline + small Edit / Delete action pill */}
-      {isSelected && (
+      {/* Brass outline while selected OR while actively being edited */}
+      {(isSelected || isEditing) && (
         <lineSegments
           geometry={outlineGeom}
           position={[0, 0, 0.012]}

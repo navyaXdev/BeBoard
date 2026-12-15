@@ -19,7 +19,7 @@ import { normalizeRuns } from './noteRuns';
 import {
   NOTE_CANVAS_SIZE,
   NOTE_LOW_RES_CANVAS_SIZE,
-  computeNoteTextLayout,
+  getCachedNoteTextLayout,
 } from './noteTextLayout';
 
 // Cached shared geometries per NoteSize for 60 FPS even with 100+ notes
@@ -143,6 +143,7 @@ export interface NoteRenderDescriptor {
   align: NoteAlign;
   noteSize: NoteSize;
   canvasSize?: number;
+  hideText?: boolean;
 }
 
 export const NOTE_TEXTURE_MEMORY_BUDGET_BYTES = 128 * 1024 * 1024; // 128 MiB (~134.2 MB)
@@ -176,6 +177,12 @@ export function getNoteTextureCacheMemoryBytes(): number {
 }
 
 export function getNoteTextureCacheKey(d: NoteRenderDescriptor): string {
+  const canvasSize = resolveNoteCanvasSize(d);
+  // While editing, 3D note draws blank paper once and ignores text/run changes until finished
+  if (d.hideText) {
+    return `${canvasSize}::${d.color}::${d.noteSize}::HIDDEN_TEXT`;
+  }
+
   const eff = getEffectiveFontStyle(d.fontFamily, d.bold, d.italic);
   const normDefault = sanitizeNoteTextColor(d.textColor);
   const normRuns = normalizeRuns(d.runs, d.text.length, normDefault);
@@ -184,7 +191,6 @@ export function getNoteTextureCacheKey(d: NoteRenderDescriptor): string {
   const blocksKey = normBlocks
     .map((b) => (b.type === 'check' ? `c${b.checked ? '1' : '0'}` : b.type[0]))
     .join(',');
-  const canvasSize = resolveNoteCanvasSize(d);
 
   return [
     canvasSize,
@@ -271,15 +277,20 @@ function drawNoteCanvas(canvas: HTMLCanvasElement, d: NoteRenderDescriptor): voi
   ctx.fillStyle = edgeGrad;
   ctx.fillRect(0, size - curlSpan, size, curlSpan);
 
+  if (d.hideText) return;
+
   const defaultInk = sanitizeNoteTextColor(d.textColor);
   const normRuns = normalizeRuns(d.runs, d.text.length, defaultInk);
   const normBlocks = normalizeBlocks(d.blocks, d.text);
 
-  const layout = computeNoteTextLayout({
+  const layout = getCachedNoteTextLayout({
     text: d.text,
     textSize: d.textSize,
     noteSize: d.noteSize,
     fontFamily: d.fontFamily,
+    bold: eff.effectiveBold,
+    italic: eff.effectiveItalic,
+    align: d.align,
     runs: normRuns,
     blocks: normBlocks,
     textColor: defaultInk,
@@ -486,4 +497,15 @@ export function redrawCachedNoteTexture(d: NoteRenderDescriptor): void {
   if (!image) return;
   drawNoteCanvas(image, d);
   entry.texture.needsUpdate = true;
+}
+
+/**
+ * Draws a live editor/thumbnail preview onto an existing HTML canvas
+ * without touching the 3D WebGL texture cache or GPU memory budget.
+ */
+export function renderNotePreviewToCanvas(
+  canvas: HTMLCanvasElement,
+  d: NoteRenderDescriptor
+): void {
+  drawNoteCanvas(canvas, { ...d, hideText: false });
 }

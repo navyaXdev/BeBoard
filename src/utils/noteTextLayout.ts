@@ -1,6 +1,7 @@
 import {
   NOTE_SIZE_DIMENSIONS,
   type ColorRun,
+  type NoteAlign,
   type NoteBlock,
   type NoteBlockType,
   type NoteFontFamily,
@@ -15,8 +16,8 @@ import {
   normalizeBlocks,
   type ChecklistProgress,
 } from './noteBlocks';
-import { DEFAULT_TEXT_COLOR } from './noteColors';
-import { buildColoredSegments, type ColoredSegment } from './noteRuns';
+import { DEFAULT_TEXT_COLOR, sanitizeNoteTextColor } from './noteColors';
+import { buildColoredSegments, normalizeRuns, type ColoredSegment } from './noteRuns';
 
 export const NOTE_CANVAS_SIZE = 1024;
 export const NOTE_LOW_RES_CANVAS_SIZE = 512;
@@ -72,6 +73,8 @@ export interface NoteTextLayoutResult {
   reduced: boolean;
   padX: number;
   topY: number;
+  bottomPad: number;
+  maxWidth: number;
   progress: ChecklistProgress;
   checkboxHitZones: NoteCheckboxHitZone[];
 }
@@ -423,7 +426,8 @@ export function computeNoteTextLayout(params: {
     progress.total > 0
       ? Math.max(baseTopY, Math.round(96 * scaleFactor * resScale))
       : baseTopY;
-  const bottomY = canvasSize - Math.round(42 * scaleFactor * resScale);
+  const bottomPad = Math.round(42 * scaleFactor * resScale);
+  const bottomY = canvasSize - bottomPad;
   const maxWidth = canvasSize - padX * 2;
   const maxHeight = bottomY - progressClearanceY;
 
@@ -459,6 +463,8 @@ export function computeNoteTextLayout(params: {
       reduced: false,
       padX,
       topY: progressClearanceY,
+      bottomPad,
+      maxWidth,
       progress,
       checkboxHitZones: [],
     };
@@ -545,6 +551,8 @@ export function computeNoteTextLayout(params: {
       reduced: false,
       padX,
       topY: progressClearanceY,
+      bottomPad,
+      maxWidth,
       progress,
       checkboxHitZones: buildCheckboxHitZones(
         wrapped,
@@ -579,6 +587,8 @@ export function computeNoteTextLayout(params: {
         reduced: fontSize < targetSizePx,
         padX,
         topY: progressClearanceY,
+        bottomPad,
+        maxWidth,
         progress,
         checkboxHitZones: buildCheckboxHitZones(
           wrapped,
@@ -610,6 +620,8 @@ export function computeNoteTextLayout(params: {
     reduced: true,
     padX,
     topY: progressClearanceY,
+    bottomPad,
+    maxWidth,
     progress,
     checkboxHitZones: buildCheckboxHitZones(
       wrapped,
@@ -620,4 +632,101 @@ export function computeNoteTextLayout(params: {
       canvasSize
     ),
   };
+}
+
+export const MAX_LAYOUT_CACHE_ENTRIES = 200;
+const layoutLruCache = new Map<string, NoteTextLayoutResult>();
+let layoutFontCacheVersion = 0;
+
+export function bumpLayoutFontCacheVersion(): void {
+  layoutFontCacheVersion += 1;
+  layoutLruCache.clear();
+}
+
+export function clearNoteTextLayoutCache(): void {
+  layoutLruCache.clear();
+}
+
+export function getNoteTextLayoutCacheSize(): number {
+  return layoutLruCache.size;
+}
+
+export interface CachedNoteTextLayoutParams {
+  text: string;
+  textSize: NoteTextSize;
+  noteSize: NoteSize;
+  fontFamily: NoteFontFamily;
+  bold: boolean;
+  italic: boolean;
+  align: NoteAlign;
+  runs?: ReadonlyArray<ColorRun>;
+  blocks?: ReadonlyArray<NoteBlock>;
+  textColor?: string;
+  canvasSize?: number;
+  measureWidth?: WidthMeasurer;
+}
+
+export function getNoteTextLayoutCacheKey(
+  params: CachedNoteTextLayoutParams
+): string {
+  const canvasSize = params.canvasSize ?? NOTE_CANVAS_SIZE;
+  const ink = sanitizeNoteTextColor(params.textColor ?? DEFAULT_TEXT_COLOR);
+  const normRuns = normalizeRuns(params.runs ?? [], params.text.length, ink);
+  const runsKey = normRuns.map((r) => `${r.start}-${r.end}-${r.color}`).join(',');
+  const normBlocks = normalizeBlocks(params.blocks, params.text);
+  const blocksKey = normBlocks
+    .map((b) => (b.type === 'check' ? `c${b.checked ? '1' : '0'}` : b.type[0]))
+    .join(',');
+
+  return [
+    layoutFontCacheVersion,
+    canvasSize,
+    params.noteSize,
+    params.fontFamily,
+    params.textSize,
+    params.bold ? 'B' : 'b',
+    params.italic ? 'I' : 'i',
+    params.align,
+    ink,
+    runsKey,
+    blocksKey,
+    params.text,
+  ].join('::');
+}
+
+/**
+ * Memoizes note text layout across the WYSIWYG editor and 3D texture drawer
+ * in a 200-entry LRU cache keyed by (text, runs, blocks, font, size, bold, italic, align, noteSize).
+ */
+export function getCachedNoteTextLayout(
+  params: CachedNoteTextLayoutParams
+): NoteTextLayoutResult {
+  const key = getNoteTextLayoutCacheKey(params);
+  const existing = layoutLruCache.get(key);
+  if (existing) {
+    layoutLruCache.delete(key);
+    layoutLruCache.set(key, existing);
+    return existing;
+  }
+
+  const computed = computeNoteTextLayout({
+    text: params.text,
+    textSize: params.textSize,
+    noteSize: params.noteSize,
+    fontFamily: params.fontFamily,
+    runs: params.runs,
+    blocks: params.blocks,
+    textColor: params.textColor,
+    canvasSize: params.canvasSize,
+    measureWidth: params.measureWidth,
+  });
+
+  if (layoutLruCache.size >= MAX_LAYOUT_CACHE_ENTRIES) {
+    const oldestKey = layoutLruCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      layoutLruCache.delete(oldestKey);
+    }
+  }
+  layoutLruCache.set(key, computed);
+  return computed;
 }
