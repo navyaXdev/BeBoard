@@ -34,6 +34,17 @@ Ask before adding any other major library or changing the stack.
 - Disable camera controls during any drag.
 - Every change to the board supports undo and redo.
 
+## Camera
+- Presets (keys `1`–`6`, startup is always `Angled`; `Reset` & `Fit` return to `Angled`):
+  1. `Front` (`0°` azimuth, `0°` elevation)
+  2. `Angled` (`11°` azimuth, `-6°` elevation — default)
+  3. `Top-Down` (`0°` azimuth, `86°` overhead elevation with board top pointing up and no gimbal flip)
+  4. `Left` (`-35°` azimuth)
+  5. `Right` (`+35°` azimuth)
+  6. `Close-Up` (centered zoom scaled to board bounds)
+- Presets are computed from board bounds (`8×5` to `60×40`), easing smoothly over `700ms` (or instant under `prefers-reduced-motion`) and cancelling immediately on manual drag/wheel.
+- Mouse modes (persisted in `localStorage` with `'pan'` fallback): `Pan` (left-drag pans, right-drag orbits), `Orbit` (left-drag orbits, right/middle-drag pans), `Locked` (rotation disabled; left-drag pans, keeps current view). Scroll/pinch zoom, double-click focus, orbit limits (never behind board or below floor), and resize-handle priority work in every mode.
+
 ## Visual style
 Matte dark green surface, chalk texture, bevelled wooden frame, warm top light,
 soft shadows on a wall. It should feel like a real physical object.

@@ -1,47 +1,149 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { useBoardStore } from '../../store/useBoardStore';
+import { useCameraStore } from '../../store/useCameraStore';
 import { getBoardDimensions } from '../../types/board';
+import type { CameraPresetId } from '../../types/camera';
 
-const DEFAULT_AZIMUTH_RAD = THREE.MathUtils.degToRad(11);
-const DEFAULT_ELEVATION_RAD = THREE.MathUtils.degToRad(-6);
+const ANGLED_AZIMUTH_RAD = THREE.MathUtils.degToRad(11);
+const ANGLED_ELEVATION_RAD = THREE.MathUtils.degToRad(-6);
+const SIDE_AZIMUTH_RAD = THREE.MathUtils.degToRad(35);
+const TOP_DOWN_ELEVATION_RAD = THREE.MathUtils.degToRad(86);
 
-function computeFitPose(
+const MIN_POLAR = 0.05;
+const MAX_POLAR = Math.PI * 0.65;
+const MIN_AZIMUTH = -Math.PI * 0.42;
+const MAX_AZIMUTH = Math.PI * 0.42;
+const MIN_DISTANCE = 3.5;
+const MAX_DISTANCE = 260;
+const TRANSITION_DURATION_SEC = 0.7;
+
+interface SphericalPose {
+  target: THREE.Vector3;
+  radius: number;
+  phi: number;
+  theta: number;
+}
+
+interface TransitionState {
+  active: boolean;
+  elapsed: number;
+  duration: number;
+  startTarget: THREE.Vector3;
+  endTarget: THREE.Vector3;
+  startRadius: number;
+  endRadius: number;
+  startPhi: number;
+  endPhi: number;
+  startTheta: number;
+  endTheta: number;
+}
+
+function prefersReducedMotion(): boolean {
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+}
+
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+function computePresetPose(
+  preset: CameraPresetId,
   width: number,
   height: number,
   centerX: number,
   centerY: number,
   fovDeg: number,
-  aspect: number,
-  angled: boolean
-) {
+  aspect: number
+): SphericalPose {
   const vFov = THREE.MathUtils.degToRad(fovDeg);
-  const hFov = 2 * Math.atan(Math.tan(vFov / 2) * Math.max(0.5, aspect));
+  const tanV = Math.tan(vFov / 2);
+  const tanH = tanV * Math.max(0.4, aspect);
 
-  const paddedW = width + 2.4;
-  const paddedH = height + 2.1;
+  const halfW = (width + 2.4) / 2;
+  const halfH = (height + 2.1) / 2;
 
-  const distH = paddedH / (2 * Math.tan(vFov / 2));
-  const distW = paddedW / (2 * Math.tan(hFov / 2));
-  const dist = Math.max(6.5, Math.max(distH, distW) * 1.1);
+  let az = 0;
+  let el = 0;
 
-  const target = new THREE.Vector3(centerX, centerY, 0);
-  const az = angled ? DEFAULT_AZIMUTH_RAD : 0;
-  const el = angled ? DEFAULT_ELEVATION_RAD : 0;
+  switch (preset) {
+    case 'front':
+      az = 0;
+      el = 0;
+      break;
+    case 'angled':
+      az = ANGLED_AZIMUTH_RAD;
+      el = ANGLED_ELEVATION_RAD;
+      break;
+    case 'topDown':
+      az = 0;
+      el = TOP_DOWN_ELEVATION_RAD;
+      break;
+    case 'left':
+      az = -SIDE_AZIMUTH_RAD;
+      el = 0;
+      break;
+    case 'right':
+      az = SIDE_AZIMUTH_RAD;
+      el = 0;
+      break;
+    case 'closeUp':
+      az = 0;
+      el = 0;
+      break;
+  }
 
-  const offset = new THREE.Vector3(
-    Math.sin(az) * Math.cos(el) * dist,
-    Math.sin(el) * dist,
-    Math.cos(az) * Math.cos(el) * dist
-  );
+  const absSinAz = Math.abs(Math.sin(az));
+  const cosAz = Math.cos(az);
+  const absSinEl = Math.abs(Math.sin(el));
+  const cosEl = Math.cos(el);
+
+  // Account for perspective foreshortening & near-edge depth so full board fits from 8x5 to 60x40
+  const distW = halfW * absSinAz + (halfW * cosAz) / tanH;
+  const distH = halfH * absSinEl + (halfH * cosEl) / tanV;
+  const distTopEdgeW = halfH * absSinEl + halfW / tanH;
+  const fitDist = Math.max(6.5, Math.max(distW, distH, distTopEdgeW) * 1.1);
+
+  const radius =
+    preset === 'closeUp'
+      ? THREE.MathUtils.clamp(
+          Math.max(4.5, Math.min(fitDist * 0.42, Math.max(width, height) * 0.45)),
+          MIN_DISTANCE,
+          MAX_DISTANCE
+        )
+      : THREE.MathUtils.clamp(fitDist, MIN_DISTANCE, MAX_DISTANCE);
+
+  const phi = THREE.MathUtils.clamp(Math.PI / 2 - el, MIN_POLAR, MAX_POLAR);
+  const theta = THREE.MathUtils.clamp(az, MIN_AZIMUTH, MAX_AZIMUTH);
 
   return {
-    position: target.clone().add(offset),
-    target,
+    target: new THREE.Vector3(centerX, centerY, 0),
+    radius,
+    phi,
+    theta,
   };
+}
+
+function applyPoseImmediate(
+  camera: THREE.Camera,
+  controls: OrbitControlsImpl,
+  pose: SphericalPose
+) {
+  const offset = new THREE.Vector3().setFromSphericalCoords(
+    pose.radius,
+    pose.phi,
+    pose.theta
+  );
+  controls.target.copy(pose.target);
+  camera.position.copy(pose.target).add(offset);
+  controls.update();
 }
 
 export function CameraRig() {
@@ -54,96 +156,251 @@ export function CameraRig() {
   const cameraFocusTarget = useBoardStore((s) => s.cameraFocusTarget);
   const clearCameraFocusTarget = useBoardStore((s) => s.clearCameraFocusTarget);
 
+  const requestedPreset = useCameraStore((s) => s.requestedPreset);
+  const presetNonce = useCameraStore((s) => s.presetNonce);
+  const clearRequestedPreset = useCameraStore((s) => s.clearRequestedPreset);
+  const setActivePreset = useCameraStore((s) => s.setActivePreset);
+  const mouseMode = useCameraStore((s) => s.mouseMode);
+
   const { camera, size } = useThree();
   const initializedRef = useRef(false);
-  const animatingRef = useRef(false);
-  const desiredPosRef = useRef(new THREE.Vector3());
-  const desiredTargetRef = useRef(new THREE.Vector3());
 
-  // Set initial angled front camera pose once on mount
+  const transitionRef = useRef<TransitionState>({
+    active: false,
+    elapsed: 0,
+    duration: TRANSITION_DURATION_SEC,
+    startTarget: new THREE.Vector3(),
+    endTarget: new THREE.Vector3(),
+    startRadius: 15,
+    endRadius: 15,
+    startPhi: Math.PI / 2,
+    endPhi: Math.PI / 2,
+    startTheta: 0,
+    endTheta: 0,
+  });
+
+  const tempSpherical = useMemo(() => new THREE.Spherical(), []);
+  const tempOffset = useMemo(() => new THREE.Vector3(), []);
+
+  const beginTransitionTo = useCallback(
+    (endPose: SphericalPose) => {
+      const controls = controlsRef.current;
+      if (!controls) return;
+
+      if (prefersReducedMotion()) {
+        transitionRef.current.active = false;
+        applyPoseImmediate(camera, controls, endPose);
+        return;
+      }
+
+      tempOffset.copy(camera.position).sub(controls.target);
+      tempSpherical.setFromVector3(tempOffset);
+
+      // Keep angular interpolation along the shortest non-wrapping front hemisphere arc
+      let deltaTheta = endPose.theta - tempSpherical.theta;
+      while (deltaTheta > Math.PI) deltaTheta -= Math.PI * 2;
+      while (deltaTheta < -Math.PI) deltaTheta += Math.PI * 2;
+
+      const t = transitionRef.current;
+      t.active = true;
+      t.elapsed = 0;
+      t.duration = TRANSITION_DURATION_SEC;
+      t.startTarget.copy(controls.target);
+      t.endTarget.copy(endPose.target);
+      t.startRadius = THREE.MathUtils.clamp(tempSpherical.radius, MIN_DISTANCE, MAX_DISTANCE);
+      t.endRadius = THREE.MathUtils.clamp(endPose.radius, MIN_DISTANCE, MAX_DISTANCE);
+      t.startPhi = THREE.MathUtils.clamp(tempSpherical.phi, MIN_POLAR, MAX_POLAR);
+      t.endPhi = THREE.MathUtils.clamp(endPose.phi, MIN_POLAR, MAX_POLAR);
+      t.startTheta = tempSpherical.theta;
+      t.endTheta = tempSpherical.theta + deltaTheta;
+    },
+    [camera, tempOffset, tempSpherical]
+  );
+
+  // Set initial Angled startup view once on mount
   useEffect(() => {
     if (initializedRef.current) return;
     initializedRef.current = true;
 
-    const { width, height, centerX, centerY } = getBoardDimensions(bounds);
-    const fov = (camera as THREE.PerspectiveCamera).fov ?? 45;
-    const aspect = size.width / Math.max(1, size.height);
-    const pose = computeFitPose(width, height, centerX, centerY, fov, aspect, true);
+    const controls = controlsRef.current;
+    if (!controls) return;
 
-    camera.position.copy(pose.position);
-    if (controlsRef.current) {
-      controlsRef.current.target.copy(pose.target);
-      controlsRef.current.update();
-    }
+    const { width, height, centerX, centerY } = getBoardDimensions(bounds);
+    const fov = (camera as THREE.PerspectiveCamera).fov ?? 44;
+    const aspect = size.width / Math.max(1, size.height);
+    const pose = computePresetPose('angled', width, height, centerX, centerY, fov, aspect);
+    applyPoseImmediate(camera, controls, pose);
   }, [bounds, camera, size.width, size.height]);
 
-  // Execute toolbar camera commands (reset, fit, zoomIn, zoomOut)
+  // Execute preset view selection transitions
+  useEffect(() => {
+    if (!requestedPreset) return;
+    const { width, height, centerX, centerY } = getBoardDimensions(bounds);
+    const fov = (camera as THREE.PerspectiveCamera).fov ?? 44;
+    const aspect = size.width / Math.max(1, size.height);
+    const pose = computePresetPose(
+      requestedPreset,
+      width,
+      height,
+      centerX,
+      centerY,
+      fov,
+      aspect
+    );
+    beginTransitionTo(pose);
+    clearRequestedPreset();
+  }, [
+    requestedPreset,
+    presetNonce,
+    bounds,
+    camera,
+    size.width,
+    size.height,
+    beginTransitionTo,
+    clearRequestedPreset,
+  ]);
+
+  // Execute toolbar camera commands (reset, fit -> Angled; zoomIn, zoomOut)
   useEffect(() => {
     if (!cameraCommand) return;
     const controls = controlsRef.current;
     if (!controls) return;
 
     const { width, height, centerX, centerY } = getBoardDimensions(bounds);
-    const fov = (camera as THREE.PerspectiveCamera).fov ?? 45;
+    const fov = (camera as THREE.PerspectiveCamera).fov ?? 44;
     const aspect = size.width / Math.max(1, size.height);
 
     if (cameraCommand === 'reset' || cameraCommand === 'fit') {
-      const pose = computeFitPose(width, height, centerX, centerY, fov, aspect, true);
-      desiredPosRef.current.copy(pose.position);
-      desiredTargetRef.current.copy(pose.target);
-      animatingRef.current = true;
+      const pose = computePresetPose('angled', width, height, centerX, centerY, fov, aspect);
+      setActivePreset('angled');
+      beginTransitionTo(pose);
     } else if (cameraCommand === 'zoomIn' || cameraCommand === 'zoomOut') {
-      const currentTarget = controls.target.clone();
-      const offset = camera.position.clone().sub(currentTarget);
+      tempOffset.copy(camera.position).sub(controls.target);
+      tempSpherical.setFromVector3(tempOffset);
       const factor = cameraCommand === 'zoomIn' ? 0.78 : 1.28;
-      const newDist = THREE.MathUtils.clamp(offset.length() * factor, 3.5, 125);
-      offset.setLength(newDist);
-      desiredTargetRef.current.copy(currentTarget);
-      desiredPosRef.current.copy(currentTarget).add(offset);
-      animatingRef.current = true;
+      const newRadius = THREE.MathUtils.clamp(
+        tempSpherical.radius * factor,
+        MIN_DISTANCE,
+        MAX_DISTANCE
+      );
+      setActivePreset(null);
+      beginTransitionTo({
+        target: controls.target.clone(),
+        radius: newRadius,
+        phi: tempSpherical.phi,
+        theta: tempSpherical.theta,
+      });
     }
 
     clearCameraCommand();
-  }, [cameraCommand, cameraCommandNonce, bounds, camera, size.width, size.height, clearCameraCommand]);
+  }, [
+    cameraCommand,
+    cameraCommandNonce,
+    bounds,
+    camera,
+    size.width,
+    size.height,
+    clearCameraCommand,
+    setActivePreset,
+    beginTransitionTo,
+    tempOffset,
+    tempSpherical,
+  ]);
 
-  // Smoothly focus toward double-clicked point on the board
+  // Smoothly focus toward double-clicked point on the board (works in every mode)
   useEffect(() => {
     if (!cameraFocusTarget) return;
     const controls = controlsRef.current;
     if (!controls) return;
 
-    const currentOffset = camera.position.clone().sub(controls.target);
-    const currentDist = currentOffset.length();
-    const targetDist = Math.min(currentDist, Math.max(5.5, currentDist * 0.58));
-    currentOffset.setLength(targetDist);
+    tempOffset.copy(camera.position).sub(controls.target);
+    tempSpherical.setFromVector3(tempOffset);
+    const targetDist = Math.min(
+      tempSpherical.radius,
+      Math.max(5.5, tempSpherical.radius * 0.58)
+    );
 
-    const nextTarget = new THREE.Vector3(cameraFocusTarget.x, cameraFocusTarget.y, cameraFocusTarget.z);
-    desiredTargetRef.current.copy(nextTarget);
-    desiredPosRef.current.copy(nextTarget).add(currentOffset);
-    animatingRef.current = true;
+    setActivePreset(null);
+    beginTransitionTo({
+      target: new THREE.Vector3(
+        cameraFocusTarget.x,
+        cameraFocusTarget.y,
+        cameraFocusTarget.z
+      ),
+      radius: targetDist,
+      phi: tempSpherical.phi,
+      theta: tempSpherical.theta,
+    });
     clearCameraFocusTarget();
-  }, [cameraFocusTarget, camera, clearCameraFocusTarget]);
+  }, [
+    cameraFocusTarget,
+    camera,
+    clearCameraFocusTarget,
+    setActivePreset,
+    beginTransitionTo,
+    tempOffset,
+    tempSpherical,
+  ]);
 
-  // Smooth exponential transition in useFrame
+  // Eased 600-800ms spherical transition in useFrame
   useFrame((_, delta) => {
     const controls = controlsRef.current;
-    if (!controls || !animatingRef.current) return;
+    const t = transitionRef.current;
+    if (!controls || !t.active) return;
 
-    const alpha = 1 - Math.exp(-8.5 * Math.min(delta, 0.05));
-    camera.position.lerp(desiredPosRef.current, alpha);
-    controls.target.lerp(desiredTargetRef.current, alpha);
-    controls.update();
+    t.elapsed += Math.min(delta, 0.05);
+    const rawProgress = Math.min(1, t.elapsed / t.duration);
+    const eased = easeInOutCubic(rawProgress);
 
-    if (
-      camera.position.distanceTo(desiredPosRef.current) < 0.02 &&
-      controls.target.distanceTo(desiredTargetRef.current) < 0.02
-    ) {
-      camera.position.copy(desiredPosRef.current);
-      controls.target.copy(desiredTargetRef.current);
+    controls.target.lerpVectors(t.startTarget, t.endTarget, eased);
+    const radius = THREE.MathUtils.lerp(t.startRadius, t.endRadius, eased);
+    const phi = THREE.MathUtils.lerp(t.startPhi, t.endPhi, eased);
+    const theta = THREE.MathUtils.lerp(t.startTheta, t.endTheta, eased);
+
+    tempOffset.setFromSphericalCoords(radius, phi, theta);
+    camera.position.copy(controls.target).add(tempOffset);
+    camera.lookAt(controls.target);
+
+    if (rawProgress >= 1) {
+      t.active = false;
       controls.update();
-      animatingRef.current = false;
     }
   });
+
+  const mouseButtons = useMemo(() => {
+    if (mouseMode === 'orbit') {
+      return {
+        LEFT: THREE.MOUSE.ROTATE,
+        MIDDLE: THREE.MOUSE.PAN,
+        RIGHT: THREE.MOUSE.PAN,
+      };
+    }
+    if (mouseMode === 'locked') {
+      return {
+        LEFT: THREE.MOUSE.PAN,
+        MIDDLE: THREE.MOUSE.PAN,
+        RIGHT: THREE.MOUSE.PAN,
+      };
+    }
+    return {
+      LEFT: THREE.MOUSE.PAN,
+      MIDDLE: THREE.MOUSE.PAN,
+      RIGHT: THREE.MOUSE.ROTATE,
+    };
+  }, [mouseMode]);
+
+  const touches = useMemo(() => {
+    if (mouseMode === 'orbit') {
+      return {
+        ONE: THREE.TOUCH.ROTATE,
+        TWO: THREE.TOUCH.DOLLY_PAN,
+      };
+    }
+    return {
+      ONE: THREE.TOUCH.PAN,
+      TWO: THREE.TOUCH.DOLLY_PAN,
+    };
+  }, [mouseMode]);
 
   return (
     <OrbitControls
@@ -154,28 +411,22 @@ export function CameraRig() {
       dampingFactor={0.085}
       enablePan
       enableZoom
-      enableRotate
+      enableRotate={mouseMode !== 'locked'}
       screenSpacePanning
       panSpeed={0.95}
       zoomSpeed={1.05}
       rotateSpeed={0.68}
-      minDistance={3.5}
-      maxDistance={125}
-      minAzimuthAngle={-Math.PI * 0.36}
-      maxAzimuthAngle={Math.PI * 0.36}
-      minPolarAngle={Math.PI * 0.18}
-      maxPolarAngle={Math.PI * 0.82}
-      mouseButtons={{
-        LEFT: THREE.MOUSE.PAN,
-        MIDDLE: THREE.MOUSE.PAN,
-        RIGHT: THREE.MOUSE.ROTATE,
-      }}
-      touches={{
-        ONE: THREE.TOUCH.PAN,
-        TWO: THREE.TOUCH.DOLLY_ROTATE,
-      }}
+      minDistance={MIN_DISTANCE}
+      maxDistance={MAX_DISTANCE}
+      minAzimuthAngle={MIN_AZIMUTH}
+      maxAzimuthAngle={MAX_AZIMUTH}
+      minPolarAngle={MIN_POLAR}
+      maxPolarAngle={MAX_POLAR}
+      mouseButtons={mouseButtons}
+      touches={touches}
       onStart={() => {
-        animatingRef.current = false;
+        transitionRef.current.active = false;
+        setActivePreset(null);
       }}
     />
   );

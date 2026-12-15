@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
+  Camera,
   Expand,
   Grid3x3,
   Maximize,
@@ -12,7 +13,9 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { useBoardStore } from '../../store/useBoardStore';
+import { useCameraStore } from '../../store/useCameraStore';
 import { getBoardDimensions } from '../../types/board';
+import { ViewsPopover } from './ViewsPopover';
 
 interface TooltipState {
   label: string;
@@ -21,11 +24,14 @@ interface TooltipState {
 }
 
 interface ToolbarButtonProps {
+  buttonRef?: React.RefObject<HTMLButtonElement | null>;
   onClick: () => void;
   tooltip: string;
   shortcut?: string;
   isToggle?: boolean;
   active?: boolean;
+  expanded?: boolean;
+  hasPopup?: 'dialog';
   disabled?: boolean;
   label?: string;
   onShowTooltip: (state: TooltipState) => void;
@@ -34,11 +40,14 @@ interface ToolbarButtonProps {
 }
 
 function ToolbarButton({
+  buttonRef,
   onClick,
   tooltip,
   shortcut,
   isToggle = false,
   active = false,
+  expanded,
+  hasPopup,
   disabled = false,
   label,
   onShowTooltip,
@@ -57,10 +66,13 @@ function ToolbarButton({
 
   return (
     <button
+      ref={buttonRef}
       type="button"
       aria-label={shortcut ? `${tooltip} (${shortcut})` : tooltip}
       disabled={disabled}
       aria-pressed={isPressed}
+      aria-expanded={expanded}
+      aria-haspopup={hasPopup}
       onMouseEnter={(e) => show(e.currentTarget)}
       onMouseLeave={onHideTooltip}
       onFocus={(e) => show(e.currentTarget)}
@@ -167,11 +179,22 @@ export function Toolbar() {
   const undo = useBoardStore((s) => s.undo);
   const redo = useBoardStore((s) => s.redo);
 
+  const isViewsOpen = useCameraStore((s) => s.isViewsOpen);
+  const toggleViewsOpen = useCameraStore((s) => s.toggleViewsOpen);
+  const mouseMode = useCameraStore((s) => s.mouseMode);
+
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [activeTooltip, setActiveTooltip] = useState<TooltipState | null>(null);
   const deckRef = useRef<HTMLElement>(null);
+  const viewsBtnRef = useRef<HTMLButtonElement>(null);
 
   const { width, height } = getBoardDimensions(bounds);
+
+  useEffect(() => {
+    if (isViewsOpen) {
+      setActiveTooltip(null);
+    }
+  }, [isViewsOpen]);
 
   useEffect(() => {
     const onFullscreenChange = () => {
@@ -262,21 +285,21 @@ export function Toolbar() {
           <span aria-hidden="true" className="hud-brass-rivet absolute right-1.5 bottom-1.5" />
 
           <div className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
-            Field Controls:
+            Field Controls ({mouseMode === 'pan' ? 'Pan' : mouseMode === 'orbit' ? 'Orbit' : 'Locked'}):
           </div>
           <div className="mt-2 grid grid-cols-[auto_auto] items-center gap-x-[12px] gap-y-[8px]">
             <kbd className="hud-keycap min-w-[84px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
               Drag
             </kbd>
             <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
-              Pan
+              {mouseMode === 'orbit' ? 'Orbit' : 'Pan'}
             </span>
 
             <kbd className="hud-keycap min-w-[84px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
-              Right-Drag
+              {mouseMode === 'locked' ? 'Rotation' : 'Right-Drag'}
             </kbd>
             <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
-              Orbit
+              {mouseMode === 'pan' ? 'Orbit' : mouseMode === 'orbit' ? 'Pan' : 'Locked'}
             </span>
 
             <kbd className="hud-keycap min-w-[84px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
@@ -297,7 +320,10 @@ export function Toolbar() {
       </div>
 
       {/* Edge-safe floating tooltip positioned 12px above the deck */}
-      <EdgeSafeTooltip tooltip={activeTooltip} deckRef={deckRef} />
+      <EdgeSafeTooltip tooltip={isViewsOpen ? null : activeTooltip} deckRef={deckRef} />
+
+      {/* Camera Views & Mouse Mode Paper Popover above the toolbar */}
+      <ViewsPopover anchorRef={viewsBtnRef} deckRef={deckRef} />
 
       {/* Bottom aged manila paper control deck (no scrollbars anywhere; wraps below 800px, one row >= 800px) */}
       <div className="pointer-events-none fixed bottom-[12px] min-[800px]:bottom-[20px] left-1/2 z-20 w-max max-w-[calc(100vw-24px)] -translate-x-1/2">
@@ -357,6 +383,21 @@ export function Toolbar() {
               onHideTooltip={hideTooltip}
             >
               <RotateCcw className="h-[20px] w-[20px]" />
+            </ToolbarButton>
+
+            <ToolbarButton
+              buttonRef={viewsBtnRef}
+              onClick={toggleViewsOpen}
+              isToggle
+              active={isViewsOpen}
+              expanded={isViewsOpen}
+              hasPopup="dialog"
+              tooltip="Camera Views & Mouse Mode"
+              label="Views"
+              onShowTooltip={showTooltip}
+              onHideTooltip={hideTooltip}
+            >
+              <Camera className="h-[20px] w-[20px]" />
             </ToolbarButton>
           </div>
 

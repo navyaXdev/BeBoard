@@ -1,0 +1,70 @@
+import { create } from 'zustand';
+import type { CameraPresetId, MouseMode } from '../types/camera';
+
+const CAMERA_STORAGE_KEY = 'beboard.camera.v1';
+
+function isValidMouseMode(value: unknown): value is MouseMode {
+  return value === 'pan' || value === 'orbit' || value === 'locked';
+}
+
+function loadMouseMode(): MouseMode {
+  try {
+    const raw = window.localStorage.getItem(CAMERA_STORAGE_KEY);
+    if (!raw) return 'pan';
+    const parsed = JSON.parse(raw) as { mouseMode?: unknown };
+    return isValidMouseMode(parsed?.mouseMode) ? parsed.mouseMode : 'pan';
+  } catch {
+    return 'pan';
+  }
+}
+
+function saveMouseMode(mouseMode: MouseMode): void {
+  try {
+    window.localStorage.setItem(CAMERA_STORAGE_KEY, JSON.stringify({ mouseMode }));
+  } catch {
+    // Ignore storage quota or private-mode errors gracefully
+  }
+}
+
+interface CameraStoreState {
+  activePreset: CameraPresetId | null;
+  requestedPreset: CameraPresetId | null;
+  presetNonce: number;
+  mouseMode: MouseMode;
+  isViewsOpen: boolean;
+
+  selectPreset: (preset: CameraPresetId) => void;
+  clearRequestedPreset: () => void;
+  setActivePreset: (preset: CameraPresetId | null) => void;
+  setMouseMode: (mode: MouseMode) => void;
+  setViewsOpen: (open: boolean) => void;
+  toggleViewsOpen: () => void;
+}
+
+export const useCameraStore = create<CameraStoreState>((set) => ({
+  // Startup view is always Angled
+  activePreset: 'angled',
+  requestedPreset: null,
+  presetNonce: 0,
+  mouseMode: loadMouseMode(),
+  isViewsOpen: false,
+
+  selectPreset: (preset) =>
+    set((s) => ({
+      activePreset: preset,
+      requestedPreset: preset,
+      presetNonce: s.presetNonce + 1,
+    })),
+
+  clearRequestedPreset: () => set({ requestedPreset: null }),
+
+  setActivePreset: (preset) => set({ activePreset: preset }),
+
+  setMouseMode: (mode) => {
+    saveMouseMode(mode);
+    set({ mouseMode: mode });
+  },
+
+  setViewsOpen: (open) => set({ isViewsOpen: open }),
+  toggleViewsOpen: () => set((s) => ({ isViewsOpen: !s.isViewsOpen })),
+}));
