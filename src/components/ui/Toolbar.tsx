@@ -230,6 +230,7 @@ export function Toolbar() {
   const handleToggleRopeMode = () => {
     selectNote(null);
     selectPhoto(null);
+    useDocumentsStore.getState().clearDocumentSelection();
     toggleRopeMode();
   };
 
@@ -387,7 +388,14 @@ export function Toolbar() {
                 Double-Click
               </kbd>
               <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
-                Focus
+                View / Focus
+              </span>
+
+              <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+                Enter
+              </kbd>
+              <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
+                View selected
               </span>
 
               <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">

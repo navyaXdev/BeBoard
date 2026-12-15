@@ -94,38 +94,122 @@ export function isPdfFilenameOrMime(file: Pick<File, 'name' | 'type'>): boolean 
   return file.name.toLowerCase().endsWith('.pdf');
 }
 
+export interface DirectSheetRenderPlan {
+  directSingleCanvas: boolean;
+  sheetWidth: number;
+  sheetHeight: number;
+  renderScale: number;
+  renderWidth: number;
+  renderHeight: number;
+  offsetX: number;
+  offsetY: number;
+}
+
 /**
- * Computes canvas dimensions (1..2048 px on longest side, <= 4.2M px area)
- * from raw PDF viewport dimensions at scale 1.
+ * Plans single-pass PDF.js rasterization onto a sheet canvas without intermediate bilinear resampling:
+ * - Matching aspect ratios render directly into the final sheet canvas (`directSingleCanvas = true`).
+ * - Mixed-aspect pages render at exact integer destination pixels and blit 1:1 with centered white margins.
+ */
+export function computeDirectSheetRenderPlan(
+  rawWidth: number,
+  rawHeight: number,
+  targetLongSidePx: number,
+  sheetRatioHW: number,
+  maxCanvasSidePx: number = MAX_PDF_PAGE_CANVAS_SIDE_PX,
+  maxCanvasAreaPx: number = MAX_PDF_PAGE_AREA_PX
+): DirectSheetRenderPlan {
+  const safeRawW = Math.max(0.01, Number.isFinite(rawWidth) ? rawWidth : 612);
+  const safeRawH = Math.max(0.01, Number.isFinite(rawHeight) ? rawHeight : 792);
+  const clampedRatio = clampSheetRatioHW(sheetRatioHW);
+  const safeMaxSide = Math.max(1, Math.round(maxCanvasSidePx));
+  const safeMaxArea = Math.max(1, Math.round(maxCanvasAreaPx));
+  const targetLong = Math.max(1, Math.min(safeMaxSide, Math.round(targetLongSidePx)));
+
+  let sheetWidth =
+    clampedRatio >= 1 ? Math.max(1, Math.round(targetLong / clampedRatio)) : targetLong;
+  let sheetHeight =
+    clampedRatio >= 1 ? targetLong : Math.max(1, Math.round(targetLong * clampedRatio));
+
+  const area = sheetWidth * sheetHeight;
+  if (area > safeMaxArea) {
+    const k = Math.sqrt(safeMaxArea / area);
+    sheetWidth = Math.max(1, Math.floor(sheetWidth * k));
+    sheetHeight = Math.max(1, Math.floor(sheetHeight * k));
+  }
+
+  const rawRatioHW = safeRawH / safeRawW;
+  if (Math.abs(rawRatioHW - clampedRatio) <= 0.015) {
+    const scale = Math.min(sheetWidth / safeRawW, sheetHeight / safeRawH);
+    const rw = Math.max(1, Math.round(safeRawW * scale));
+    const rh = Math.max(1, Math.round(safeRawH * scale));
+    return {
+      directSingleCanvas: true,
+      sheetWidth: rw,
+      sheetHeight: rh,
+      renderScale: scale,
+      renderWidth: rw,
+      renderHeight: rh,
+      offsetX: 0,
+      offsetY: 0,
+    };
+  }
+
+  const padX = Math.round(sheetWidth * 0.025);
+  const padY = Math.round(sheetHeight * 0.025);
+  const innerW = Math.max(1, sheetWidth - padX * 2);
+  const innerH = Math.max(1, sheetHeight - padY * 2);
+  const fitScale = Math.min(innerW / safeRawW, innerH / safeRawH);
+  const drawW = Math.max(1, Math.min(sheetWidth, Math.round(safeRawW * fitScale)));
+  const drawH = Math.max(1, Math.min(sheetHeight, Math.round(safeRawH * fitScale)));
+
+  return {
+    directSingleCanvas: false,
+    sheetWidth,
+    sheetHeight,
+    renderScale: fitScale,
+    renderWidth: drawW,
+    renderHeight: drawH,
+    offsetX: Math.round((sheetWidth - drawW) / 2),
+    offsetY: Math.round((sheetHeight - drawH) / 2),
+  };
+}
+
+/**
+ * Computes canvas dimensions bounded by explicit max side & pixel area caps
+ * (defaults to 2048 px / 4.2M px for general PDF uses; board/viewer close-ups pass explicit caps).
  */
 export function computeSafePageRenderScale(
   rawWidth: number,
   rawHeight: number,
-  targetLongSidePx: number
+  targetLongSidePx: number,
+  maxCanvasSidePx: number = MAX_PDF_PAGE_CANVAS_SIDE_PX,
+  maxCanvasAreaPx: number = MAX_PDF_PAGE_AREA_PX
 ): { scale: number; width: number; height: number } {
   const safeRawW = Math.max(0.01, Number.isFinite(rawWidth) ? rawWidth : 612);
   const safeRawH = Math.max(0.01, Number.isFinite(rawHeight) ? rawHeight : 792);
+  const safeMaxSide = Math.max(1, Math.round(maxCanvasSidePx));
+  const safeMaxArea = Math.max(1, Math.round(maxCanvasAreaPx));
   const cappedLongSide = Math.max(
     1,
-    Math.min(MAX_PDF_PAGE_CANVAS_SIDE_PX, Math.round(targetLongSidePx))
+    Math.min(safeMaxSide, Math.round(targetLongSidePx))
   );
 
   const rawLong = Math.max(safeRawW, safeRawH);
   let scale = cappedLongSide / rawLong;
 
-  // Enforce total pixel budget <= 4.2M pixels and side limits 1..2048
+  // Enforce total pixel budget <= safeMaxArea pixels and side limits 1..safeMaxSide
   let w = Math.max(1, Math.round(safeRawW * scale));
   let h = Math.max(1, Math.round(safeRawH * scale));
-  if (w > MAX_PDF_PAGE_CANVAS_SIDE_PX || h > MAX_PDF_PAGE_CANVAS_SIDE_PX) {
-    const k = Math.min(MAX_PDF_PAGE_CANVAS_SIDE_PX / w, MAX_PDF_PAGE_CANVAS_SIDE_PX / h);
+  if (w > safeMaxSide || h > safeMaxSide) {
+    const k = Math.min(safeMaxSide / w, safeMaxSide / h);
     scale *= k;
     w = Math.max(1, Math.round(safeRawW * scale));
     h = Math.max(1, Math.round(safeRawH * scale));
   }
 
   const area = w * h;
-  if (area > MAX_PDF_PAGE_AREA_PX) {
-    const areaFactor = Math.sqrt(MAX_PDF_PAGE_AREA_PX / area);
+  if (area > safeMaxArea) {
+    const areaFactor = Math.sqrt(safeMaxArea / area);
     scale *= areaFactor;
     w = Math.max(1, Math.floor(safeRawW * scale));
     h = Math.max(1, Math.floor(safeRawH * scale));
@@ -363,6 +447,41 @@ export async function getPdfPageAspectRatioHW(
   }
 }
 
+export interface PdfPageDimensionsPt {
+  ptWidth: number;
+  ptHeight: number;
+  aspectHW: number;
+}
+
+/**
+ * Reads exact natural page size at PDF.js scale=1 (1 PDF point = 1 CSS px at 72 DPI).
+ */
+export async function inspectPdfPageDimensions(
+  docId: string,
+  blob: Blob,
+  pageNumber: number
+): Promise<PdfPageDimensionsPt> {
+  const entry = await openPdfEntry(docId, blob);
+  let page: PDFPageProxy | null = null;
+  try {
+    page = await entry.doc.getPage(pageNumber);
+    const vp = page.getViewport({ scale: 1 });
+    const ptWidth = Math.max(1, Number.isFinite(vp.width) ? vp.width : 612);
+    const ptHeight = Math.max(1, Number.isFinite(vp.height) ? vp.height : 792);
+    return {
+      ptWidth,
+      ptHeight,
+      aspectHW: ptHeight / ptWidth,
+    };
+  } finally {
+    try {
+      page?.cleanup();
+    } catch {
+      // ignore
+    }
+  }
+}
+
 export function closePdfDocument(docId: string): void {
   const entry = openDocsLru.get(docId);
   if (!entry) return;
@@ -382,6 +501,10 @@ export interface QueuedRenderRequest {
   blob: Blob;
   pageNumber: number;
   targetLongSidePx: number;
+  /** Optional canvas side cap (defaults to 2048 px for board textures) */
+  maxCanvasSidePx?: number;
+  /** Optional pixel area cap (defaults to 4.2M px for board textures) */
+  maxCanvasAreaPx?: number;
   /** Optional target sheet ratio (H/W) to fit inside white margins without stretching */
   fitToSheetRatioHW?: number;
   priority: number; // Higher executes sooner
@@ -440,20 +563,45 @@ async function processRenderQueue(): Promise<void> {
     }
 
     const baseVp = page.getViewport({ scale: 1 });
-    const { scale, width: pageW, height: pageH } = computeSafePageRenderScale(
-      baseVp.width,
-      baseVp.height,
-      job.req.targetLongSidePx
-    );
-    const vp = page.getViewport({ scale });
+    const maxSideCap = job.req.maxCanvasSidePx ?? MAX_PDF_PAGE_CANVAS_SIDE_PX;
+    const maxAreaCap = job.req.maxCanvasAreaPx ?? MAX_PDF_PAGE_AREA_PX;
+    const targetRatio = job.req.fitToSheetRatioHW;
+
+    const sheetPlan =
+      targetRatio !== undefined && targetRatio > 0
+        ? computeDirectSheetRenderPlan(
+            baseVp.width,
+            baseVp.height,
+            job.req.targetLongSidePx,
+            targetRatio,
+            maxSideCap,
+            maxAreaCap
+          )
+        : null;
+
+    const renderCalc = sheetPlan
+      ? {
+          scale: sheetPlan.renderScale,
+          width: sheetPlan.renderWidth,
+          height: sheetPlan.renderHeight,
+        }
+      : computeSafePageRenderScale(
+          baseVp.width,
+          baseVp.height,
+          job.req.targetLongSidePx,
+          maxSideCap,
+          maxAreaCap
+        );
+
+    const vp = page.getViewport({ scale: renderCalc.scale });
 
     const pageCanvas = document.createElement('canvas');
-    pageCanvas.width = pageW;
-    pageCanvas.height = pageH;
+    pageCanvas.width = renderCalc.width;
+    pageCanvas.height = renderCalc.height;
     const pCtx = pageCanvas.getContext('2d');
     if (pCtx) {
       pCtx.fillStyle = '#FFFFFF';
-      pCtx.fillRect(0, 0, pageW, pageH);
+      pCtx.fillRect(0, 0, renderCalc.width, renderCalc.height);
     }
 
     const task = page.render({
@@ -473,36 +621,17 @@ async function processRenderQueue(): Promise<void> {
       throw new RenderingCancelledException('Render cancelled');
     }
 
-    // Fit cleanly into target sheet aspect ratio with white paper margins (never stretched)
-    const targetRatio = job.req.fitToSheetRatioHW;
-    if (targetRatio !== undefined && targetRatio > 0) {
-      const clampedRatio = clampSheetRatioHW(targetRatio);
-      const longSide = Math.min(MAX_PDF_PAGE_CANVAS_SIDE_PX, job.req.targetLongSidePx);
-      const sheetW =
-        clampedRatio >= 1 ? Math.max(1, Math.round(longSide / clampedRatio)) : longSide;
-      const sheetH =
-        clampedRatio >= 1 ? longSide : Math.max(1, Math.round(longSide * clampedRatio));
-
+    // Matching-aspect or general PDFs resolve directly with zero intermediate scaling blur.
+    // Mixed-aspect sheets blit integer 1:1 pixels onto a white paper sheet.
+    if (sheetPlan && !sheetPlan.directSingleCanvas) {
       const outCanvas = document.createElement('canvas');
-      outCanvas.width = sheetW;
-      outCanvas.height = sheetH;
+      outCanvas.width = sheetPlan.sheetWidth;
+      outCanvas.height = sheetPlan.sheetHeight;
       const oCtx = outCanvas.getContext('2d');
       if (oCtx) {
         oCtx.fillStyle = '#FFFFFF';
-        oCtx.fillRect(0, 0, sheetW, sheetH);
-
-        const padX = Math.round(sheetW * 0.025);
-        const padY = Math.round(sheetH * 0.025);
-        const innerW = Math.max(1, sheetW - padX * 2);
-        const innerH = Math.max(1, sheetH - padY * 2);
-        const fit = Math.min(innerW / pageW, innerH / pageH);
-        const drawW = Math.max(1, Math.round(pageW * fit));
-        const drawH = Math.max(1, Math.round(pageH * fit));
-        const dx = Math.round((sheetW - drawW) / 2);
-        const dy = Math.round((sheetH - drawH) / 2);
-        oCtx.drawImage(pageCanvas, dx, dy, drawW, drawH);
-
-        // Free intermediate canvas immediately
+        oCtx.fillRect(0, 0, sheetPlan.sheetWidth, sheetPlan.sheetHeight);
+        oCtx.drawImage(pageCanvas, sheetPlan.offsetX, sheetPlan.offsetY);
         pageCanvas.width = 0;
         pageCanvas.height = 0;
         job.resolve(outCanvas);

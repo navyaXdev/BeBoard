@@ -117,6 +117,7 @@ export function StickyNotesLayer() {
     (noteId: string, grabOffsetX: number, grabOffsetY: number) => {
       grabOffsetRef.current = { x: grabOffsetX, y: grabOffsetY };
       selectPhoto(null);
+      useDocumentsStore.getState().clearDocumentSelection();
       startNoteDrag(noteId);
     },
     [selectPhoto, startNoteDrag]

@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useThree, type ThreeEvent } from '@react-three/fiber';
 import { useBoardStore } from '../../store/useBoardStore';
+import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import {
   BOARD_DEPTH,
@@ -59,6 +60,7 @@ export function Board() {
   const showGrid = useBoardStore((s) => s.showGrid);
   const focusCameraOnPoint = useBoardStore((s) => s.focusCameraOnPoint);
   const clearNoteSelection = useNotesStore((s) => s.clearSelection);
+  const clearDocumentSelection = useDocumentsStore((s) => s.clearDocumentSelection);
   const gl = useThree((s) => s.gl);
 
   const { width, height, centerX, centerY } = getBoardDimensions(bounds);
@@ -110,6 +112,7 @@ export function Board() {
   const handleEmptyBoardClick = (e: ThreeEvent<MouseEvent>) => {
     if (e.delta > 4) return;
     clearNoteSelection();
+    clearDocumentSelection();
   };
 
   // Mounting cleat bars on the back of the board so deep angles reveal realistic wall attachment

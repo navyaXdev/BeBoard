@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Eye,
   Layers,
   Trash2,
   ZoomIn,
@@ -19,18 +20,26 @@ import {
 } from '../../store/useDocumentFlipStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useRopesStore } from '../../store/useRopesStore';
+import { useViewerStore } from '../../store/useViewerStore';
+import { projectItemScreenRect } from '../../utils/viewerMath';
 import { DOC_BOARD_MARGIN, type PinnedDocument as PinnedDocumentType } from '../../types/document';
 import { BOARD_FRONT_Z } from '../../types/note';
-import { getDocumentStackDimensions } from '../../utils/documentBounds';
+import {
+  createDocumentClickController,
+  getDocumentStackDimensions,
+} from '../../utils/documentBounds';
 import { defaultDocumentStorage } from '../../utils/documentStorage';
 import {
+  DOC_BOARD_CLOSEUP_RES_PX,
   DOC_DEFAULT_RES_PX,
   DOC_HIGH_RES_DEBOUNCE_MS,
   DOC_LOW_RES_PX,
   DOC_ULTRA_HIGH_RES_PX,
   DOCUMENT_TEXTURE_MEMORY_BUDGET_BYTES,
+  acquireCachedDocumentPageTexture,
   acquireDocumentBadgeTexture,
   acquireDocumentTitleTabTexture,
+  computeProjectedDocumentPhysicalPx,
   getDocCornerHandleGeometry,
   getDocPaperClipGeometry,
   getDocUnitOutlineGeometry,
@@ -41,7 +50,7 @@ import {
   releaseDocumentPageTexture,
   releaseDocumentSmallTexture,
   renderAndCacheDocumentPageTexture,
-  touchCachedDocumentPageTexture,
+  selectBoardDocumentLodTier,
 } from '../../utils/documentTextures';
 import {
   canInteractWithDocumentBody,
@@ -99,6 +108,7 @@ export function PinnedDocument({
   const maxAniso = Math.min(16, gl.capabilities.getMaxAnisotropy());
   const zoomToNote = useCameraStore((s) => s.zoomToNote);
   const markBlobMissing = useDocumentsStore((s) => s.markBlobMissing);
+  const isViewerOpen = useViewerStore((s) => s.activeViewer !== null);
 
   const flipState = useDocumentFlipStore(
     (s) => s.byStackId[doc.id] ?? DEFAULT_STACK_FLIP_STATE
@@ -145,23 +155,32 @@ export function PinnedDocument({
     };
   }, [doc.documentId, markBlobMissing]);
 
-  // Frustum & dynamic LOD check (512 / 1024, plus debounced 2048 px ONLY for active selected / zoomed stack)
-  const [lodResPx, setLodResPx] = useState<number>(() =>
+  // Camera-aware adaptive LOD with hysteresis + debounce (never calls setState every frame)
+  const [targetRenderRes, setTargetRenderRes] = useState<number>(() =>
     isSelected ? DOC_DEFAULT_RES_PX : DOC_LOW_RES_PX
   );
-  const [allowUltraHigh, setAllowUltraHigh] = useState(false);
   const [isInView, setIsInView] = useState(true);
 
-  const lodRef = useRef(lodResPx);
+  const desiredResRef = useRef<number>(targetRenderRes);
   const visRef = useRef(true);
-  const screenPxHeightRef = useRef(0);
-  const ultraDebounceRef = useRef<number | null>(null);
+  const resDebounceRef = useRef<number | null>(null);
+  const isBusyRef = useRef(false);
 
-  const projCornerA = useMemo(() => new THREE.Vector3(), []);
-  const projCornerB = useMemo(() => new THREE.Vector3(), []);
   const frustumRef = useMemo(() => new THREE.Frustum(), []);
   const projScreenMat = useMemo(() => new THREE.Matrix4(), []);
   const docSphere = useMemo(() => new THREE.Sphere(), []);
+  const scratchCorners = useMemo<
+    [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3]
+  >(
+    () => [
+      new THREE.Vector3(),
+      new THREE.Vector3(),
+      new THREE.Vector3(),
+      new THREE.Vector3(),
+    ],
+    []
+  );
+  const maxTextureSize = Math.max(512, gl.capabilities.maxTextureSize || 4096);
 
   // Turning page mesh ref updated cleanly without React re-renders during flip
   const turnMeshRef = useRef<THREE.Mesh>(null);
@@ -169,6 +188,12 @@ export function PinnedDocument({
 
   const stackZ = BOARD_FRONT_Z + 0.018 + stackRank * 0.0025;
   const baseRenderOrder = 10 + stackRank * 2;
+
+  const draggingDocId = useDocumentsStore((s) => s.draggingDocumentId);
+  const resizingDocId = useDocumentsStore((s) => s.resizingDocumentId);
+  const draggingHandle = useBoardStore((s) => s.draggingHandle);
+  isBusyRef.current =
+    draggingDocId !== null || resizingDocId !== null || draggingHandle !== null;
 
   useFrame(({ camera }) => {
     projScreenMat.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -182,29 +207,47 @@ export function PinnedDocument({
       setIsInView(visibleNow);
     }
 
-    if (visibleNow) {
-      projCornerA.set(doc.x, doc.y - dims.height / 2, stackZ).project(camera);
-      projCornerB.set(doc.x, doc.y + dims.height / 2, stackZ).project(camera);
-      const pxHeight = Math.abs(projCornerB.y - projCornerA.y) * 0.5 * size.height;
-      screenPxHeightRef.current = pxHeight;
+    if (visibleNow && !isBusyRef.current) {
+      const physicalLongSidePx = computeProjectedDocumentPhysicalPx({
+        docX: doc.x,
+        docY: doc.y,
+        docZ: stackZ,
+        width: dims.width,
+        height: dims.height,
+        rotation: doc.rotation,
+        camera,
+        viewportW: size.width,
+        viewportH: size.height,
+        dpr: gl.getPixelRatio(),
+        scratchCorners,
+      });
 
-      const budgetTight =
-        getDocumentTextureCacheMemoryBytes() > DOCUMENT_TEXTURE_MEMORY_BUDGET_BYTES * 0.85;
+      const nextTier = selectBoardDocumentLodTier({
+        physicalLongSidePx,
+        currentTier: desiredResRef.current,
+        isSelected,
+        maxTextureSize,
+        cacheBytes: getDocumentTextureCacheMemoryBytes(),
+        budgetBytes: DOCUMENT_TEXTURE_MEMORY_BUDGET_BYTES,
+      });
 
-      const desiredBase =
-        isSelected || (pxHeight >= 260 && !budgetTight)
-          ? DOC_DEFAULT_RES_PX
-          : DOC_LOW_RES_PX;
-
-      if (desiredBase !== lodRef.current) {
-        lodRef.current = desiredBase;
-        setLodResPx(desiredBase);
-      }
-
-      // Only selected stack or large close-up eligible for debounced 2048 px
-      const shouldWant2048 = isSelected || pxHeight >= 520;
-      if (!shouldWant2048 && allowUltraHigh) {
-        setAllowUltraHigh(false);
+      if (nextTier !== desiredResRef.current) {
+        desiredResRef.current = nextTier;
+        if (resDebounceRef.current !== null) {
+          window.clearTimeout(resDebounceRef.current);
+        }
+        const delayMs =
+          nextTier > DOC_DEFAULT_RES_PX
+            ? DOC_HIGH_RES_DEBOUNCE_MS
+            : isSelected
+              ? 80
+              : 240;
+        resDebounceRef.current = window.setTimeout(() => {
+          resDebounceRef.current = null;
+          setTargetRenderRes((cur) =>
+            cur === desiredResRef.current ? cur : desiredResRef.current
+          );
+        }, delayMs);
       }
     }
 
@@ -248,45 +291,19 @@ export function PinnedDocument({
     }
   });
 
-  // Debounce 2048 px high-res render strictly (250 ms), cancel on selection/drag change
-  const draggingDocId = useDocumentsStore((s) => s.draggingDocumentId);
-  const resizingDocId = useDocumentsStore((s) => s.resizingDocumentId);
-  const draggingHandle = useBoardStore((s) => s.draggingHandle);
-
+  // Cancel any pending LOD timer cleanly on unmount or drag start
   useEffect(() => {
-    if (ultraDebounceRef.current !== null) {
-      window.clearTimeout(ultraDebounceRef.current);
-      ultraDebounceRef.current = null;
+    if (isBusyRef.current && resDebounceRef.current !== null) {
+      window.clearTimeout(resDebounceRef.current);
+      resDebounceRef.current = null;
     }
-
-    const busy =
-      draggingDocId !== null || resizingDocId !== null || draggingHandle !== null;
-
-    if (!isInView || !blob || busy || (!isSelected && screenPxHeightRef.current < 520)) {
-      setAllowUltraHigh(false);
-      return;
-    }
-
-    ultraDebounceRef.current = window.setTimeout(() => {
-      ultraDebounceRef.current = null;
-      setAllowUltraHigh(true);
-    }, DOC_HIGH_RES_DEBOUNCE_MS);
-
     return () => {
-      if (ultraDebounceRef.current !== null) {
-        window.clearTimeout(ultraDebounceRef.current);
-        ultraDebounceRef.current = null;
+      if (resDebounceRef.current !== null) {
+        window.clearTimeout(resDebounceRef.current);
+        resDebounceRef.current = null;
       }
     };
-  }, [
-    isSelected,
-    currentPageNum,
-    isInView,
-    blob,
-    draggingDocId,
-    resizingDocId,
-    draggingHandle,
-  ]);
+  }, [draggingDocId, resizingDocId, draggingHandle]);
 
   // Reset flip safely if component unmounts mid-flip
   useEffect(() => {
@@ -304,8 +321,6 @@ export function PinnedDocument({
   const [flipOverlayTex, setFlipOverlayTex] = useState<THREE.CanvasTexture | null>(null);
   const flipOverlayKeyRef = useRef<string | null>(null);
 
-  const effectiveTargetRes = allowUltraHigh ? DOC_ULTRA_HIGH_RES_PX : lodResPx;
-
   useEffect(() => {
     if (!isInView || !blob) {
       if (!isInView && currentKeyRef.current) {
@@ -317,43 +332,63 @@ export function PinnedDocument({
     }
 
     const ac = new AbortController();
-    const targetRes = effectiveTargetRes;
+    const targetRes = targetRenderRes;
     const baseKey = getDocumentPageTextureKey(
       doc.documentId,
-      DOC_DEFAULT_RES_PX === targetRes ? currentPageNum : currentPageNum,
+      currentPageNum,
       targetRes,
       doc.firstPageAspect
     );
 
-    const immediate = touchCachedDocumentPageTexture(baseKey);
-    if (immediate) {
-      const prevKey = currentKeyRef.current;
-      if (prevKey !== baseKey) {
-        currentKeyRef.current = baseKey;
-        // Retain before releasing previous
-        void renderAndCacheDocumentPageTexture({
-          docId: doc.documentId,
-          blob,
-          pageNumber: currentPageNum,
-          longSidePx: targetRes,
-          sheetRatioHW: doc.firstPageAspect,
-          priority: isSelected ? 30 : 18,
-          maxAniso,
-          signal: ac.signal,
-        }).then((res) => {
-          if (ac.signal.aborted || !res) return;
-          setCurrentTex(res.texture);
-          setPageError(false);
-          if (prevKey && prevKey !== res.key) {
-            releaseDocumentPageTexture(prevKey);
-          }
-        });
-      }
-      return () => ac.abort();
+    if (currentKeyRef.current === baseKey) {
+      return;
     }
 
-    // Immediate quick 1024/512 fallback if 2048 is requested and not yet rendered
-    const priority = targetRes >= DOC_ULTRA_HIGH_RES_PX ? 35 : isSelected ? 24 : 14;
+    // Immediate ref-count-safe swap on exact cache hit (zero blank/white flash)
+    const cachedTex = acquireCachedDocumentPageTexture(baseKey);
+    if (cachedTex) {
+      const prevKey = currentKeyRef.current;
+      currentKeyRef.current = baseKey;
+      setCurrentTex(cachedTex);
+      setPageError(false);
+      if (prevKey && prevKey !== baseKey) {
+        releaseDocumentPageTexture(prevKey);
+      }
+      return;
+    }
+
+    // If page just switched and targetRes isn't cached yet, swap immediately to any cached lower tier
+    // for the *new* page so stale previous-page content never lingers while upgrading cleanly.
+    const pagePrefix = `${doc.documentId}::p${currentPageNum}::`;
+    if (!currentKeyRef.current || !currentKeyRef.current.startsWith(pagePrefix)) {
+      for (const fallbackTier of [
+        DOC_BOARD_CLOSEUP_RES_PX,
+        DOC_ULTRA_HIGH_RES_PX,
+        DOC_DEFAULT_RES_PX,
+        DOC_LOW_RES_PX,
+      ]) {
+        if (fallbackTier === targetRes) continue;
+        const altKey = getDocumentPageTextureKey(
+          doc.documentId,
+          currentPageNum,
+          fallbackTier,
+          doc.firstPageAspect
+        );
+        const altTex = acquireCachedDocumentPageTexture(altKey);
+        if (altTex) {
+          const prevKey = currentKeyRef.current;
+          currentKeyRef.current = altKey;
+          setCurrentTex(altTex);
+          setPageError(false);
+          if (prevKey && prevKey !== altKey) {
+            releaseDocumentPageTexture(prevKey);
+          }
+          break;
+        }
+      }
+    }
+
+    const priority = targetRes > DOC_DEFAULT_RES_PX ? 36 : isSelected ? 26 : 14;
     void renderAndCacheDocumentPageTexture({
       docId: doc.documentId,
       blob,
@@ -364,9 +399,12 @@ export function PinnedDocument({
       maxAniso,
       signal: ac.signal,
     }).then((res) => {
-      if (ac.signal.aborted) return;
+      if (ac.signal.aborted) {
+        if (res) releaseDocumentPageTexture(res.key);
+        return;
+      }
       if (!res) {
-        if (!currentTex) setPageError(true);
+        if (!currentKeyRef.current) setPageError(true);
         return;
       }
       const oldKey = currentKeyRef.current;
@@ -385,7 +423,7 @@ export function PinnedDocument({
     doc.documentId,
     doc.firstPageAspect,
     currentPageNum,
-    effectiveTargetRes,
+    targetRenderRes,
     isInView,
     blob,
     isSelected,
@@ -528,11 +566,62 @@ export function PinnedDocument({
   const pinHeadGeom = useMemo(() => getPinHeadGeometry(), []);
 
   const hitPoint = useMemo(() => new THREE.Vector3(), []);
+  const downPosRef = useRef<{ x: number; y: number } | null>(null);
   const edgeLayers = Math.min(5, Math.max(1, doc.pages.length));
   const hitScale = Math.max(1.85, Math.min(3.4, 2.3 / Math.max(0.45, doc.width * 0.35)));
 
+  const openDocumentViewer = () => {
+    if (
+      useViewerStore.getState().activeViewer !== null ||
+      useRopesStore.getState().ropeMode ||
+      useBoardStore.getState().draggingHandle !== null ||
+      useDocumentsStore.getState().draggingDocumentId !== null ||
+      useDocumentsStore.getState().resizingDocumentId !== null
+    ) {
+      return;
+    }
+    const docsState = useDocumentsStore.getState();
+    docsState.closeDocumentsDialog();
+    docsState.openPickerSession(null);
+    const project = useCameraStore.getState().projectWorldToScreen;
+    const originRect = projectItemScreenRect(
+      doc.x,
+      doc.y,
+      dims.width,
+      dims.height,
+      project
+    );
+    docsState.selectDocument(doc.id);
+    useViewerStore.getState().openViewer('document', doc.id, originRect);
+  };
+
+  const openDocViewerRef = useRef(openDocumentViewer);
+  openDocViewerRef.current = openDocumentViewer;
+
+  const clickController = useMemo(
+    () =>
+      createDocumentClickController({
+        onDeselect: () => useDocumentsStore.getState().clearDocumentSelection(),
+        onOpenViewer: () => {
+          const st = useDocumentsStore.getState();
+          if (st.draggingDocumentId === doc.id) {
+            st.endDocumentDrag();
+          }
+          openDocViewerRef.current();
+        },
+      }),
+    []
+  );
+
+  useEffect(() => {
+    return () => {
+      clickController.dispose();
+    };
+  }, [clickController]);
+
   const handleBodyPointerDown = (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (useViewerStore.getState().activeViewer !== null) return;
     if (
       !canInteractWithDocumentBody({
         draggingBoardHandle: useBoardStore.getState().draggingHandle,
@@ -544,6 +633,8 @@ export function PinnedDocument({
     }
 
     e.stopPropagation();
+    clickController.handlePointerDown(isSelected);
+    downPosRef.current = { x: e.clientX, y: e.clientY };
     let offsetX = 0;
     let offsetY = 0;
     if (raycaster.ray.intersectPlane(BOARD_FRONT_PLANE, hitPoint)) {
@@ -553,8 +644,24 @@ export function PinnedDocument({
     onStartDrag(doc.id, offsetX, offsetY);
   };
 
+  const handleBodyPointerUp = (e: ThreeEvent<PointerEvent>) => {
+    e.stopPropagation();
+    if (useViewerStore.getState().activeViewer !== null) return;
+    const down = downPosRef.current;
+    downPosRef.current = null;
+    if (!down) return;
+    const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+    clickController.handlePointerUp(moved, e.clientX, e.clientY);
+  };
+
+  const handleBodyDoubleClick = (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    clickController.handleNativeDoubleClick();
+  };
+
   const handleCornerDown = (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (useViewerStore.getState().activeViewer !== null) return;
     if (
       !canInteractWithDocumentCornerHandle({
         isSelected,
@@ -639,6 +746,8 @@ export function PinnedDocument({
         receiveShadow
         renderOrder={baseRenderOrder + 1}
         onPointerDown={handleBodyPointerDown}
+        onPointerUp={handleBodyPointerUp}
+        onDoubleClick={handleBodyDoubleClick}
       >
         <meshStandardMaterial
           map={currentTex ?? placeholderTex ?? undefined}
@@ -711,8 +820,8 @@ export function PinnedDocument({
         </mesh>
       </group>
 
-      {/* Selected brass outline, 4 >=24px corner handles & action pill */}
-      {isSelected && (
+      {/* Selected brass outline, 4 >=24px corner handles & action pill (suspended while viewer is open) */}
+      {isSelected && !isViewerOpen && (
         <>
           <lineSegments
             scale={[dims.width + 0.06, dims.height + 0.06, 1]}
@@ -766,6 +875,9 @@ export function PinnedDocument({
           >
             <div
               onPointerDown={(e) => e.stopPropagation()}
+              onPointerUp={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
               className="flex items-center gap-1 rounded-[3px] border border-[#2B2118] bg-[#D8C49A] px-1.5 py-1 shadow-[0_3px_10px_rgba(0,0,0,0.45)]"
             >
               <button
@@ -798,6 +910,20 @@ export function PinnedDocument({
                 className="flex items-center justify-center rounded-[2px] border border-[#2B2118] bg-[#EADBB8] p-1 text-[#2B2118] hover:bg-[#F3E7C8] disabled:opacity-40"
               >
                 <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openDocumentViewer();
+                }}
+                title={`View document (Enter) — ${title}`}
+                aria-label={`View ${title} (Enter)`}
+                className="flex items-center gap-1 rounded-[2px] border border-[#2B2118] bg-[#EADBB8] px-1.5 py-0.5 font-hud-data text-xs font-bold text-[#2B2118] hover:bg-[#F3E7C8]"
+              >
+                <Eye className="h-3 w-3" />
+                <span>View</span>
               </button>
 
               <button

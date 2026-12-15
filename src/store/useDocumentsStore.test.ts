@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('pdfjs-dist/build/pdf.worker.mjs?url', () => ({ default: '/mock-worker.mjs' }));
 
@@ -19,6 +19,7 @@ import {
   clampDocumentToBoard,
   clampSheetRatioHW,
   computeDefaultDocumentWidthForBoard,
+  createDocumentClickController,
   getDocumentRotatedExtents,
 } from '../utils/documentBounds';
 import {
@@ -510,5 +511,83 @@ describe('Documents metadata, bounds, flip state, storage safety & rope integrat
     // Runs once all three stores succeeded
     expect(useRopesStore.getState().runStartupDanglingCleanup(true, true, true)).toBe(2);
     expect(useRopesStore.getState().ropes).toHaveLength(0);
+  });
+
+  describe('document selection toggle, double-click protection, drag & no-mutation rules', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('selects on first click immediately, deselects on second single click, preserves drag & double-click', () => {
+      vi.useFakeTimers();
+      const onDeselect = vi.fn();
+      const onOpenViewer = vi.fn();
+      const ctrl = createDocumentClickController({ onDeselect, onOpenViewer, delayMs: 420 });
+
+      // 1) First click on unselected doc -> selects immediately with 0 pending deselect
+      ctrl.handlePointerDown(false);
+      expect(ctrl.handlePointerUp(0, 100, 100, 1000)).toBe('selected');
+      expect(ctrl.hasPendingDeselect()).toBe(false);
+      vi.advanceTimersByTime(500);
+      expect(onDeselect).not.toHaveBeenCalled();
+
+      // 2) Dragging an already-selected doc -> never deselects
+      ctrl.handlePointerDown(true);
+      expect(ctrl.handlePointerUp(14, 114, 100, 2000)).toBe('dragged');
+      expect(ctrl.hasPendingDeselect()).toBe(false);
+      vi.advanceTimersByTime(500);
+      expect(onDeselect).not.toHaveBeenCalled();
+
+      // 3) Double-click on already-selected doc within window -> cancels deselect & opens viewer once
+      ctrl.handlePointerDown(true);
+      expect(ctrl.handlePointerUp(1, 100, 100, 3000)).toBe('pending-deselect');
+      expect(ctrl.hasPendingDeselect()).toBe(true);
+      vi.advanceTimersByTime(280);
+      ctrl.handlePointerDown(true);
+      expect(ctrl.handlePointerUp(1, 100, 100, 3280)).toBe('opened-viewer');
+      expect(ctrl.handleNativeDoubleClick(3285)).toBe(false); // deduplicated
+      expect(onOpenViewer).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(500);
+      expect(onDeselect).not.toHaveBeenCalled();
+
+      // 4) Single click on already-selected doc (no 2nd click) -> deselects cleanly after window
+      vi.advanceTimersByTime(600);
+      ctrl.handlePointerDown(true);
+      expect(ctrl.handlePointerUp(2, 100, 100, 4500)).toBe('pending-deselect');
+      vi.advanceTimersByTime(420);
+      expect(onDeselect).toHaveBeenCalledTimes(1);
+
+      ctrl.dispose();
+    });
+
+    it('clearDocumentSelection never modifies document data, positions, or DOC dialog state', () => {
+      const stack: PinnedDocument = {
+        id: 'st-toggle-1',
+        documentId: 'doc-1',
+        pages: [1, 2],
+        firstPageAspect: 1.4,
+        x: 2.25,
+        y: -1.5,
+        width: 3.4,
+        rotation: 0.01,
+        zIndex: 4,
+        createdAt: 100,
+      };
+      useDocumentsStore.setState({
+        pinnedDocs: [stack],
+        selectedDocumentId: stack.id,
+        isDocumentsDialogOpen: false,
+        pickerSession: null,
+      });
+
+      const snapshotBefore = JSON.parse(JSON.stringify(useDocumentsStore.getState().pinnedDocs));
+      useDocumentsStore.getState().clearDocumentSelection();
+
+      const after = useDocumentsStore.getState();
+      expect(after.selectedDocumentId).toBeNull();
+      expect(after.pinnedDocs).toEqual(snapshotBefore);
+      expect(after.isDocumentsDialogOpen).toBe(false);
+      expect(after.pickerSession).toBeNull();
+    });
   });
 });

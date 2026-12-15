@@ -2,10 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
-import { Copy, MessageSquare, Trash2, ZoomIn } from 'lucide-react';
+import { Copy, Eye, MessageSquare, Trash2, ZoomIn } from 'lucide-react';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
+import { useRopesStore } from '../../store/useRopesStore';
+import { useViewerStore } from '../../store/useViewerStore';
+import { projectItemScreenRect } from '../../utils/viewerMath';
 import { BOARD_FRONT_Z } from '../../types/note';
 import { type PinnedPhoto as PinnedPhotoType, getPhotoDimensions } from '../../types/photo';
 import { defaultImageStorage } from '../../utils/imageStorage';
@@ -72,6 +75,7 @@ export function PinnedPhoto({
   const maxAniso = Math.min(16, gl.capabilities.getMaxAnisotropy());
   const zoomToNote = useCameraStore((s) => s.zoomToNote);
   const markImageMissing = usePhotosStore((s) => s.markImageMissing);
+  const isViewerOpen = useViewerStore((s) => s.activeViewer !== null);
 
   const dims = getPhotoDimensions(photo.width, photo.aspect);
   const unitDims = getPhotoDimensions(1, photo.aspect);
@@ -232,6 +236,7 @@ export function PinnedPhoto({
 
   const handleBodyPointerDown = (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (useViewerStore.getState().activeViewer !== null) return;
     const boardDragging = useBoardStore.getState().draggingHandle;
     const photoResizing = usePhotosStore.getState().resizingPhotoId;
     if (
@@ -256,6 +261,29 @@ export function PinnedPhoto({
     onStartDrag(photo.id, offsetX, offsetY);
   };
 
+  const openPhotoViewer = () => {
+    if (
+      isEditingCaption ||
+      useViewerStore.getState().activeViewer !== null ||
+      useRopesStore.getState().ropeMode ||
+      useBoardStore.getState().draggingHandle !== null ||
+      usePhotosStore.getState().draggingPhotoId !== null ||
+      usePhotosStore.getState().resizingPhotoId !== null
+    ) {
+      return;
+    }
+    const project = useCameraStore.getState().projectWorldToScreen;
+    const originRect = projectItemScreenRect(
+      photo.x,
+      photo.y,
+      dims.width,
+      dims.height,
+      project
+    );
+    usePhotosStore.getState().selectPhoto(photo.id);
+    useViewerStore.getState().openViewer('photo', photo.id, originRect);
+  };
+
   const handleBodyPointerUp = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation();
     const down = downPosRef.current;
@@ -273,7 +301,7 @@ export function PinnedPhoto({
       Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 22
     ) {
       lastTapRef.current = null;
-      onEditCaption(photo.id);
+      openPhotoViewer();
     } else {
       lastTapRef.current = { time: now, x: e.clientX, y: e.clientY };
     }
@@ -281,11 +309,12 @@ export function PinnedPhoto({
 
   const handleDoubleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
-    onEditCaption(photo.id);
+    openPhotoViewer();
   };
 
   const handleCornerDown = (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (useViewerStore.getState().activeViewer !== null) return;
     if (
       !canInteractWithPhotoCornerHandle({
         isSelected,
@@ -352,7 +381,7 @@ export function PinnedPhoto({
       </group>
 
       {/* Selected brass outline + 4 proportional corner scale handles + floating controls */}
-      {isSelected && (
+      {isSelected && !isViewerOpen && (
         <>
           <lineSegments
             scale={[photo.width, photo.width, 1]}
@@ -412,6 +441,19 @@ export function PinnedPhoto({
                 onPointerDown={(e) => e.stopPropagation()}
                 className="flex items-center gap-1 rounded-[3px] border border-[#2B2118] bg-[#D8C49A] px-1.5 py-1 shadow-[0_3px_10px_rgba(0,0,0,0.45)]"
               >
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openPhotoViewer();
+                  }}
+                  title="View photo (Enter)"
+                  aria-label="View photo (Enter)"
+                  className="flex items-center gap-1 rounded-[2px] border border-[#2B2118] bg-[#EADBB8] px-1.5 py-0.5 font-hud-data text-xs font-bold text-[#2B2118] hover:bg-[#F3E7C8]"
+                >
+                  <Eye className="h-3 w-3" />
+                  <span>View</span>
+                </button>
                 <button
                   type="button"
                   onClick={(e) => {

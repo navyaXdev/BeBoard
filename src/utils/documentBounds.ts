@@ -257,3 +257,101 @@ export function findDocumentSpawnPosition(
 
   return base;
 }
+
+export const DOCUMENT_DOUBLE_CLICK_WINDOW_MS = 420;
+
+export interface DocumentClickController {
+  handlePointerDown: (wasSelected: boolean) => void;
+  handlePointerUp: (
+    movedPx: number,
+    clientX: number,
+    clientY: number,
+    nowMs?: number
+  ) => 'dragged' | 'selected' | 'pending-deselect' | 'opened-viewer';
+  handleNativeDoubleClick: (nowMs?: number) => boolean;
+  cancelPendingDeselect: () => void;
+  hasPendingDeselect: () => boolean;
+  dispose: () => void;
+}
+
+/**
+ * Coordinates single-click select, second-click toggle deselect, drag safety,
+ * and double-click / double-tap opening without toolbar flicker or timing races.
+ */
+export function createDocumentClickController(options: {
+  onDeselect: () => void;
+  onOpenViewer: () => void;
+  delayMs?: number;
+  maxMovePx?: number;
+}): DocumentClickController {
+  const delayMs = options.delayMs ?? DOCUMENT_DOUBLE_CLICK_WINDOW_MS;
+  const maxMovePx = options.maxMovePx ?? 8;
+
+  let deselectTimer: ReturnType<typeof setTimeout> | null = null;
+  let wasSelectedOnDown = false;
+  let lastTap: { time: number; x: number; y: number } | null = null;
+  let lastOpenedAt = -Infinity;
+
+  const cancelPendingDeselect = () => {
+    if (deselectTimer !== null) {
+      clearTimeout(deselectTimer);
+      deselectTimer = null;
+    }
+  };
+
+  const triggerOpenViewer = (nowMs: number): boolean => {
+    cancelPendingDeselect();
+    lastTap = null;
+    if (nowMs - lastOpenedAt < delayMs + 80) {
+      return false;
+    }
+    lastOpenedAt = nowMs;
+    options.onOpenViewer();
+    return true;
+  };
+
+  return {
+    handlePointerDown: (wasSelected) => {
+      cancelPendingDeselect();
+      wasSelectedOnDown = wasSelected;
+    },
+    handlePointerUp: (movedPx, clientX, clientY, nowMs = performance.now()) => {
+      if (movedPx > maxMovePx) {
+        cancelPendingDeselect();
+        lastTap = null;
+        return 'dragged';
+      }
+
+      if (
+        lastTap &&
+        nowMs - lastTap.time < delayMs &&
+        Math.hypot(clientX - lastTap.x, clientY - lastTap.y) < 22
+      ) {
+        triggerOpenViewer(nowMs);
+        return 'opened-viewer';
+      }
+
+      lastTap = { time: nowMs, x: clientX, y: clientY };
+
+      if (!wasSelectedOnDown) {
+        return 'selected';
+      }
+
+      deselectTimer = setTimeout(() => {
+        deselectTimer = null;
+        lastTap = null;
+        options.onDeselect();
+      }, delayMs);
+      return 'pending-deselect';
+    },
+    handleNativeDoubleClick: (nowMs = performance.now()) => {
+      return triggerOpenViewer(nowMs);
+    },
+    cancelPendingDeselect,
+    hasPendingDeselect: () => deselectTimer !== null,
+    dispose: () => {
+      cancelPendingDeselect();
+      lastTap = null;
+    },
+  };
+}

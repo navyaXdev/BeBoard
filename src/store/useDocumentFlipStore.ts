@@ -102,6 +102,7 @@ interface DocumentFlipStoreState {
   flipNext: (stackId: string, totalPages: number) => boolean;
   flipPrev: (stackId: string, totalPages: number) => boolean;
   finishFlip: (stackId: string) => void;
+  setPageIndexImmediate: (stackId: string, pageIndex: number) => void;
   resetFlipState: (stackId: string) => void;
 }
 
@@ -155,5 +156,21 @@ export const useDocumentFlipStore = create<DocumentFlipStoreState>((set, get) =>
       delete copy[stackId];
       return { byStackId: copy };
     });
+  },
+
+  setPageIndexImmediate: (stackId, pageIndex) => {
+    const safeIdx = Math.max(0, Math.round(pageIndex));
+    set((s) => ({
+      byStackId: {
+        ...s.byStackId,
+        [stackId]: {
+          pageIndex: safeIdx,
+          animating: false,
+          direction: null,
+          fromPageIndex: safeIdx,
+          startedAt: 0,
+        },
+      },
+    }));
   },
 }));

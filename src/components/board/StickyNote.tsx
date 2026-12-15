@@ -2,10 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
-import { Pencil, Trash2, ZoomIn } from 'lucide-react';
+import { Eye, Pencil, Trash2, ZoomIn } from 'lucide-react';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
 import { useNotesStore } from '../../store/useNotesStore';
+import { useRopesStore } from '../../store/useRopesStore';
+import { useViewerStore } from '../../store/useViewerStore';
+import { projectItemScreenRect } from '../../utils/viewerMath';
 import {
   BOARD_FRONT_Z,
   NOTE_FONTS,
@@ -83,6 +86,7 @@ export function StickyNote({
   const maxAniso = Math.min(16, gl.capabilities.getMaxAnisotropy());
   const toggleNoteCheck = useNotesStore((s) => s.toggleNoteCheck);
   const zoomToNote = useCameraStore((s) => s.zoomToNote);
+  const isViewerOpen = useViewerStore((s) => s.activeViewer !== null);
 
   const { width, height } = getNoteDimensions(note.noteSize);
 
@@ -256,18 +260,34 @@ export function StickyNote({
 
   const toggleNoteCheckRef = useRef(toggleNoteCheck);
   toggleNoteCheckRef.current = toggleNoteCheck;
-  const onEditRef = useRef(onEdit);
-  onEditRef.current = onEdit;
   const noteIdRef = useRef(note.id);
   noteIdRef.current = note.id;
 
-  // Coordinates 250ms delayed checkbox toggle vs double-click/double-tap edit
+  const openNoteViewerRef = useRef<() => void>(() => {});
+  openNoteViewerRef.current = () => {
+    if (
+      isEditing ||
+      useViewerStore.getState().activeViewer !== null ||
+      useNotesStore.getState().editingNoteId !== null ||
+      useRopesStore.getState().ropeMode ||
+      useBoardStore.getState().draggingHandle !== null ||
+      useNotesStore.getState().draggingNoteId !== null
+    ) {
+      return;
+    }
+    const project = useCameraStore.getState().projectWorldToScreen;
+    const originRect = projectItemScreenRect(note.x, note.y, width, height, project);
+    useNotesStore.getState().selectNote(note.id);
+    useViewerStore.getState().openViewer('note', note.id, originRect);
+  };
+
+  // Coordinates 250ms delayed checkbox toggle vs double-click/double-tap viewer open
   const checkboxTapController = useMemo(
     () =>
       createBoardCheckboxClickController({
         delayMs: CHECKBOX_DOUBLE_CLICK_DELAY_MS,
         onToggle: (lineIndex) => toggleNoteCheckRef.current(noteIdRef.current, lineIndex),
-        onEdit: () => onEditRef.current(noteIdRef.current),
+        onEdit: () => openNoteViewerRef.current(),
       }),
     []
   );
@@ -292,6 +312,7 @@ export function StickyNote({
 
   const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (useViewerStore.getState().activeViewer !== null) return;
     if (useBoardStore.getState().draggingHandle !== null) return;
 
     e.stopPropagation();
@@ -476,7 +497,7 @@ export function StickyNote({
       </group>
 
       {/* Brass outline while selected OR while actively being edited */}
-      {(isSelected || isEditing) && (
+      {(isSelected || isEditing) && !isViewerOpen && (
         <lineSegments
           geometry={outlineGeom}
           position={[0, 0, 0.012]}
@@ -486,7 +507,7 @@ export function StickyNote({
         </lineSegments>
       )}
 
-      {isSelected && !isEditing && (
+      {isSelected && !isEditing && !isViewerOpen && (
         <Html
           position={[width / 2 - 0.06, height / 2 + 0.18, 0.08]}
           center
@@ -496,6 +517,19 @@ export function StickyNote({
             onPointerDown={(e) => e.stopPropagation()}
             className="flex items-center gap-1 rounded-[3px] border border-[#2B2118] bg-[#D8C49A] px-1.5 py-1 shadow-[0_3px_10px_rgba(0,0,0,0.45)]"
           >
+              <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                openNoteViewerRef.current();
+              }}
+              title="View note (Enter)"
+              aria-label="View sticky note (Enter)"
+              className="flex items-center gap-1 rounded-[2px] border border-[#2B2118] bg-[#EADBB8] px-1.5 py-0.5 font-hud-data text-xs font-bold text-[#2B2118] hover:bg-[#F3E7C8]"
+            >
+              <Eye className="h-3 w-3" />
+              <span>View</span>
+            </button>
             <button
               type="button"
               onClick={(e) => {

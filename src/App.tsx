@@ -19,6 +19,9 @@ import {
   DocumentDeleteDialog,
   DocumentStatusToast,
 } from './components/ui/DocumentOverlays';
+import { DocumentViewer } from './components/ui/DocumentViewer';
+import { NoteViewer } from './components/ui/NoteViewer';
+import { PhotoViewer } from './components/ui/PhotoViewer';
 import { useBoardStore } from './store/useBoardStore';
 import { useCameraStore } from './store/useCameraStore';
 import { useDocumentFlipStore } from './store/useDocumentFlipStore';
@@ -29,12 +32,17 @@ import {
   ensureRopesCascadeSubscription,
   useRopesStore,
 } from './store/useRopesStore';
+import { useViewerStore } from './store/useViewerStore';
 import { getNoteDimensions } from './types/note';
 import { getPhotoDimensions } from './types/photo';
 import { getDocumentStackDimensions } from './utils/documentBounds';
 import { isPdfFilenameOrMime, preparePdfImport } from './utils/pdfLoader';
 import type { CameraPresetId } from './types/camera';
-import { shouldTriggerNoteZoomShortcut } from './utils/shortcutGuard';
+import {
+  shouldTriggerNoteZoomShortcut,
+  shouldTriggerViewShortcut,
+} from './utils/shortcutGuard';
+import { projectItemScreenRect } from './utils/viewerMath';
 import { handlePhotoFileBatch } from './utils/uploadPhotos';
 import { computeRenormalizedZMap, shouldRenormalizeZ } from './utils/zOrder';
 
@@ -66,6 +74,15 @@ export function App() {
   const selectPreset = useCameraStore((s) => s.selectPreset);
   const createNoteAt = useNotesStore((s) => s.createNoteAt);
   const deleteNote = useNotesStore((s) => s.deleteNote);
+  const activeViewer = useViewerStore((s) => s.activeViewer);
+
+  // Close global document/picker dialogs whenever a full-screen viewer opens so DOC stays inactive
+  useEffect(() => {
+    if (!activeViewer) return;
+    const docsState = useDocumentsStore.getState();
+    if (docsState.isDocumentsDialogOpen) docsState.closeDocumentsDialog();
+    if (docsState.pickerSession) docsState.openPickerSession(null);
+  }, [activeViewer]);
 
   // Startup z-order renormalization, photo & document orphan cleanup, and 3-store dangling rope cleanup
   useEffect(() => {
@@ -104,6 +121,7 @@ export function App() {
 
     const onDrop = (e: DragEvent) => {
       e.preventDefault();
+      if (useViewerStore.getState().activeViewer !== null) return;
       if (!e.dataTransfer?.files?.length) return;
       const dropped = Array.from(e.dataTransfer.files);
       const pdfFile = dropped.find((f) => isPdfFilenameOrMime(f));
@@ -141,6 +159,7 @@ export function App() {
       const notesState = useNotesStore.getState();
       const photosState = usePhotosStore.getState();
       if (
+        useViewerStore.getState().activeViewer !== null ||
         notesState.editingNoteId !== null ||
         photosState.editingCaptionPhotoId !== null ||
         isEditableTarget(e.target)
@@ -183,11 +202,17 @@ export function App() {
 
       const ropesState = useRopesStore.getState();
       const docsState = useDocumentsStore.getState();
+      const viewerState = useViewerStore.getState();
       const isDocumentDialogOpen =
         docsState.isDocumentsDialogOpen ||
         docsState.pickerSession !== null ||
         docsState.confirmDeleteStackId !== null ||
         docsState.confirmDeleteFileId !== null;
+
+      // Full-screen viewer owns all keyboard navigation and Escape while open
+      if (viewerState.activeViewer !== null) {
+        return;
+      }
 
       if (
         notesState.editingNoteId !== null ||
@@ -205,6 +230,16 @@ export function App() {
         e.stopPropagation();
         e.stopImmediatePropagation();
         ropesState.setRopeMode(false);
+        return;
+      }
+
+      if (
+        e.key === 'Escape' &&
+        !useCameraStore.getState().isViewsOpen &&
+        docsState.selectedDocumentId !== null
+      ) {
+        e.preventDefault();
+        docsState.clearDocumentSelection();
         return;
       }
 
@@ -312,6 +347,7 @@ export function App() {
             isColorPopoverOpen: notesState.isColorPopoverOpen,
             isViewsOpen: camState.isViewsOpen,
             isDialogOpen: isDocumentDialogOpen,
+            isViewerOpen: viewerState.activeViewer !== null,
             isDragging,
             hasModifier: mod || e.altKey,
           })
@@ -381,6 +417,87 @@ export function App() {
           e.preventDefault();
           deleteNote(notesState.selectedNoteId);
         }
+      } else if (key === 'Enter') {
+        const selectedKind = notesState.selectedNoteId
+          ? ('note' as const)
+          : photosState.selectedPhotoId
+            ? ('photo' as const)
+            : docsState.selectedDocumentId
+              ? ('document' as const)
+              : null;
+        const selectedTargetId =
+          notesState.selectedNoteId ??
+          photosState.selectedPhotoId ??
+          docsState.selectedDocumentId;
+        if (
+          selectedKind &&
+          selectedTargetId &&
+          shouldTriggerViewShortcut({
+            selectedItemId: selectedTargetId,
+            editingNoteId: notesState.editingNoteId,
+            isTypingInInput,
+            isDialogOpen: isDocumentDialogOpen,
+            isViewerOpen: viewerState.activeViewer !== null,
+            ropeMode: ropesState.ropeMode,
+            isDragging,
+            hasModifier: mod || e.altKey,
+          })
+        ) {
+          e.preventDefault();
+          const project = useCameraStore.getState().projectWorldToScreen;
+          if (selectedKind === 'note') {
+            const targetNote = notesState.notes.find((n) => n.id === selectedTargetId);
+            if (targetNote) {
+              const dims = getNoteDimensions(targetNote.noteSize);
+              viewerState.openViewer(
+                'note',
+                targetNote.id,
+                projectItemScreenRect(
+                  targetNote.x,
+                  targetNote.y,
+                  dims.width,
+                  dims.height,
+                  project
+                )
+              );
+            }
+          } else if (selectedKind === 'photo') {
+            const targetPhoto = photosState.photos.find((p) => p.id === selectedTargetId);
+            if (targetPhoto) {
+              const dims = getPhotoDimensions(targetPhoto.width, targetPhoto.aspect);
+              viewerState.openViewer(
+                'photo',
+                targetPhoto.id,
+                projectItemScreenRect(
+                  targetPhoto.x,
+                  targetPhoto.y,
+                  dims.width,
+                  dims.height,
+                  project
+                )
+              );
+            }
+          } else {
+            const targetDoc = docsState.pinnedDocs.find((d) => d.id === selectedTargetId);
+            if (targetDoc) {
+              const dims = getDocumentStackDimensions(
+                targetDoc.width,
+                targetDoc.firstPageAspect
+              );
+              viewerState.openViewer(
+                'document',
+                targetDoc.id,
+                projectItemScreenRect(
+                  targetDoc.x,
+                  targetDoc.y,
+                  dims.width,
+                  dims.height,
+                  project
+                )
+              );
+            }
+          }
+        }
       } else if (!mod && !e.altKey && PRESET_SHORTCUTS[key] && !isDragging) {
         selectPreset(PRESET_SHORTCUTS[key]);
       }
@@ -392,20 +509,32 @@ export function App() {
 
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[#060908]">
-      <InvestigationBoard />
-      <Toolbar />
-      <SizePanel />
-      <NoteEditorOverlay />
-      <PhotoCaptionOverlay />
-      <PhotoDeleteDialog />
-      <PhotoStatusToast />
-      <RopeSelectionControls />
-      <SelectedItemRopeBadge />
-      <RopeStatusToast />
-      <DocumentsDialog />
-      <PagePickerDialog />
-      <DocumentDeleteDialog />
-      <DocumentStatusToast />
+      <div
+        inert={activeViewer !== null}
+        className={
+          activeViewer !== null
+            ? 'pointer-events-none relative h-full w-full'
+            : 'relative h-full w-full'
+        }
+      >
+        <InvestigationBoard />
+        <Toolbar />
+        <SizePanel />
+        <NoteEditorOverlay />
+        <PhotoCaptionOverlay />
+        <PhotoDeleteDialog />
+        <PhotoStatusToast />
+        <RopeSelectionControls />
+        <SelectedItemRopeBadge />
+        <RopeStatusToast />
+        <DocumentsDialog />
+        <PagePickerDialog />
+        <DocumentDeleteDialog />
+        <DocumentStatusToast />
+      </div>
+      {activeViewer?.kind === 'note' && <NoteViewer />}
+      {activeViewer?.kind === 'photo' && <PhotoViewer />}
+      {activeViewer?.kind === 'document' && <DocumentViewer />}
     </main>
   );
 }

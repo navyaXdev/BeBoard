@@ -84,10 +84,12 @@ export function InvestigationBoard() {
                 aria-pressed={active}
                 onFocus={() => {
                   selectNote(null);
+                  clearDocumentSelection();
                   selectPhoto(photo.id);
                 }}
                 onClick={() => {
                   selectNote(null);
+                  clearDocumentSelection();
                   selectPhoto(photo.id);
                 }}
                 className="pointer-events-auto sr-only focus:not-sr-only focus:rounded-[3px] focus:border-2 focus:border-[#2B2118] focus:bg-[#D8C49A] focus:px-2.5 focus:py-1 focus:font-hud-data focus:text-xs focus:font-bold focus:text-[#2B2118] focus:shadow-[0_4px_10px_rgba(0,0,0,0.5)]"

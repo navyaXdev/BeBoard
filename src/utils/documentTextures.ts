@@ -6,7 +6,16 @@ import { enqueuePdfPageRender, isRenderCancelledError } from './pdfLoader';
 export const DOC_LOW_RES_PX = 512;
 export const DOC_DEFAULT_RES_PX = 1024;
 export const DOC_ULTRA_HIGH_RES_PX = 2048;
-export const DOC_HIGH_RES_DEBOUNCE_MS = 250;
+export const DOC_BOARD_CLOSEUP_RES_PX = 3072;
+export const DOC_BOARD_CLOSEUP_AREA_PX = 5_600_000; // ~28.48 MiB max with mipmaps inside 36 MiB cap
+export const DOC_HIGH_RES_DEBOUNCE_MS = 200;
+
+export const DOC_LOD_TIERS = [
+  DOC_LOW_RES_PX,
+  DOC_DEFAULT_RES_PX,
+  DOC_ULTRA_HIGH_RES_PX,
+  DOC_BOARD_CLOSEUP_RES_PX,
+] as const;
 
 /**
  * 36 MiB GPU document texture cache budget.
@@ -61,6 +70,31 @@ export function touchCachedDocumentPageTexture(key: string): THREE.CanvasTexture
   pageTextureCache.delete(key);
   pageTextureCache.set(key, entry);
   return entry.texture;
+}
+
+/**
+ * Synchronously acquires a cached board texture (increments refCount and updates LRU).
+ * Callers must release the previous key *after* setting this texture so active textures never dispose prematurely.
+ */
+export function acquireCachedDocumentPageTexture(key: string): THREE.CanvasTexture | null {
+  const entry = pageTextureCache.get(key);
+  if (!entry) return null;
+  entry.refCount += 1;
+  entry.lastUsedSeq = ++useSeq;
+  pageTextureCache.delete(key);
+  pageTextureCache.set(key, entry);
+  return entry.texture;
+}
+
+export function getCachedDocumentTextureRefCount(key: string): number {
+  return pageTextureCache.get(key)?.refCount ?? 0;
+}
+
+export function clearDocumentPageTextureCacheForTests(): void {
+  for (const entry of pageTextureCache.values()) {
+    entry.texture.dispose();
+  }
+  pageTextureCache.clear();
 }
 
 export function retainDocumentPageTexture(key: string): THREE.CanvasTexture | null {
@@ -118,6 +152,194 @@ export function forceEvictUltraHighResExcept(keepKey: string | null): void {
   }
 }
 
+export interface QuadScreenMeasureParams {
+  docX: number;
+  docY: number;
+  docZ: number;
+  width: number;
+  height: number;
+  rotation: number;
+  camera: THREE.Camera;
+  viewportW: number;
+  viewportH: number;
+  dpr: number;
+  scratchCorners?: [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
+}
+
+const DEFAULT_SCRATCH_CORNERS: [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3] = [
+  new THREE.Vector3(),
+  new THREE.Vector3(),
+  new THREE.Vector3(),
+  new THREE.Vector3(),
+];
+
+/**
+ * Computes projected screen CSS span from 4 projected corner screen coordinates `(x, y)`
+ * and clamps/protects with a distance-based fallback if corners extend past the camera plane.
+ */
+export function computeProjectedQuadPhysicalSpanFromPoints(
+  pTL: { x: number; y: number },
+  pTR: { x: number; y: number },
+  pBR: { x: number; y: number },
+  pBL: { x: number; y: number },
+  dpr: number
+): number {
+  const topEdgePx = Math.hypot(pTR.x - pTL.x, pTR.y - pTL.y);
+  const bottomEdgePx = Math.hypot(pBR.x - pBL.x, pBR.y - pBL.y);
+  const leftEdgePx = Math.hypot(pBL.x - pTL.x, pBL.y - pTL.y);
+  const rightEdgePx = Math.hypot(pBR.x - pTR.x, pBR.y - pTR.y);
+
+  const minX = Math.min(pTL.x, pTR.x, pBR.x, pBL.x);
+  const maxX = Math.max(pTL.x, pTR.x, pBR.x, pBL.x);
+  const minY = Math.min(pTL.y, pTR.y, pBR.y, pBL.y);
+  const maxY = Math.max(pTL.y, pTR.y, pBR.y, pBL.y);
+
+  const cssLongSide = Math.max(
+    topEdgePx,
+    bottomEdgePx,
+    leftEdgePx,
+    rightEdgePx,
+    maxX - minX,
+    maxY - minY
+  );
+  const safeDpr = Math.min(2, Math.max(1, Number.isFinite(dpr) ? dpr : 1));
+  return Math.max(0, cssLongSide * safeDpr);
+}
+
+/**
+ * Zero-allocation calculation of a board document's projected physical pixel long side,
+ * accounting for width, height, rotation, perspective camera projection, and DPR.
+ */
+export function computeProjectedDocumentPhysicalPx(
+  params: QuadScreenMeasureParams
+): number {
+  const corners = params.scratchCorners ?? DEFAULT_SCRATCH_CORNERS;
+  const hw = params.width / 2;
+  const hh = params.height / 2;
+  const cos = Math.cos(params.rotation);
+  const sin = Math.sin(params.rotation);
+
+  const setCorner = (idx: number, lx: number, ly: number) => {
+    corners[idx].set(
+      params.docX + lx * cos - ly * sin,
+      params.docY + lx * sin + ly * cos,
+      params.docZ
+    );
+  };
+  setCorner(0, -hw, hh);  // TL
+  setCorner(1, hw, hh);   // TR
+  setCorner(2, hw, -hh);  // BR
+  setCorner(3, -hw, -hh); // BL
+
+  const safeW = Math.max(1, params.viewportW);
+  const safeH = Math.max(1, params.viewportH);
+  const safeDpr = Math.min(2, Math.max(1, Number.isFinite(params.dpr) ? params.dpr : 1));
+
+  // Fallback estimate using distance along Z normal (safe even when close-up corners pass near plane)
+  const fovRad = THREE.MathUtils.degToRad(
+    (params.camera as THREE.PerspectiveCamera).fov ?? 44
+  );
+  const camDist = Math.max(
+    0.25,
+    Math.abs(params.camera.position.z - params.docZ)
+  );
+  const worldLong = Math.max(params.width, params.height);
+  const fallbackPhysicalPx =
+    (worldLong / Math.max(0.25, 2 * Math.tan(fovRad / 2) * camDist)) *
+    safeH *
+    safeDpr;
+
+  let anyBehindNear = false;
+  for (let i = 0; i < 4; i++) {
+    corners[i].project(params.camera);
+    if (
+      !Number.isFinite(corners[i].x) ||
+      !Number.isFinite(corners[i].y) ||
+      corners[i].z >= 1
+    ) {
+      anyBehindNear = true;
+    }
+  }
+
+  if (anyBehindNear) {
+    return fallbackPhysicalPx;
+  }
+
+  const toScreen = (v: THREE.Vector3) => ({
+    x: (v.x * 0.5 + 0.5) * safeW,
+    y: (-v.y * 0.5 + 0.5) * safeH,
+  });
+
+  const projected = computeProjectedQuadPhysicalSpanFromPoints(
+    toScreen(corners[0]),
+    toScreen(corners[1]),
+    toScreen(corners[2]),
+    toScreen(corners[3]),
+    safeDpr
+  );
+
+  return Math.max(projected, fallbackPhysicalPx * 0.9);
+}
+
+export interface SelectBoardDocumentLodParams {
+  physicalLongSidePx: number;
+  currentTier: number;
+  isSelected: boolean;
+  maxTextureSize?: number;
+  cacheBytes?: number;
+  budgetBytes?: number;
+}
+
+/**
+ * Selects quantized board PDF texture tier (512 -> 1024 -> 2048 -> 3072 px)
+ * with hysteresis bands, GPU maxTextureSize clamping, and predictable budget fallback.
+ */
+export function selectBoardDocumentLodTier(
+  params: SelectBoardDocumentLodParams
+): number {
+  const px = Math.max(0, Number.isFinite(params.physicalLongSidePx) ? params.physicalLongSidePx : 0);
+  const maxTex = Math.max(DOC_LOW_RES_PX, params.maxTextureSize ?? 4096);
+  const cur = params.currentTier;
+  const cacheBytes = params.cacheBytes ?? 0;
+  const budgetBytes = params.budgetBytes ?? DOCUMENT_TEXTURE_MEMORY_BUDGET_BYTES;
+  const budgetTight = cacheBytes >= budgetBytes * 0.72;
+
+  let desired = DOC_LOW_RES_PX;
+
+  // Hysteresis upward & downward thresholds prevent rapid thrashing at zoom boundaries
+  const want3072 = px >= 1750 || (cur >= DOC_BOARD_CLOSEUP_RES_PX && px >= 1400);
+  const want2048 = px >= 900 || (cur >= DOC_ULTRA_HIGH_RES_PX && px >= 720);
+  const want1024 =
+    params.isSelected || px >= 360 || (cur >= DOC_DEFAULT_RES_PX && px >= 280);
+
+  if (want3072) {
+    desired = DOC_BOARD_CLOSEUP_RES_PX;
+  } else if (want2048) {
+    desired = DOC_ULTRA_HIGH_RES_PX;
+  } else if (want1024) {
+    desired = DOC_DEFAULT_RES_PX;
+  }
+
+  // Predictable budget fallback when another close-up doc already occupies tight cache space
+  if (budgetTight && !params.isSelected) {
+    if (desired > DOC_DEFAULT_RES_PX && px < 1900) {
+      desired = DOC_DEFAULT_RES_PX;
+    }
+    if (desired === DOC_DEFAULT_RES_PX && px < 420) {
+      desired = DOC_LOW_RES_PX;
+    }
+  }
+
+  // Clamp cleanly to WebGL maxTextureSize reported by the GPU
+  if (desired > maxTex) {
+    if (maxTex >= DOC_ULTRA_HIGH_RES_PX) desired = DOC_ULTRA_HIGH_RES_PX;
+    else if (maxTex >= DOC_DEFAULT_RES_PX) desired = DOC_DEFAULT_RES_PX;
+    else desired = DOC_LOW_RES_PX;
+  }
+
+  return desired;
+}
+
 export interface AcquireDocPageTextureParams {
   docId: string;
   blob: Blob;
@@ -139,20 +361,20 @@ export async function renderAndCacheDocumentPageTexture(
     params.sheetRatioHW
   );
 
-  const existing = pageTextureCache.get(key);
+  const existing = acquireCachedDocumentPageTexture(key);
   if (existing) {
-    existing.refCount += 1;
-    existing.lastUsedSeq = ++useSeq;
-    return { key, texture: existing.texture };
+    return { key, texture: existing };
   }
 
-  // Enforce budget gracefully before loading high-res non-selected pages
+  // Enforce budget gracefully before loading high-res pages
   if (
-    params.longSidePx === DOC_DEFAULT_RES_PX &&
+    params.longSidePx >= DOC_DEFAULT_RES_PX &&
     getDocumentTextureCacheMemoryBytes() > DOCUMENT_TEXTURE_MEMORY_BUDGET_BYTES * 0.85
   ) {
     evictUnpinnedDocumentTextures();
   }
+
+  const isBoardCloseUp = params.longSidePx > DOC_ULTRA_HIGH_RES_PX;
 
   try {
     const canvas = await enqueuePdfPageRender({
@@ -160,6 +382,8 @@ export async function renderAndCacheDocumentPageTexture(
       blob: params.blob,
       pageNumber: params.pageNumber,
       targetLongSidePx: params.longSidePx,
+      maxCanvasSidePx: isBoardCloseUp ? DOC_BOARD_CLOSEUP_RES_PX : undefined,
+      maxCanvasAreaPx: isBoardCloseUp ? DOC_BOARD_CLOSEUP_AREA_PX : undefined,
       fitToSheetRatioHW: params.sheetRatioHW,
       priority: params.priority,
       signal: params.signal,

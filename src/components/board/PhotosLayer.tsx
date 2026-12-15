@@ -158,6 +158,7 @@ export function PhotosLayer() {
     (photoId: string, grabOffsetX: number, grabOffsetY: number) => {
       grabOffsetRef.current = { x: grabOffsetX, y: grabOffsetY };
       selectNote(null);
+      useDocumentsStore.getState().clearDocumentSelection();
       startPhotoDrag(photoId);
     },
     [selectNote, startPhotoDrag]
@@ -166,6 +167,7 @@ export function PhotosLayer() {
   const handleStartResize = useCallback(
     (photoId: string) => {
       selectNote(null);
+      useDocumentsStore.getState().clearDocumentSelection();
       startPhotoResize(photoId);
     },
     [selectNote, startPhotoResize]

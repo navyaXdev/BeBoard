@@ -6,6 +6,7 @@ import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { countRopesForItem, useRopesStore } from '../../store/useRopesStore';
+import { useViewerStore } from '../../store/useViewerStore';
 import { getNoteDimensions } from '../../types/note';
 import { getPhotoDimensions } from '../../types/photo';
 import { getDocumentStackDimensions } from '../../utils/documentBounds';
@@ -32,6 +33,7 @@ export function RopeSelectionControls() {
   const ropeMode = useRopesStore((s) => s.ropeMode);
   const selectedRopeId = useRopesStore((s) => s.selectedRopeId);
   const editingLabelRopeId = useRopesStore((s) => s.editingLabelRopeId);
+  const isViewerOpen = useViewerStore((s) => s.activeViewer !== null);
   const updateRope = useRopesStore((s) => s.updateRope);
   const deleteRope = useRopesStore((s) => s.deleteRope);
   const startEditingRopeLabel = useRopesStore((s) => s.startEditingRopeLabel);
@@ -43,7 +45,7 @@ export function RopeSelectionControls() {
   const bounds = useBoardStore((s) => s.bounds);
   const projectWorldToScreen = useCameraStore((s) => s.projectWorldToScreen);
 
-  const rope = !ropeMode && selectedRopeId
+  const rope = !ropeMode && !isViewerOpen && selectedRopeId
     ? ropes.find((r) => r.id === selectedRopeId) ?? null
     : null;
   const isEditingLabel = rope !== null && editingLabelRopeId === rope.id;
@@ -301,19 +303,20 @@ export function SelectedItemRopeBadge() {
   const selectedDocumentId = useDocumentsStore((s) => s.selectedDocumentId);
   const pinnedDocs = useDocumentsStore((s) => s.pinnedDocs);
   const projectWorldToScreen = useCameraStore((s) => s.projectWorldToScreen);
+  const isViewerOpen = useViewerStore((s) => s.activeViewer !== null);
 
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
 
   const selectedNote =
-    !ropeMode && selectedNoteId && editingNoteId === null
+    !ropeMode && !isViewerOpen && selectedNoteId && editingNoteId === null
       ? notes.find((n) => n.id === selectedNoteId) ?? null
       : null;
   const selectedPhoto =
-    !ropeMode && !selectedNote && selectedPhotoId && editingCaptionPhotoId === null
+    !ropeMode && !isViewerOpen && !selectedNote && selectedPhotoId && editingCaptionPhotoId === null
       ? photos.find((p) => p.id === selectedPhotoId) ?? null
       : null;
   const selectedDoc =
-    !ropeMode && !selectedNote && !selectedPhoto && selectedDocumentId
+    !ropeMode && !isViewerOpen && !selectedNote && !selectedPhoto && selectedDocumentId
       ? pinnedDocs.find((d) => d.id === selectedDocumentId) ?? null
       : null;
 
