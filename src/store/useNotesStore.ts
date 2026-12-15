@@ -40,6 +40,7 @@ import {
 } from '../utils/noteBounds';
 import {
   allocateNextZIndex,
+  notifyItemDeleted,
   peekZOrderWatermark,
   syncZOrderWatermark,
 } from '../utils/zOrder';
@@ -82,13 +83,18 @@ function sanitizeNoteSize(value: unknown): NoteSize {
     : DEFAULT_NOTE_FORMAT.noteSize;
 }
 
-export function loadNotesFromStorage(): StickyNote[] {
+export function loadNotesFromStorageWithStatus(): {
+  notes: StickyNote[];
+  parsedOk: boolean;
+} {
   try {
-    if (typeof window === 'undefined' || !window.localStorage) return [];
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return { notes: [], parsedOk: false };
+    }
     const raw = window.localStorage.getItem(NOTES_STORAGE_KEY);
-    if (!raw) return [];
+    if (raw === null) return { notes: [], parsedOk: true };
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
+    if (!Array.isArray(parsed)) return { notes: [], parsedOk: false };
 
     const valid: StickyNote[] = [];
     for (const item of parsed) {
@@ -139,10 +145,14 @@ export function loadNotesFromStorage(): StickyNote[] {
       }
     }
     syncZOrderWatermark(valid);
-    return valid;
+    return { notes: valid, parsedOk: true };
   } catch {
-    return [];
+    return { notes: [], parsedOk: false };
   }
+}
+
+export function loadNotesFromStorage(): StickyNote[] {
+  return loadNotesFromStorageWithStatus().notes;
 }
 
 function saveNotesToStorage(notes: StickyNote[]): void {
@@ -172,6 +182,7 @@ function nextMaxZ(notes: StickyNote[]): number {
 
 interface NotesStoreState {
   notes: StickyNote[];
+  metadataParsedOk: boolean;
   recentColors: string[];
   selectedNoteId: string | null;
   editingNoteId: string | null;
@@ -220,8 +231,11 @@ interface NotesStoreState {
   renormalizeZIndices: (map: Map<string, number>) => void;
 }
 
+const initialNotesLoad = loadNotesFromStorageWithStatus();
+
 export const useNotesStore = create<NotesStoreState>((set, get) => ({
-  notes: loadNotesFromStorage(),
+  notes: initialNotesLoad.notes,
+  metadataParsedOk: initialNotesLoad.parsedOk,
   recentColors: loadRecentColors(),
   selectedNoteId: null,
   editingNoteId: null,
@@ -233,10 +247,20 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
   createNoteAt: (targetX, targetY, bounds) => {
     const { notes, editingNoteId } = get();
 
+    let removedEmptyId: string | null = null;
     const cleanedNotes =
       editingNoteId !== null
-        ? notes.filter((n) => n.id !== editingNoteId || n.text.trim().length > 0)
+        ? notes.filter((n) => {
+            if (n.id === editingNoteId && n.text.trim().length === 0) {
+              removedEmptyId = n.id;
+              return false;
+            }
+            return true;
+          })
         : notes;
+    if (removedEmptyId) {
+      notifyItemDeleted('note', removedEmptyId);
+    }
 
     const pos = findNoteSpawnPosition(
       targetX,
@@ -347,6 +371,7 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
         editingNoteId: null,
         selectedNoteId: selectedNoteId === id ? null : selectedNoteId,
       });
+      notifyItemDeleted('note', id);
       return;
     }
 
@@ -653,6 +678,7 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
       editingNoteId: editingNoteId === id ? null : editingNoteId,
       draggingNoteId: draggingNoteId === id ? null : draggingNoteId,
     });
+    notifyItemDeleted('note', id);
   },
 
   clearSelection: () => {
@@ -664,8 +690,10 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
   },
 
   hydrateNotes: () => {
+    const loaded = loadNotesFromStorageWithStatus();
     set({
-      notes: loadNotesFromStorage(),
+      notes: loaded.notes,
+      metadataParsedOk: loaded.parsedOk,
       recentColors: loadRecentColors(),
     });
   },

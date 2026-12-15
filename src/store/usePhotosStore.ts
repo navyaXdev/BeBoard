@@ -24,6 +24,7 @@ import {
 } from '../utils/photoBounds';
 import {
   allocateNextZIndex,
+  notifyItemDeleted,
   peekZOrderWatermark,
   syncZOrderWatermark,
 } from '../utils/zOrder';
@@ -573,6 +574,7 @@ export const usePhotosStore = create<PhotosStoreState>((set, get) => ({
       editingCaptionPhotoId: editingCaptionPhotoId === id ? null : editingCaptionPhotoId,
       confirmDeletePhotoId: confirmDeletePhotoId === id ? null : confirmDeletePhotoId,
     });
+    notifyItemDeleted('photo', id);
 
     if (canDeleteImageBlob(remaining, target.imageId) && imageStore.isAvailable()) {
       await imageStore.delete(target.imageId).catch(() => {});

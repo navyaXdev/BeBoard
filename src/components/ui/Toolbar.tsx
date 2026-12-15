@@ -4,6 +4,7 @@ import {
   Expand,
   Grid3x3,
   ImagePlus,
+  Link2,
   Maximize,
   Minimize,
   Redo2,
@@ -18,6 +19,7 @@ import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
+import { useRopesStore } from '../../store/useRopesStore';
 import { getBoardDimensions } from '../../types/board';
 import { handlePhotoFileBatch } from '../../utils/uploadPhotos';
 import { ViewsPopover } from './ViewsPopover';
@@ -188,15 +190,29 @@ export function Toolbar() {
   const toggleViewsOpen = useCameraStore((s) => s.toggleViewsOpen);
   const mouseMode = useCameraStore((s) => s.mouseMode);
   const createNoteAt = useNotesStore((s) => s.createNoteAt);
+  const selectNote = useNotesStore((s) => s.selectNote);
+  const selectPhoto = usePhotosStore((s) => s.selectPhoto);
   const isUploadingPhoto = usePhotosStore((s) => s.isUploading);
   const uploadProgress = usePhotosStore((s) => s.uploadProgress);
+  const ropeMode = useRopesStore((s) => s.ropeMode);
+  const pendingFrom = useRopesStore((s) => s.pendingFrom);
+  const toggleRopeMode = useRopesStore((s) => s.toggleRopeMode);
+  const setRopeMode = useRopesStore((s) => s.setRopeMode);
   const photoInputRef = useRef<HTMLInputElement>(null);
 
   const handleAddNote = () => {
+    setRopeMode(false);
+    selectPhoto(null);
     const getCenter = useCameraStore.getState().getBoardCenterPoint;
     const center = getCenter ? getCenter() : { x: 0, y: 0 };
     const currentBounds = useBoardStore.getState().bounds;
     createNoteAt(center?.x ?? 0, center?.y ?? 0, currentBounds);
+  };
+
+  const handleToggleRopeMode = () => {
+    selectNote(null);
+    selectPhoto(null);
+    toggleRopeMode();
   };
 
   useEffect(() => {
@@ -297,7 +313,7 @@ export function Toolbar() {
       </div>
 
       {/* Bottom-left Field Controls aged manila paper note (1366px+ only so clear of deck) */}
-      <div className="pointer-events-none fixed bottom-[20px] left-[12px] z-20 hidden min-[1366px]:block">
+      <div className="pointer-events-none fixed bottom-[92px] min-[1680px]:bottom-[20px] left-[12px] z-20 hidden min-[1366px]:block">
         <div className="hud-paper-sheet hud-paper-curl relative rounded-[4px] px-3 py-2.5">
           <span
             aria-hidden="true"
@@ -367,6 +383,13 @@ export function Toolbar() {
             <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
               Drop an image to add
             </span>
+
+            <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+              R
+            </kbd>
+            <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
+              Connect items
+            </span>
           </div>
         </div>
       </div>
@@ -378,7 +401,7 @@ export function Toolbar() {
       <ViewsPopover anchorRef={viewsBtnRef} deckRef={deckRef} />
 
       {/* Bottom aged manila paper control deck (no scrollbars anywhere; wraps below 800px, one row >= 800px) */}
-      <div className="pointer-events-none fixed bottom-[12px] min-[800px]:bottom-[20px] left-1/2 z-20 w-max max-w-[calc(100vw-24px)] -translate-x-1/2">
+      <div className="pointer-events-none fixed bottom-[12px] min-[800px]:bottom-[20px] left-1/2 z-20 flex w-max max-w-[calc(100vw-24px)] -translate-x-1/2 flex-col items-center gap-1.5">
         <nav
           ref={deckRef}
           aria-label="Detective board controls"
@@ -552,7 +575,10 @@ export function Toolbar() {
             />
 
             <ToolbarButton
-              onClick={() => photoInputRef.current?.click()}
+              onClick={() => {
+                setRopeMode(false);
+                photoInputRef.current?.click();
+              }}
               disabled={isUploadingPhoto}
               tooltip={
                 isUploadingPhoto && uploadProgress
@@ -572,6 +598,19 @@ export function Toolbar() {
             </ToolbarButton>
 
             <ToolbarButton
+              onClick={handleToggleRopeMode}
+              isToggle
+              active={ropeMode}
+              tooltip="Connect Items with Rope"
+              shortcut="R"
+              label="Rope"
+              onShowTooltip={showTooltip}
+              onHideTooltip={hideTooltip}
+            >
+              <Link2 className="h-[20px] w-[20px]" />
+            </ToolbarButton>
+
+            <ToolbarButton
               onClick={toggleFullscreen}
               isToggle
               active={isFullscreen}
@@ -587,6 +626,16 @@ export function Toolbar() {
             </ToolbarButton>
           </div>
         </nav>
+
+        {ropeMode && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="hud-paper-sheet pointer-events-none rounded-[3px] border border-[#2B2118]/80 px-3 py-1 font-hud-data text-xs font-bold text-[var(--hud-ink)] shadow-[0_3px_8px_rgba(0,0,0,0.45)]"
+          >
+            {pendingFrom ? 'Click the second item' : 'Click the first item'}
+          </div>
+        )}
       </div>
     </>
   );

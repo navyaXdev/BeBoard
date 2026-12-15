@@ -8,10 +8,19 @@ import {
   PhotoDeleteDialog,
   PhotoStatusToast,
 } from './components/ui/PhotoOverlays';
+import {
+  RopeSelectionControls,
+  RopeStatusToast,
+  SelectedItemRopeBadge,
+} from './components/ui/RopeOverlays';
 import { useBoardStore } from './store/useBoardStore';
 import { useCameraStore } from './store/useCameraStore';
 import { useNotesStore } from './store/useNotesStore';
 import { usePhotosStore } from './store/usePhotosStore';
+import {
+  ensureRopesCascadeSubscription,
+  useRopesStore,
+} from './store/useRopesStore';
 import { getNoteDimensions } from './types/note';
 import { getPhotoDimensions } from './types/photo';
 import type { CameraPresetId } from './types/camera';
@@ -48,16 +57,25 @@ export function App() {
   const createNoteAt = useNotesStore((s) => s.createNoteAt);
   const deleteNote = useNotesStore((s) => s.deleteNote);
 
-  // Startup orphan cleanup & shared z-order renormalization if needed
+  // Startup z-order renormalization, photo orphan cleanup & dangling rope cleanup (after stores load)
   useEffect(() => {
-    const notes = useNotesStore.getState().notes;
-    const photos = usePhotosStore.getState().photos;
+    const unsubscribeCascade = ensureRopesCascadeSubscription();
+    const notesState = useNotesStore.getState();
+    const photosState = usePhotosStore.getState();
+    const notes = notesState.notes;
+    const photos = photosState.photos;
     if (shouldRenormalizeZ([...notes, ...photos])) {
       const map = computeRenormalizedZMap(notes, photos);
       useNotesStore.getState().renormalizeZIndices(map);
       usePhotosStore.getState().renormalizeZIndices(map);
     }
-    void usePhotosStore.getState().runStartupOrphanCleanup();
+    void photosState.runStartupOrphanCleanup();
+    useRopesStore
+      .getState()
+      .runStartupDanglingCleanup(notesState.metadataParsedOk, photosState.metadataParsedOk);
+    return () => {
+      unsubscribeCascade();
+    };
   }, []);
 
   // Window-level image drag-and-drop & clipboard image paste
@@ -121,12 +139,23 @@ export function App() {
       const notesState = useNotesStore.getState();
       const photosState = usePhotosStore.getState();
 
+      const ropesState = useRopesStore.getState();
+
       if (
         notesState.editingNoteId !== null ||
         photosState.editingCaptionPhotoId !== null ||
         photosState.confirmDeletePhotoId !== null ||
+        ropesState.editingLabelRopeId !== null ||
         isTypingInInput
       ) {
+        return;
+      }
+
+      if (e.key === 'Escape' && ropesState.ropeMode) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        ropesState.setRopeMode(false);
         return;
       }
 
@@ -134,7 +163,8 @@ export function App() {
         useBoardStore.getState().draggingHandle !== null ||
         notesState.draggingNoteId !== null ||
         photosState.draggingPhotoId !== null ||
-        photosState.resizingPhotoId !== null;
+        photosState.resizingPhotoId !== null ||
+        ropesState.isRopeDragging;
 
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key;
@@ -173,6 +203,8 @@ export function App() {
         toggleGrid();
       } else if (key.toLowerCase() === 'n' && !mod && !e.altKey && !isDragging) {
         e.preventDefault();
+        ropesState.setRopeMode(false);
+        ropesState.selectRope(null);
         photosState.selectPhoto(null);
         const getCenter = useCameraStore.getState().getBoardCenterPoint;
         const center = getCenter ? getCenter() : { x: 0, y: 0 };
@@ -180,7 +212,14 @@ export function App() {
         createNoteAt(center?.x ?? 0, center?.y ?? 0, currentBounds);
       } else if (key.toLowerCase() === 'p' && !mod && !e.altKey && !isDragging) {
         e.preventDefault();
+        ropesState.setRopeMode(false);
+        ropesState.selectRope(null);
         window.dispatchEvent(new CustomEvent('beboard:open-photo-picker'));
+      } else if (key.toLowerCase() === 'r' && !mod && !e.altKey && !isDragging) {
+        e.preventDefault();
+        notesState.selectNote(null);
+        photosState.selectPhoto(null);
+        ropesState.toggleRopeMode();
       } else if (key.toLowerCase() === 'z' && !mod && !e.altKey) {
         const camState = useCameraStore.getState();
         const selectedTargetId = notesState.selectedNoteId ?? photosState.selectedPhotoId;
@@ -228,7 +267,10 @@ export function App() {
           }
         }
       } else if (key === 'Delete' && !mod && !e.altKey && !isDragging) {
-        if (photosState.selectedPhotoId) {
+        if (ropesState.selectedRopeId) {
+          e.preventDefault();
+          ropesState.deleteRope(ropesState.selectedRopeId);
+        } else if (photosState.selectedPhotoId) {
           e.preventDefault();
           photosState.requestDeleteConfirm(photosState.selectedPhotoId);
         } else if (notesState.selectedNoteId) {
@@ -240,8 +282,8 @@ export function App() {
       }
     };
 
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [undo, redo, toggleGrid, selectPreset, createNoteAt, deleteNote]);
 
   return (
@@ -253,6 +295,9 @@ export function App() {
       <PhotoCaptionOverlay />
       <PhotoDeleteDialog />
       <PhotoStatusToast />
+      <RopeSelectionControls />
+      <SelectedItemRopeBadge />
+      <RopeStatusToast />
     </main>
   );
 }

@@ -7,6 +7,7 @@ import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
+import { useRopesStore } from '../../store/useRopesStore';
 import { getBoardDimensions } from '../../types/board';
 import { BOARD_FRONT_Z } from '../../types/note';
 import type { CameraPresetId } from '../../types/camera';
@@ -156,6 +157,7 @@ export function CameraRig() {
   const draggingNoteId = useNotesStore((s) => s.draggingNoteId);
   const draggingPhotoId = usePhotosStore((s) => s.draggingPhotoId);
   const resizingPhotoId = usePhotosStore((s) => s.resizingPhotoId);
+  const isRopeDragging = useRopesStore((s) => s.isRopeDragging);
   const bounds = useBoardStore((s) => s.bounds);
   const cameraCommand = useBoardStore((s) => s.cameraCommand);
   const cameraCommandNonce = useBoardStore((s) => s.cameraCommandNonce);
@@ -519,7 +521,7 @@ export function CameraRig() {
     <OrbitControls
       ref={controlsRef}
       makeDefault
-      enabled={!draggingHandle && !draggingNoteId && !draggingPhotoId && !resizingPhotoId}
+      enabled={!draggingHandle && !draggingNoteId && !draggingPhotoId && !resizingPhotoId && !isRopeDragging}
       enableDamping
       dampingFactor={0.085}
       enablePan

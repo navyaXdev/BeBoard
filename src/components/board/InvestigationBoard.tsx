@@ -6,10 +6,12 @@ import { Frame } from './Frame';
 import { ResizeHandles } from './ResizeHandles';
 import { StickyNotesLayer } from './StickyNotesLayer';
 import { PhotosLayer } from './PhotosLayer';
+import { RopesLayer } from './RopesLayer';
 import { Lighting } from './Lighting';
 import { CameraRig } from './CameraRig';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
+import { useRopesStore } from '../../store/useRopesStore';
 
 export function InvestigationBoard() {
   const clearSelection = useNotesStore((s) => s.clearSelection);
@@ -34,6 +36,11 @@ export function InvestigationBoard() {
         onPointerMissed={() => {
           clearSelection();
           clearPhotoSelection();
+          const ropesState = useRopesStore.getState();
+          ropesState.selectRope(null);
+          if (ropesState.ropeMode && ropesState.pendingFrom) {
+            ropesState.cancelRopeAction();
+          }
         }}
         onContextMenu={(e) => e.preventDefault()}
       >
@@ -43,6 +50,7 @@ export function InvestigationBoard() {
           <Frame />
           <StickyNotesLayer />
           <PhotosLayer />
+          <RopesLayer />
           <ResizeHandles />
           <CameraRig />
         </Suspense>

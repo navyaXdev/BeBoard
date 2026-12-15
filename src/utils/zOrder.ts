@@ -88,3 +88,20 @@ export function computeRenormalizedZMap(
   highestKnownZ = sorted.length;
   return map;
 }
+
+export type ItemDeletedListener = (kind: 'note' | 'photo', id: string) => void;
+
+const itemDeletedListeners = new Set<ItemDeletedListener>();
+
+export function subscribeItemDeleted(listener: ItemDeletedListener): () => void {
+  itemDeletedListeners.add(listener);
+  return () => {
+    itemDeletedListeners.delete(listener);
+  };
+}
+
+export function notifyItemDeleted(kind: 'note' | 'photo', id: string): void {
+  for (const listener of Array.from(itemDeletedListeners)) {
+    listener(kind, id);
+  }
+}
