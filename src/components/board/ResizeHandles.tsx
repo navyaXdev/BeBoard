@@ -202,7 +202,7 @@ export function ResizeHandles() {
           center
           style={{ pointerEvents: 'none' }}
         >
-          <div className="case-paper whitespace-nowrap rounded-[3px] border border-[#8E7654] px-2.5 py-1 text-xs font-case-type font-bold tracking-wide text-[#2B2118] shadow-[2px_3px_8px_rgba(0,0,0,0.45)]">
+          <div className="hud-brass-label whitespace-nowrap rounded-[3px] px-2.5 py-1 font-hud-data text-xs font-bold tracking-wide">
             {width} × {height} u
           </div>
         </Html>

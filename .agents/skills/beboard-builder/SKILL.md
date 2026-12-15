@@ -39,13 +39,12 @@ Matte dark green surface, chalk texture, bevelled wooden frame, warm top light,
 soft shadows on a wall. It should feel like a real physical object.
 
 ## UI theme
-- Theme: "Case File" detective desk and aged case-file aesthetic.
-- Panels: aged manila paper (`#D8C49A`) with subtle paper grain.
-- Text: dark ink (`#2B2118`).
-- Toolbar: dark leather (`#2A1D14`) with brass (`#B08D57`) icons and edges, and paper-coloured (`#D8C49A`) labels.
-- Accent: muted stamp red (`#8E2F25`), used sparingly.
-- Fonts: `"Special Elite"` for headings and `"Courier Prime"` for numbers and labels, bundled locally with `@fontsource` (no external font links).
-- Surfaces: no neon, no glow, no glassmorphism; use soft corners of 2px to 4px only.
+- Theme: "Detective Game HUD" — physical, layered, tactile detective desk interface.
+- Palette: dark leather (`#2A1D14`), brass (`#B08D57`), aged manila paper (`#D8C49A`), dark ink (`#2B2118`), and muted stamp red (`#8E2F25`).
+- Physical layering (CSS-only: layered box-shadows, gradients, and SVG filters; no external images or heavy UI libraries): inner bevel highlights, stitched leather edges, brass corner rivets and dividers, curled paper edges, and chunky raised keys that lift on hover (`1–2px`) and sink `2px` when pressed; disabled buttons look dim and flat.
+- Components: pinned dossier tab at top-left (`~-1deg` rotation), brass-and-leather bottom control deck grouped into View / Board / Tools with edge-safe hover+focus tooltips showing real shortcuts only, sliding right clipboard Size panel (`200–300ms` transform/opacity) with stacked index-card presets, brass live-size drag badge, and a game-style key-cap controls note.
+- Fonts (bundled locally with `@fontsource`, zero external links): `"Oswald"` (bold, uppercase, letter-spaced) for headings and button labels; `"Barlow Condensed"` for numbers, tooltips, and small labels; `"Caveat"` reserved strictly for the handwritten help note.
+- Accessibility & layout: minimum `12px` text on mobile, reachable controls and closable Size panel at `375px`, clear brass `focus-visible` outlines, animations on `transform` and `opacity` only while respecting `prefers-reduced-motion`.
 - Theme changes must not touch the 3D scene.
 
 ## Work process
