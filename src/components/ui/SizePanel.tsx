@@ -55,31 +55,59 @@ export function SizePanel() {
   };
 
   return (
-    <aside className="fixed right-4 top-4 z-30 w-72 rounded-2xl border border-emerald-500/20 bg-zinc-950/90 p-4 shadow-[0_16px_48px_rgba(0,0,0,0.75)] backdrop-blur-md">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-zinc-800/80 pb-3">
+    <aside
+      aria-label="Board dimensions form"
+      className="case-paper fixed right-3 top-3 sm:right-4 sm:top-4 z-30 w-[min(17.5rem,calc(100vw-1.5rem))] max-h-[calc(100vh-5.25rem)] overflow-y-auto rounded-[3px] border border-[#8A714E] p-4 pt-5 shadow-[3px_6px_18px_rgba(0,0,0,0.6)]"
+    >
+      {/* Decorative brass/steel paper clip at top edge of the case form */}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 36 64"
+        className="pointer-events-none absolute right-10 -top-3 h-10 w-6 text-[#7A6B58] drop-shadow-[0_1px_1px_rgba(0,0,0,0.35)]"
+        fill="none"
+      >
+        <path
+          d="M11 42V14a7 7 0 0 1 14 0v32a10 10 0 0 1-20 0V19"
+          stroke="#4A4137"
+          strokeWidth="2.8"
+          strokeLinecap="round"
+        />
+        <path
+          d="M11 42V14a7 7 0 0 1 14 0v32a10 10 0 0 1-20 0V19"
+          stroke="#B08D57"
+          strokeWidth="1.2"
+          strokeLinecap="round"
+        />
+      </svg>
+
+      {/* Form Header */}
+      <div className="flex items-start justify-between border-b border-[#8E7654]/60 pb-2.5">
         <div>
-          <h2 className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-300">
+          <h2 className="font-case-heading text-sm tracking-[0.04em] text-[#2B2118]">
             Board Dimensions
           </h2>
-          <p className="mt-0.5 text-[11px] text-zinc-400">
-            {activePreset ? activePreset.label : 'Custom'} · {width} × {height} u
+          <p className="mt-0.5 font-case-type text-[11px] font-bold text-[#5C4938]">
+            <span className="text-[#8E2F25]">
+              {activePreset ? activePreset.label : 'Custom'}
+            </span>{' '}
+            · {width} × {height} u
           </p>
         </div>
         <button
           type="button"
           onClick={() => setSizePanelOpen(false)}
           title="Close panel"
-          className="rounded-lg p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800/80 hover:text-zinc-100"
+          aria-label="Close board dimensions panel"
+          className="rounded-[2px] border border-[#8E7654]/60 bg-[#E6D7B6] p-1 text-[#2B2118] transition-colors hover:border-[#8E2F25] hover:bg-[#8E2F25] hover:text-[#F4EBD7] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8E2F25]"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
 
-      {/* Presets */}
-      <div className="mt-3.5">
-        <div className="mb-2 text-[11px] font-medium uppercase tracking-wider text-zinc-400">
-          Presets
+      {/* Index-Card Presets */}
+      <div className="mt-3">
+        <div className="mb-1.5 font-case-type text-[11px] font-bold uppercase tracking-wider text-[#5C4938]">
+          Index Presets
         </div>
         <div className="grid grid-cols-2 gap-2">
           {BOARD_PRESETS.map((preset) => {
@@ -88,20 +116,29 @@ export function SizePanel() {
               <button
                 key={preset.id}
                 type="button"
+                aria-pressed={isSelected}
                 onClick={(e) => {
                   e.currentTarget.blur();
                   applyPreset(preset.id);
                 }}
                 className={[
-                  'flex flex-col items-start rounded-xl border px-3 py-2 text-left transition-all',
+                  'relative flex flex-col items-start rounded-[2px] border px-2.5 py-2 text-left transition-colors font-case-type',
+                  'focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8E2F25]',
                   isSelected
-                    ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
-                    : 'border-zinc-800 bg-zinc-900/60 text-zinc-300 hover:border-emerald-500/30 hover:bg-zinc-900',
+                    ? 'border-[#8E2F25] bg-[#EFE3C6] text-[#2B2118] shadow-[inset_0_2px_0_#8E2F25]'
+                    : 'border-[#9B825D] bg-[#E5D4AE] text-[#2B2118] shadow-[inset_0_2px_0_#B08D57] hover:border-[#2B2118] hover:bg-[#EDE0C2]',
                 ].join(' ')}
               >
-                <span className="text-xs font-semibold">{preset.label}</span>
-                <span className="mt-0.5 font-mono text-[11px] text-zinc-400">
-                  {preset.width} × {preset.height}
+                <div className="flex w-full items-center justify-between gap-1">
+                  <span className="font-case-heading text-xs">{preset.label}</span>
+                  {isSelected && (
+                    <span className="rounded-[2px] border border-[#8E2F25] px-1 py-px text-[9px] font-bold uppercase tracking-wider text-[#8E2F25]">
+                      Set
+                    </span>
+                  )}
+                </div>
+                <span className="mt-0.5 text-[11px] font-bold text-[#5C4938]">
+                  {preset.width} × {preset.height} u
                 </span>
               </button>
             );
@@ -110,25 +147,25 @@ export function SizePanel() {
       </div>
 
       {/* Custom Width & Height Inputs */}
-      <div className="mt-4 space-y-3">
-        <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+      <div className="mt-3.5 space-y-2.5 border-t border-dashed border-[#8E7654]/60 pt-3">
+        <div className="font-case-type text-[11px] font-bold uppercase tracking-wider text-[#5C4938]">
           Custom Size (1u Snap)
         </div>
 
         {/* Width */}
-        <div className="flex items-center justify-between gap-2">
-          <label
-            htmlFor="board-width-input"
-            className="text-xs text-zinc-300"
-          >
-            Width <span className="text-[10px] text-zinc-500">({MIN_BOARD_WIDTH}–{MAX_BOARD_WIDTH})</span>
+        <div className="flex items-center justify-between gap-2 font-case-type">
+          <label htmlFor="board-width-input" className="text-xs font-bold text-[#2B2118]">
+            Width{' '}
+            <span className="text-[10px] font-normal text-[#5C4938]">
+              ({MIN_BOARD_WIDTH}–{MAX_BOARD_WIDTH})
+            </span>
           </label>
           <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={() => commitInputs(width - 1, height)}
               disabled={width <= MIN_BOARD_WIDTH}
-              className="rounded-lg border border-zinc-800 bg-zinc-900 p-1.5 text-zinc-300 hover:border-emerald-500/40 disabled:opacity-35"
+              className="rounded-[2px] border border-[#8E7654] bg-[#E6D7B6] p-1.5 text-[#2B2118] transition-colors hover:bg-[#EFE3C6] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8E2F25] disabled:cursor-not-allowed disabled:opacity-35"
               title="Decrease width"
             >
               <Minus className="h-3.5 w-3.5" />
@@ -148,13 +185,13 @@ export function SizePanel() {
                   e.currentTarget.blur();
                 }
               }}
-              className="w-16 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-center font-mono text-xs text-zinc-100 focus:border-emerald-500/60 focus:outline-none"
+              className="w-14 rounded-[2px] border border-[#7E6647] bg-[#EFE3C6] px-1.5 py-1 text-center font-case-type text-xs font-bold text-[#2B2118] focus:border-[#8E2F25] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#8E2F25]"
             />
             <button
               type="button"
               onClick={() => commitInputs(width + 1, height)}
               disabled={width >= MAX_BOARD_WIDTH}
-              className="rounded-lg border border-zinc-800 bg-zinc-900 p-1.5 text-zinc-300 hover:border-emerald-500/40 disabled:opacity-35"
+              className="rounded-[2px] border border-[#8E7654] bg-[#E6D7B6] p-1.5 text-[#2B2118] transition-colors hover:bg-[#EFE3C6] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8E2F25] disabled:cursor-not-allowed disabled:opacity-35"
               title="Increase width"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -163,19 +200,19 @@ export function SizePanel() {
         </div>
 
         {/* Height */}
-        <div className="flex items-center justify-between gap-2">
-          <label
-            htmlFor="board-height-input"
-            className="text-xs text-zinc-300"
-          >
-            Height <span className="text-[10px] text-zinc-500">({MIN_BOARD_HEIGHT}–{MAX_BOARD_HEIGHT})</span>
+        <div className="flex items-center justify-between gap-2 font-case-type">
+          <label htmlFor="board-height-input" className="text-xs font-bold text-[#2B2118]">
+            Height{' '}
+            <span className="text-[10px] font-normal text-[#5C4938]">
+              ({MIN_BOARD_HEIGHT}–{MAX_BOARD_HEIGHT})
+            </span>
           </label>
           <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={() => commitInputs(width, height - 1)}
               disabled={height <= MIN_BOARD_HEIGHT}
-              className="rounded-lg border border-zinc-800 bg-zinc-900 p-1.5 text-zinc-300 hover:border-emerald-500/40 disabled:opacity-35"
+              className="rounded-[2px] border border-[#8E7654] bg-[#E6D7B6] p-1.5 text-[#2B2118] transition-colors hover:bg-[#EFE3C6] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8E2F25] disabled:cursor-not-allowed disabled:opacity-35"
               title="Decrease height"
             >
               <Minus className="h-3.5 w-3.5" />
@@ -195,13 +232,13 @@ export function SizePanel() {
                   e.currentTarget.blur();
                 }
               }}
-              className="w-16 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-center font-mono text-xs text-zinc-100 focus:border-emerald-500/60 focus:outline-none"
+              className="w-14 rounded-[2px] border border-[#7E6647] bg-[#EFE3C6] px-1.5 py-1 text-center font-case-type text-xs font-bold text-[#2B2118] focus:border-[#8E2F25] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#8E2F25]"
             />
             <button
               type="button"
               onClick={() => commitInputs(width, height + 1)}
               disabled={height >= MAX_BOARD_HEIGHT}
-              className="rounded-lg border border-zinc-800 bg-zinc-900 p-1.5 text-zinc-300 hover:border-emerald-500/40 disabled:opacity-35"
+              className="rounded-[2px] border border-[#8E7654] bg-[#E6D7B6] p-1.5 text-[#2B2118] transition-colors hover:bg-[#EFE3C6] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8E2F25] disabled:cursor-not-allowed disabled:opacity-35"
               title="Increase height"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -210,13 +247,13 @@ export function SizePanel() {
         </div>
       </div>
 
-      {/* Anchored World Bounds Readout */}
-      <div className="mt-4 rounded-xl border border-zinc-800/80 bg-zinc-900/50 p-2.5">
-        <div className="mb-1.5 flex items-center justify-between text-[10px] uppercase tracking-wider text-zinc-400">
+      {/* Anchored World Bounds Ledger */}
+      <div className="mt-3.5 rounded-[2px] border border-[#8E7654] bg-[#CEB88B]/80 p-2.5 font-case-type">
+        <div className="mb-1 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#5C4938]">
           <span>World Bounds</span>
-          <span className="text-emerald-400/80">Anchored</span>
+          <span className="text-[#8E2F25]">Anchored</span>
         </div>
-        <div className="grid grid-cols-2 gap-x-3 gap-y-1 font-mono text-[11px] text-zinc-300">
+        <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] font-bold text-[#2B2118]">
           <div>L: {bounds.left.toFixed(1)}</div>
           <div>R: {bounds.right.toFixed(1)}</div>
           <div>T: {bounds.top.toFixed(1)}</div>
@@ -225,13 +262,13 @@ export function SizePanel() {
       </div>
 
       {/* Footer Actions: Undo / Redo / Default */}
-      <div className="mt-4 flex items-center justify-between gap-2 border-t border-zinc-800/80 pt-3">
+      <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-[#8E7654]/60 pt-3 font-case-type">
         <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={undo}
             disabled={pastCount === 0}
-            className="flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900/80 px-2.5 py-1.5 text-xs text-zinc-300 transition-colors hover:border-emerald-500/40 disabled:opacity-35"
+            className="flex items-center gap-1 rounded-[2px] border border-[#8E7654] bg-[#E6D7B6] px-2 py-1.5 text-xs font-bold text-[#2B2118] transition-colors hover:bg-[#EFE3C6] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8E2F25] disabled:cursor-not-allowed disabled:border-[#A48F6E] disabled:bg-[#CBB68A] disabled:text-[#6E5942] disabled:opacity-45"
             title="Undo resize"
           >
             <Undo2 className="h-3.5 w-3.5" />
@@ -241,7 +278,7 @@ export function SizePanel() {
             type="button"
             onClick={redo}
             disabled={futureCount === 0}
-            className="flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900/80 px-2.5 py-1.5 text-xs text-zinc-300 transition-colors hover:border-emerald-500/40 disabled:opacity-35"
+            className="flex items-center gap-1 rounded-[2px] border border-[#8E7654] bg-[#E6D7B6] px-2 py-1.5 text-xs font-bold text-[#2B2118] transition-colors hover:bg-[#EFE3C6] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8E2F25] disabled:cursor-not-allowed disabled:border-[#A48F6E] disabled:bg-[#CBB68A] disabled:text-[#6E5942] disabled:opacity-45"
             title="Redo resize"
           >
             <Redo2 className="h-3.5 w-3.5" />
@@ -252,7 +289,7 @@ export function SizePanel() {
         <button
           type="button"
           onClick={resetBoardSize}
-          className="flex items-center gap-1 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1.5 text-xs text-emerald-300 transition-colors hover:bg-emerald-500/20"
+          className="flex items-center gap-1 rounded-[2px] border border-[#8E2F25] bg-[#8E2F25]/10 px-2 py-1.5 text-xs font-bold text-[#8E2F25] transition-colors hover:bg-[#8E2F25] hover:text-[#F4EBD7] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8E2F25]"
           title="Reset board to 16 × 9"
         >
           <RotateCcw className="h-3.5 w-3.5" />

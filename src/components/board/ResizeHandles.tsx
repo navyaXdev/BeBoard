@@ -120,7 +120,7 @@ export function ResizeHandles() {
         const barLength = 1.45 * scaleFactor;
         const cornerSize = 0.34 * scaleFactor;
 
-        const glowColor = isDragging ? '#6ee7b7' : isHovered ? '#34d399' : '#10b981';
+        const glowColor = isDragging ? '#DFC086' : isHovered ? '#C9A46A' : '#B08D57';
         const emissiveIntensity = isDragging ? 2.6 : isHovered ? 1.85 : 0.95;
 
         return (
@@ -202,7 +202,7 @@ export function ResizeHandles() {
           center
           style={{ pointerEvents: 'none' }}
         >
-          <div className="whitespace-nowrap rounded-md border border-emerald-400/50 bg-zinc-950/92 px-2.5 py-1 text-xs font-mono font-semibold tracking-wide text-emerald-300 shadow-lg backdrop-blur-md">
+          <div className="case-paper whitespace-nowrap rounded-[3px] border border-[#8E7654] px-2.5 py-1 text-xs font-case-type font-bold tracking-wide text-[#2B2118] shadow-[2px_3px_8px_rgba(0,0,0,0.45)]">
             {width} × {height} u
           </div>
         </Html>
