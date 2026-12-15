@@ -63,6 +63,10 @@
   font-family: var(--font-hud-note);
 }
 
+.note-preview-textarea {
+  font-synthesis: none;
+}
+
 /* Clipboard leather backing (for SizePanel clipboard frame) */
 .hud-leather-deck {
   position: relative;

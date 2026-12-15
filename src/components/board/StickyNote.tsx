@@ -6,13 +6,14 @@ import { Pencil, Trash2 } from 'lucide-react';
 import { useBoardStore } from '../../store/useBoardStore';
 import {
   BOARD_FRONT_Z,
-  NOTE_HEIGHT,
   NOTE_PALETTE,
-  NOTE_WIDTH,
   type StickyNote as StickyNoteType,
+  getNoteDimensions,
 } from '../../types/note';
 import {
+  type NoteRenderDescriptor,
   acquireNoteTexture,
+  ensureNoteFontLoaded,
   getCurledNoteGeometry,
   getNoteOutlineGeometry,
   getNoteShadowGeometry,
@@ -51,39 +52,66 @@ export function StickyNote({
   const raycaster = useThree((s) => s.raycaster);
   const maxAniso = Math.min(16, gl.capabilities.getMaxAnisotropy());
 
-  const noteGeom = useMemo(() => getCurledNoteGeometry(), []);
+  const { width, height } = getNoteDimensions(note.noteSize);
+
+  const noteGeom = useMemo(() => getCurledNoteGeometry(note.noteSize), [note.noteSize]);
   const pinShaftGeom = useMemo(() => getPinShaftGeometry(), []);
   const pinHeadGeom = useMemo(() => getPinHeadGeometry(), []);
-  const shadowGeom = useMemo(() => getNoteShadowGeometry(), []);
+  const shadowGeom = useMemo(() => getNoteShadowGeometry(note.noteSize), [note.noteSize]);
   const shadowTex = useMemo(() => getNoteShadowTexture(), []);
-  const outlineGeom = useMemo(() => getNoteOutlineGeometry(), []);
+  const outlineGeom = useMemo(() => getNoteOutlineGeometry(note.noteSize), [note.noteSize]);
 
-  const paperTexture = useMemo(
-    () => acquireNoteTexture(note.text, note.color, maxAniso),
-    [note.text, note.color, maxAniso]
+  const descriptor: NoteRenderDescriptor = useMemo(
+    () => ({
+      text: note.text,
+      color: note.color,
+      fontFamily: note.fontFamily,
+      textSize: note.textSize,
+      bold: note.bold,
+      italic: note.italic,
+      textColor: note.textColor,
+      align: note.align,
+      noteSize: note.noteSize,
+    }),
+    [
+      note.text,
+      note.color,
+      note.fontFamily,
+      note.textSize,
+      note.bold,
+      note.italic,
+      note.textColor,
+      note.align,
+      note.noteSize,
+    ]
   );
 
-  // Release cached texture when text/color changes or note is unmounted/deleted
+  const paperTexture = useMemo(
+    () => acquireNoteTexture(descriptor, maxAniso),
+    [descriptor, maxAniso]
+  );
+
+  // Dispose/release old texture whenever any formatting option changes or the note is deleted
   useEffect(() => {
     return () => {
-      releaseNoteTexture(note.text, note.color);
+      releaseNoteTexture(descriptor);
     };
-  }, [note.text, note.color]);
+  }, [descriptor]);
 
-  // Redraw once Caveat webfont finishes loading so restored localStorage notes render in Caveat
+  // Wait for the selected font weight/style to load and redraw cleanly once ready
   useEffect(() => {
     let active = true;
-    if (typeof document !== 'undefined' && document.fonts?.ready) {
-      document.fonts.ready.then(() => {
+    ensureNoteFontLoaded(descriptor.fontFamily, descriptor.bold, descriptor.italic).then(
+      () => {
         if (active) {
-          redrawCachedNoteTexture(note.text, note.color);
+          redrawCachedNoteTexture(descriptor);
         }
-      });
-    }
+      }
+    );
     return () => {
       active = false;
     };
-  }, [note.text, note.color]);
+  }, [descriptor]);
 
   const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
   const downPosRef = useRef<{ x: number; y: number } | null>(null);
@@ -96,10 +124,16 @@ export function StickyNote({
 
   const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
-    // Resize handles keep priority if overlapping
     if (useBoardStore.getState().draggingHandle !== null) return;
 
     e.stopPropagation();
+
+    // Mark clicks landing on the note being edited so outside-click detection treats the note itself as INSIDE
+    if (isEditing) {
+      (e.nativeEvent as PointerEvent & { __beboardEditingNote?: boolean }).__beboardEditingNote =
+        true;
+    }
+
     downPosRef.current = { x: e.clientX, y: e.clientY };
 
     let offsetX = 0;
@@ -121,7 +155,6 @@ export function StickyNote({
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
     if (moved > 8) return;
 
-    // Support double-tap on touchscreens (and mouse fallback)
     const now = performance.now();
     const prev = lastTapRef.current;
     if (
@@ -180,8 +213,8 @@ export function StickyNote({
         />
       </mesh>
 
-      {/* Top push-pin shaft + coloured head */}
-      <group position={[0, NOTE_HEIGHT / 2 - 0.17, 0.015]}>
+      {/* Top push-pin shaft + coloured head (constant physical size across note sizes) */}
+      <group position={[0, height / 2 - 0.17, 0.015]}>
         <mesh geometry={pinShaftGeom} position={[0, 0, 0.025]} castShadow>
           <meshStandardMaterial color="#9BA3A8" roughness={0.28} metalness={0.88} />
         </mesh>
@@ -192,14 +225,18 @@ export function StickyNote({
 
       {/* Selected brass outline + small Edit / Delete action pill */}
       {isSelected && (
-        <lineSegments geometry={outlineGeom} position={[0, 0, 0.012]} renderOrder={baseRenderOrder + 2}>
+        <lineSegments
+          geometry={outlineGeom}
+          position={[0, 0, 0.012]}
+          renderOrder={baseRenderOrder + 2}
+        >
           <lineBasicMaterial color="#C9A46A" />
         </lineSegments>
       )}
 
       {isSelected && !isEditing && (
         <Html
-          position={[NOTE_WIDTH / 2 - 0.06, NOTE_HEIGHT / 2 + 0.18, 0.08]}
+          position={[width / 2 - 0.06, height / 2 + 0.18, 0.08]}
           center
           style={{ pointerEvents: 'auto' }}
         >

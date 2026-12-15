@@ -1,10 +1,22 @@
 import { create } from 'zustand';
 import type { BoardBounds } from '../types/board';
 import {
+  DEFAULT_NOTE_FORMAT,
   MAX_NOTE_CHARS,
+  NOTE_ALIGN_ORDER,
   NOTE_COLOR_ORDER,
+  NOTE_FONT_ORDER,
+  NOTE_SIZE_ORDER,
+  NOTE_TEXT_COLORS,
+  NOTE_TEXT_SIZES,
+  type NoteAlign,
   type NoteColor,
+  type NoteFontFamily,
+  type NoteSize,
+  type NoteTextColor,
+  type NoteTextSize,
   type StickyNote,
+  type StickyNoteUpdatePatch,
 } from '../types/note';
 import {
   clampNoteText,
@@ -16,6 +28,40 @@ export const NOTES_STORAGE_KEY = 'beboard.notes.v1';
 
 function isValidNoteColor(value: unknown): value is NoteColor {
   return typeof value === 'string' && NOTE_COLOR_ORDER.includes(value as NoteColor);
+}
+
+function sanitizeTextSize(value: unknown): NoteTextSize {
+  return typeof value === 'string' &&
+    NOTE_TEXT_SIZES.some((s) => s.id === value)
+    ? (value as NoteTextSize)
+    : DEFAULT_NOTE_FORMAT.textSize;
+}
+
+function sanitizeFontFamily(value: unknown): NoteFontFamily {
+  return typeof value === 'string' &&
+    NOTE_FONT_ORDER.includes(value as NoteFontFamily)
+    ? (value as NoteFontFamily)
+    : DEFAULT_NOTE_FORMAT.fontFamily;
+}
+
+function sanitizeTextColor(value: unknown): NoteTextColor {
+  return typeof value === 'string' && value in NOTE_TEXT_COLORS
+    ? (value as NoteTextColor)
+    : DEFAULT_NOTE_FORMAT.textColor;
+}
+
+function sanitizeAlign(value: unknown): NoteAlign {
+  return typeof value === 'string' &&
+    NOTE_ALIGN_ORDER.includes(value as NoteAlign)
+    ? (value as NoteAlign)
+    : DEFAULT_NOTE_FORMAT.align;
+}
+
+function sanitizeNoteSize(value: unknown): NoteSize {
+  return typeof value === 'string' &&
+    NOTE_SIZE_ORDER.includes(value as NoteSize)
+    ? (value as NoteSize)
+    : DEFAULT_NOTE_FORMAT.noteSize;
 }
 
 export function loadNotesFromStorage(): StickyNote[] {
@@ -46,6 +92,7 @@ export function loadNotesFromStorage(): StickyNote[] {
         typeof item.createdAt === 'number' &&
         Number.isFinite(item.createdAt)
       ) {
+        // Migrate legacy notes cleanly: backfill missing or invalid formatting fields with defaults
         valid.push({
           id: item.id,
           text: clampNoteText(item.text),
@@ -55,6 +102,13 @@ export function loadNotesFromStorage(): StickyNote[] {
           rotation: item.rotation,
           zIndex: item.zIndex,
           createdAt: item.createdAt,
+          textSize: sanitizeTextSize(item.textSize),
+          fontFamily: sanitizeFontFamily(item.fontFamily),
+          bold: typeof item.bold === 'boolean' ? item.bold : DEFAULT_NOTE_FORMAT.bold,
+          italic: typeof item.italic === 'boolean' ? item.italic : DEFAULT_NOTE_FORMAT.italic,
+          textColor: sanitizeTextColor(item.textColor),
+          align: sanitizeAlign(item.align),
+          noteSize: sanitizeNoteSize(item.noteSize),
         });
       }
     }
@@ -81,7 +135,7 @@ function createNoteId(): string {
 }
 
 function randomTiltRad(): number {
-  const deg = (Math.random() * 6) - 3; // -3deg to +3deg
+  const deg = Math.random() * 6 - 3; // -3deg to +3deg
   return (deg * Math.PI) / 180;
 }
 
@@ -104,8 +158,18 @@ interface NotesStoreState {
   bringToFront: (id: string) => void;
   startEditing: (id: string) => void;
   finishEditing: (id: string, finalText?: string) => void;
+  updateNote: (
+    id: string,
+    patch: StickyNoteUpdatePatch,
+    bounds?: BoardBounds
+  ) => void;
   updateNoteText: (id: string, text: string) => void;
   updateNoteColor: (id: string, color: NoteColor) => void;
+  duplicateNote: (
+    id: string,
+    bounds: BoardBounds,
+    currentDraftText?: string
+  ) => string | null;
   startNoteDrag: (id: string) => void;
   moveNoteTo: (id: string, x: number, y: number, bounds: BoardBounds) => void;
   endNoteDrag: () => void;
@@ -123,13 +187,18 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
   createNoteAt: (targetX, targetY, bounds) => {
     const { notes, editingNoteId } = get();
 
-    // If another note was being edited and was empty, remove it first
     const cleanedNotes =
       editingNoteId !== null
         ? notes.filter((n) => n.id !== editingNoteId || n.text.trim().length > 0)
         : notes;
 
-    const pos = findNoteSpawnPosition(targetX, targetY, bounds, cleanedNotes);
+    const pos = findNoteSpawnPosition(
+      targetX,
+      targetY,
+      bounds,
+      cleanedNotes,
+      DEFAULT_NOTE_FORMAT.noteSize
+    );
     const id = createNoteId();
     const newNote: StickyNote = {
       id,
@@ -140,6 +209,7 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
       rotation: randomTiltRad(),
       zIndex: nextMaxZ(cleanedNotes),
       createdAt: Date.now(),
+      ...DEFAULT_NOTE_FORMAT,
     };
 
     const nextNotes = [...cleanedNotes, newNote];
@@ -220,7 +290,6 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
 
     const resolvedText = clampNoteText(finalText ?? note.text);
     if (resolvedText.trim().length === 0) {
-      // Empty note is deleted when editing finishes
       const nextNotes = notes.filter((n) => n.id !== id);
       saveNotesToStorage(nextNotes);
       set({
@@ -241,21 +310,115 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
     });
   },
 
-  updateNoteText: (id, text) => {
-    const capped = clampNoteText(text);
-    const nextNotes = get().notes.map((n) =>
-      n.id === id ? { ...n, text: capped } : n
+  updateNote: (id, patch, bounds) => {
+    const { notes } = get();
+    const target = notes.find((n) => n.id === id);
+    if (!target) return;
+
+    // Update only the explicitly passed fields; preserve user's bold/italic choices across font changes
+    const nextText =
+      patch.text !== undefined ? clampNoteText(patch.text) : target.text;
+    const nextColor =
+      patch.color !== undefined && isValidNoteColor(patch.color)
+        ? patch.color
+        : target.color;
+    const nextTextSize =
+      patch.textSize !== undefined
+        ? sanitizeTextSize(patch.textSize)
+        : target.textSize;
+    const nextFontFamily =
+      patch.fontFamily !== undefined
+        ? sanitizeFontFamily(patch.fontFamily)
+        : target.fontFamily;
+    const nextBold =
+      typeof patch.bold === 'boolean' ? patch.bold : target.bold;
+    const nextItalic =
+      typeof patch.italic === 'boolean' ? patch.italic : target.italic;
+    const nextTextColor =
+      patch.textColor !== undefined
+        ? sanitizeTextColor(patch.textColor)
+        : target.textColor;
+    const nextAlign =
+      patch.align !== undefined ? sanitizeAlign(patch.align) : target.align;
+    const nextNoteSize =
+      patch.noteSize !== undefined
+        ? sanitizeNoteSize(patch.noteSize)
+        : target.noteSize;
+
+    // Re-clamp position using the new real note size if board bounds are supplied
+    const clampedPos = bounds
+      ? clampNoteToBoard(target.x, target.y, bounds, nextNoteSize)
+      : { x: target.x, y: target.y };
+
+    const nextNotes = notes.map((n) =>
+      n.id === id
+        ? {
+            ...n,
+            text: nextText,
+            color: nextColor,
+            textSize: nextTextSize,
+            fontFamily: nextFontFamily,
+            bold: nextBold,
+            italic: nextItalic,
+            textColor: nextTextColor,
+            align: nextAlign,
+            noteSize: nextNoteSize,
+            x: clampedPos.x,
+            y: clampedPos.y,
+          }
+        : n
     );
+
     saveNotesToStorage(nextNotes);
     set({ notes: nextNotes });
   },
 
+  updateNoteText: (id, text) => {
+    get().updateNote(id, { text });
+  },
+
   updateNoteColor: (id, color) => {
-    const nextNotes = get().notes.map((n) =>
-      n.id === id ? { ...n, color } : n
+    get().updateNote(id, { color });
+  },
+
+  duplicateNote: (id, bounds, currentDraftText) => {
+    const { notes } = get();
+    const orig = notes.find((n) => n.id === id);
+    if (!orig) return null;
+
+    // Save any active edited text on the original note first
+    const savedText =
+      currentDraftText !== undefined ? clampNoteText(currentDraftText) : orig.text;
+    const updatedOriginal: StickyNote = { ...orig, text: savedText };
+    const baseNotes = notes.map((n) => (n.id === id ? updatedOriginal : n));
+
+    const pos = findNoteSpawnPosition(
+      orig.x + 0.65,
+      orig.y - 0.65,
+      bounds,
+      baseNotes,
+      orig.noteSize
     );
+
+    const copyId = createNoteId();
+    const copy: StickyNote = {
+      ...updatedOriginal,
+      id: copyId,
+      x: pos.x,
+      y: pos.y,
+      rotation: randomTiltRad(),
+      zIndex: nextMaxZ(baseNotes),
+      createdAt: Date.now(),
+    };
+
+    const nextNotes = [...baseNotes, copy];
     saveNotesToStorage(nextNotes);
-    set({ notes: nextNotes });
+    set({
+      notes: nextNotes,
+      selectedNoteId: copyId,
+      editingNoteId: null,
+    });
+    return copyId;
   },
 
   startNoteDrag: (id) => {
@@ -276,7 +439,9 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
   },
 
   moveNoteTo: (id, x, y, bounds) => {
-    const clamped = clampNoteToBoard(x, y, bounds);
+    const target = get().notes.find((n) => n.id === id);
+    const noteSize = target?.noteSize ?? 'medium';
+    const clamped = clampNoteToBoard(x, y, bounds, noteSize);
     set((state) => ({
       notes: state.notes.map((n) =>
         n.id === id ? { ...n, x: clamped.x, y: clamped.y } : n

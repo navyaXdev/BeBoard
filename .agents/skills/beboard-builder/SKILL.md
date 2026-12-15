@@ -35,10 +35,11 @@ Ask before adding any other major library or changing the stack.
 - Every change to the board supports undo and redo.
 
 ## Notes
-- Data model (`src/types/note.ts`, `src/store/useNotesStore.ts`): `id`, `text` (max `280` chars), `color` (`yellow` default, `pink`, `orange`, `white`, `blue`), `x`, `y`, `rotation` (`-3°..+3°`), `zIndex`, `createdAt`, saved in `localStorage` (`"beboard.notes.v1"`) with empty-array fallback.
+- Data model (`src/types/note.ts`, `src/store/useNotesStore.ts`): `id`, `text` (max `280` chars), `color` (`yellow` default, `pink`, `orange`, `white`, `blue`), `x`, `y`, `rotation` (`-3°..+3°`), `zIndex`, `createdAt`, plus formatting fields: `textSize` (`'auto'` default, `'s' | 'm' | 'l' | 'xl'`), `fontFamily` (`'caveat'` default, `'permanent-marker' | 'barlow-condensed' | 'ibm-plex-mono'`), `bold` (`false`), `italic` (`false`), `textColor` (`'dark'` default, `'blue' | 'red' | 'black'`), `align` (`'left'` default, `'center' | 'right'`), and `noteSize` (`'medium'` default `2.4u`, `'small'` `1.8u`, `'large'` `3.2u`), saved in `localStorage` (`"beboard.notes.v1"`) with empty-array fallback.
+- Migration: legacy notes saved in `"beboard.notes.v1"` without formatting fields (or with invalid values) are backfilled with defaults on load — never dropped or corrupted. Font switches preserve saved `bold`/`italic` values even while disabled for unsupported fonts.
 - Notes are stored in board world units (fixed world coordinates, never offsets from board center), so resizing any edge never moves a note.
 - Shortcut guard: while editing a note in the `<textarea>` overlay (`editingNoteId !== null` or input focus), NO app shortcuts (`1`–`6`, `G`, `N`, `Delete`, `Ctrl+Z`, `Ctrl+Y`) may fire, and `Escape` in the textarea finishes editing without closing other popovers. `Delete` removes a selected note (never `Backspace`).
-- Board resize clamp (`clampBoundsForNotes`): handle drags and Size panel inputs clamp against all notes so the board never shrinks past any note, keeping the opposite edge fixed and skipping undo history on clamped no-ops.
+- Real-size clamp (`clampNoteToBoard`, `clampBoundsForNotes`): note dragging, changing a note to `small`/`medium`/`large` near an edge, and board handle/Size-panel shrinking all clamp using each note's real `noteSize` dimensions (`1.8u`, `2.4u`, `3.2u`), keeping the opposite board edge fixed and skipping undo history on clamped no-ops.
 
 ## Camera
 - Presets (keys `1`–`6`, startup is always `Angled`; `Reset` & `Fit` return to `Angled`):

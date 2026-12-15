@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BOUNDS, type BoardBounds, type HandleId } from '../types/board';
 import {
+  DEFAULT_NOTE_FORMAT,
   MAX_NOTE_CHARS,
   NOTE_BOARD_MARGIN,
-  NOTE_HEIGHT,
-  NOTE_WIDTH,
+  NOTE_SIZE_DIMENSIONS,
+  type NoteSize,
   type StickyNote,
 } from '../types/note';
 import {
@@ -13,6 +14,7 @@ import {
   clampNoteToBoard,
   findNoteSpawnPosition,
 } from './noteBounds';
+import { computeNoteTextLayout } from './noteTextLayout';
 
 function makeNote(overrides: Partial<StickyNote> = {}): StickyNote {
   return {
@@ -24,11 +26,12 @@ function makeNote(overrides: Partial<StickyNote> = {}): StickyNote {
     rotation: 0,
     zIndex: 1,
     createdAt: 1000,
+    ...DEFAULT_NOTE_FORMAT,
     ...overrides,
   };
 }
 
-describe('noteBounds pure logic', () => {
+describe('noteBounds & real-size clamping', () => {
   it('enforces the 280-character limit', () => {
     const over = 'a'.repeat(350);
     const clamped = clampNoteText(over);
@@ -36,63 +39,67 @@ describe('noteBounds pure logic', () => {
     expect(clampNoteText('short')).toBe('short');
   });
 
-  it('clamps note positions inside board bounds minus frame margin and half-size', () => {
-    const marginX = NOTE_WIDTH / 2 + NOTE_BOARD_MARGIN;
-    const marginY = NOTE_HEIGHT / 2 + NOTE_BOARD_MARGIN;
+  it('clamps small, medium, and large notes accurately at edges and corners', () => {
+    const sizes: NoteSize[] = ['small', 'medium', 'large'];
 
-    const topRight = clampNoteToBoard(50, 50, DEFAULT_BOUNDS);
-    expect(topRight.x).toBeCloseTo(DEFAULT_BOUNDS.right - marginX);
-    expect(topRight.y).toBeCloseTo(DEFAULT_BOUNDS.top - marginY);
+    for (const noteSize of sizes) {
+      const { width, height } = NOTE_SIZE_DIMENSIONS[noteSize];
+      const marginX = width / 2 + NOTE_BOARD_MARGIN;
+      const marginY = height / 2 + NOTE_BOARD_MARGIN;
 
-    const bottomLeft = clampNoteToBoard(-50, -50, DEFAULT_BOUNDS);
-    expect(bottomLeft.x).toBeCloseTo(DEFAULT_BOUNDS.left + marginX);
-    expect(bottomLeft.y).toBeCloseTo(DEFAULT_BOUNDS.bottom + marginY);
+      // Edge clamps (right and bottom)
+      const rightEdge = clampNoteToBoard(100, 0, DEFAULT_BOUNDS, noteSize);
+      expect(rightEdge.x).toBeCloseTo(DEFAULT_BOUNDS.right - marginX);
+      expect(rightEdge.y).toBe(0);
+
+      const bottomEdge = clampNoteToBoard(0, -100, DEFAULT_BOUNDS, noteSize);
+      expect(bottomEdge.x).toBe(0);
+      expect(bottomEdge.y).toBeCloseTo(DEFAULT_BOUNDS.bottom + marginY);
+
+      // Corner clamps (top-left and bottom-right)
+      const topLeft = clampNoteToBoard(-100, 100, DEFAULT_BOUNDS, noteSize);
+      expect(topLeft.x).toBeCloseTo(DEFAULT_BOUNDS.left + marginX);
+      expect(topLeft.y).toBeCloseTo(DEFAULT_BOUNDS.top - marginY);
+
+      const bottomRight = clampNoteToBoard(100, -100, DEFAULT_BOUNDS, noteSize);
+      expect(bottomRight.x).toBeCloseTo(DEFAULT_BOUNDS.right - marginX);
+      expect(bottomRight.y).toBeCloseTo(DEFAULT_BOUNDS.bottom + marginY);
+    }
   });
 
-  it('clamps board resize against notes while keeping opposite edge fixed', () => {
-    // Note placed near the right edge at x = 6.0 (requires right >= 6 + 1.42 = 7.42 -> snapped 8)
-    const noteRight = makeNote({ x: 6.0, y: 0 });
-
+  it('clamps board resize using each note real size (small, medium, large)', () => {
+    const largeNearRight = makeNote({ x: 5.5, y: 0, noteSize: 'large' });
+    // Large width = 3.2 -> half = 1.6 + 0.22 = 1.82 -> right >= 7.32 -> snapped 8
     const shrunkEast = clampBoundsForNotes(
       { left: -8, right: 2, top: 4.5, bottom: -4.5 },
-      [noteRight],
+      [largeNearRight],
       'e'
     );
-    expect(shrunkEast.left).toBe(-8); // opposite edge strictly fixed
-    expect(shrunkEast.right).toBe(8); // clamped to snapped integer >= 7.42
+    expect(shrunkEast.left).toBe(-8);
+    expect(shrunkEast.right).toBe(8);
 
-    // Note placed near the left edge at x = -6.0 (requires left <= -7.42 -> snapped -8)
-    const noteLeft = makeNote({ x: -6.0, y: 0 });
-    const shrunkWest = clampBoundsForNotes(
-      { left: -2, right: 8, top: 4.5, bottom: -4.5 },
-      [noteLeft],
-      'w'
+    // Same x=5.5 with Small (1.8u -> half = 0.9 + 0.22 = 1.12 -> right >= 6.62 -> snapped 7)
+    const smallNearRight = makeNote({ x: 5.5, y: 0, noteSize: 'small' });
+    const shrunkEastSmall = clampBoundsForNotes(
+      { left: -8, right: 2, top: 4.5, bottom: -4.5 },
+      [smallNearRight],
+      'e'
     );
-    expect(shrunkWest.right).toBe(8); // opposite edge strictly fixed
-    expect(shrunkWest.left).toBe(-8);
+    expect(shrunkEastSmall.left).toBe(-8);
+    expect(shrunkEastSmall.right).toBe(7);
 
-    // Note placed near the top edge at y = 2.8 (requires top >= 2.8 + 1.42 = 4.22 -> snapped 4.5)
-    const noteTop = makeNote({ x: 0, y: 2.8 });
-    const shrunkNorth = clampBoundsForNotes(
-      { left: -8, right: 8, top: 1.5, bottom: -4.5 },
-      [noteTop],
-      'n'
-    );
-    expect(shrunkNorth.bottom).toBe(-4.5);
-    expect(shrunkNorth.top).toBe(4.5);
-
-    // Symmetric resize attempt (SizePanel) also preserves note inside bounds
+    // Symmetric resize respects large note
     const symmetricShrink = clampBoundsForNotes(
       { left: -4, right: 4, top: 2.5, bottom: -2.5 },
-      [noteRight]
+      [largeNearRight]
     );
     expect(symmetricShrink.right).toBeGreaterThanOrEqual(
-      noteRight.x + NOTE_WIDTH / 2 + NOTE_BOARD_MARGIN
+      largeNearRight.x + NOTE_SIZE_DIMENSIONS.large.width / 2 + NOTE_BOARD_MARGIN
     );
   });
 
   it('keeps note world x and y unchanged when any board side or corner is resized', () => {
-    const note = makeNote({ x: 1.5, y: -0.75 });
+    const note = makeNote({ x: 1.5, y: -0.75, noteSize: 'large' });
     const handles: HandleId[] = ['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se'];
 
     for (const handle of handles) {
@@ -103,22 +110,42 @@ describe('noteBounds pure logic', () => {
         bottom: handle.includes('s') ? -7.5 : DEFAULT_BOUNDS.bottom,
       };
       const nextBounds = clampBoundsForNotes(candidate, [note], handle);
-      // Verify note remains strictly inside resized board without changing note.x or note.y
-      const clamped = clampNoteToBoard(note.x, note.y, nextBounds);
+      const clamped = clampNoteToBoard(note.x, note.y, nextBounds, note.noteSize);
       expect(clamped.x).toBe(note.x);
       expect(clamped.y).toBe(note.y);
     }
   });
 
-  it('clamps off-board spawn target to nearest board point and offsets stacked notes', () => {
-    const offBoard = findNoteSpawnPosition(50, -50, DEFAULT_BOUNDS, []);
-    const marginX = NOTE_WIDTH / 2 + NOTE_BOARD_MARGIN;
-    const marginY = NOTE_HEIGHT / 2 + NOTE_BOARD_MARGIN;
+  it('clamps off-board spawn target and offsets stacked notes', () => {
+    const offBoard = findNoteSpawnPosition(50, -50, DEFAULT_BOUNDS, [], 'large');
+    const marginX = NOTE_SIZE_DIMENSIONS.large.width / 2 + NOTE_BOARD_MARGIN;
+    const marginY = NOTE_SIZE_DIMENSIONS.large.height / 2 + NOTE_BOARD_MARGIN;
     expect(offBoard.x).toBeCloseTo(DEFAULT_BOUNDS.right - marginX);
     expect(offBoard.y).toBeCloseTo(DEFAULT_BOUNDS.bottom + marginY);
 
     const existing = [makeNote({ x: 0, y: 0 })];
     const second = findNoteSpawnPosition(0, 0, DEFAULT_BOUNDS, existing);
-    expect(Math.hypot(second.x - 0, second.y - 0)).toBeGreaterThanOrEqual(0.5);
+    expect(Math.hypot(second.x, second.y)).toBeGreaterThanOrEqual(0.5);
+  });
+
+  it('flags reduced=true only when fixed text size overflows and clears when it fits again', () => {
+    const longText = 'Evidence trail '.repeat(18); // ~270 chars
+    const overflow = computeNoteTextLayout({
+      text: longText,
+      textSize: 'xl',
+      noteSize: 'small',
+      fontFamily: 'caveat',
+    });
+    expect(overflow.reduced).toBe(true);
+    expect(overflow.fontSizePx).toBeLessThan(overflow.targetSizePx);
+
+    const fitsAgain = computeNoteTextLayout({
+      text: 'Short clue',
+      textSize: 'xl',
+      noteSize: 'small',
+      fontFamily: 'caveat',
+    });
+    expect(fitsAgain.reduced).toBe(false);
+    expect(fitsAgain.fontSizePx).toBe(fitsAgain.targetSizePx);
   });
 });

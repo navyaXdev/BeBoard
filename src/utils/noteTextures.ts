@@ -1,44 +1,53 @@
 import * as THREE from 'three';
 import {
-  NOTE_HEIGHT,
+  NOTE_FONTS,
   NOTE_PALETTE,
-  NOTE_WIDTH,
+  NOTE_SIZE_DIMENSIONS,
+  NOTE_TEXT_COLORS,
+  type NoteAlign,
   type NoteColor,
+  type NoteFontFamily,
+  type NoteSize,
+  type NoteTextColor,
+  type NoteTextSize,
+  getEffectiveFontStyle,
 } from '../types/note';
+import { NOTE_CANVAS_SIZE, computeNoteTextLayout } from './noteTextLayout';
 
-// Cached shared geometries for 60 FPS even with 100+ notes
-let curledNoteGeom: THREE.BufferGeometry | null = null;
+// Cached shared geometries per NoteSize for 60 FPS even with 100+ notes
+const curledNoteGeomBySize = new Map<NoteSize, THREE.BufferGeometry>();
+const shadowGeomBySize = new Map<NoteSize, THREE.BufferGeometry>();
+const outlineGeomBySize = new Map<NoteSize, THREE.EdgesGeometry>();
+
 let pinShaftGeom: THREE.BufferGeometry | null = null;
 let pinHeadGeom: THREE.BufferGeometry | null = null;
-let shadowGeom: THREE.BufferGeometry | null = null;
-let outlineGeom: THREE.EdgesGeometry | null = null;
 let shadowTexture: THREE.CanvasTexture | null = null;
 
-export function getCurledNoteGeometry(): THREE.BufferGeometry {
-  if (curledNoteGeom) return curledNoteGeom;
+export function getCurledNoteGeometry(noteSize: NoteSize = 'medium'): THREE.BufferGeometry {
+  const existing = curledNoteGeomBySize.get(noteSize);
+  if (existing) return existing;
 
-  const geom = new THREE.PlaneGeometry(NOTE_WIDTH, NOTE_HEIGHT, 10, 10);
+  const { width, height } = NOTE_SIZE_DIMENSIONS[noteSize] ?? NOTE_SIZE_DIMENSIONS.medium;
+  const geom = new THREE.PlaneGeometry(width, height, 10, 10);
   const pos = geom.attributes.position as THREE.BufferAttribute;
-  const halfW = NOTE_WIDTH / 2;
-  const halfH = NOTE_HEIGHT / 2;
+  const halfW = width / 2;
+  const halfH = height / 2;
 
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const y = pos.getY(i);
 
-    // Normalized [0..1] from top-left to bottom-right
-    const u = (x + halfW) / NOTE_WIDTH;
-    const vBottom = (halfH - y) / NOTE_HEIGHT;
+    const u = (x + halfW) / width;
+    const vBottom = (halfH - y) / height;
 
-    // Gentle upward peel at the bottom-right corner
     const cornerMask =
       Math.max(0, (u - 0.52) / 0.48) * Math.max(0, (vBottom - 0.52) / 0.48);
-    const curlZ = Math.pow(cornerMask, 1.85) * 0.095;
+    const curlZ = Math.pow(cornerMask, 1.85) * (0.095 * (width / 2.4));
     pos.setZ(i, curlZ);
   }
 
   geom.computeVertexNormals();
-  curledNoteGeom = geom;
+  curledNoteGeomBySize.set(noteSize, geom);
   return geom;
 }
 
@@ -58,20 +67,24 @@ export function getPinHeadGeometry(): THREE.BufferGeometry {
   return pinHeadGeom;
 }
 
-export function getNoteShadowGeometry(): THREE.BufferGeometry {
-  if (!shadowGeom) {
-    shadowGeom = new THREE.PlaneGeometry(NOTE_WIDTH * 1.12, NOTE_HEIGHT * 1.12);
-  }
-  return shadowGeom;
+export function getNoteShadowGeometry(noteSize: NoteSize = 'medium'): THREE.BufferGeometry {
+  const existing = shadowGeomBySize.get(noteSize);
+  if (existing) return existing;
+  const { width, height } = NOTE_SIZE_DIMENSIONS[noteSize] ?? NOTE_SIZE_DIMENSIONS.medium;
+  const geom = new THREE.PlaneGeometry(width * 1.12, height * 1.12);
+  shadowGeomBySize.set(noteSize, geom);
+  return geom;
 }
 
-export function getNoteOutlineGeometry(): THREE.EdgesGeometry {
-  if (!outlineGeom) {
-    const base = new THREE.PlaneGeometry(NOTE_WIDTH + 0.08, NOTE_HEIGHT + 0.08);
-    outlineGeom = new THREE.EdgesGeometry(base);
-    base.dispose();
-  }
-  return outlineGeom;
+export function getNoteOutlineGeometry(noteSize: NoteSize = 'medium'): THREE.EdgesGeometry {
+  const existing = outlineGeomBySize.get(noteSize);
+  if (existing) return existing;
+  const { width, height } = NOTE_SIZE_DIMENSIONS[noteSize] ?? NOTE_SIZE_DIMENSIONS.medium;
+  const base = new THREE.PlaneGeometry(width + 0.08, height + 0.08);
+  const edges = new THREE.EdgesGeometry(base);
+  base.dispose();
+  outlineGeomBySize.set(noteSize, edges);
+  return edges;
 }
 
 export function getNoteShadowTexture(): THREE.CanvasTexture {
@@ -89,8 +102,14 @@ export function getNoteShadowTexture(): THREE.CanvasTexture {
   ctx.fillRect(14, 14, size - 26, size - 24);
   ctx.filter = 'none';
 
-  // Slightly deeper corner shadow under the bottom-right curl
-  const grad = ctx.createRadialGradient(size * 0.84, size * 0.84, 2, size * 0.84, size * 0.84, 34);
+  const grad = ctx.createRadialGradient(
+    size * 0.84,
+    size * 0.84,
+    2,
+    size * 0.84,
+    size * 0.84,
+    34
+  );
   grad.addColorStop(0, 'rgba(0, 0, 0, 0.32)');
   grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = grad;
@@ -103,159 +122,170 @@ export function getNoteShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-// Reference-counted cache keyed by (color, text) with capped 512x512 resolution
+export interface NoteRenderDescriptor {
+  text: string;
+  color: NoteColor;
+  fontFamily: NoteFontFamily;
+  textSize: NoteTextSize;
+  bold: boolean;
+  italic: boolean;
+  textColor: NoteTextColor;
+  align: NoteAlign;
+  noteSize: NoteSize;
+}
+
 interface CachedNoteTexture {
   texture: THREE.CanvasTexture;
   refCount: number;
 }
 
 const textureCache = new Map<string, CachedNoteTexture>();
-const TEXTURE_SIZE = 512;
+const MAX_CACHE_ENTRIES = 120;
 
-function getCacheKey(text: string, color: NoteColor): string {
-  return `${color}::${text}`;
+export function getNoteTextureCacheKey(d: NoteRenderDescriptor): string {
+  const eff = getEffectiveFontStyle(d.fontFamily, d.bold, d.italic);
+  return [
+    d.color,
+    d.fontFamily,
+    d.textSize,
+    eff.effectiveBold ? 'B' : 'b',
+    eff.effectiveItalic ? 'I' : 'i',
+    d.textColor,
+    d.align,
+    d.noteSize,
+    d.text,
+  ].join('::');
 }
 
-function wrapTextToLines(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number
-): string[] {
-  const paragraphs = text.split('\n');
-  const lines: string[] = [];
+function buildCanvasFontString(
+  fontFamily: NoteFontFamily,
+  weight: number,
+  style: 'normal' | 'italic',
+  px: number
+): string {
+  const cfg = NOTE_FONTS[fontFamily] ?? NOTE_FONTS.caveat;
+  return `${style} ${weight} ${px}px ${cfg.cssFamily}`;
+}
 
-  for (const para of paragraphs) {
-    if (para.length === 0) {
-      lines.push('');
-      continue;
-    }
-    const words = para.split(/(\s+)/);
-    let currentLine = '';
-
-    for (const token of words) {
-      const candidate = currentLine + token;
-      if (ctx.measureText(candidate).width <= maxWidth) {
-        currentLine = candidate;
-      } else if (ctx.measureText(token).width > maxWidth) {
-        // Break overly long unbroken tokens cleanly
-        if (currentLine.trim().length > 0) {
-          lines.push(currentLine.trimEnd());
-          currentLine = '';
-        }
-        for (const ch of token) {
-          if (ctx.measureText(currentLine + ch).width <= maxWidth) {
-            currentLine += ch;
-          } else {
-            lines.push(currentLine);
-            currentLine = ch;
-          }
-        }
-      } else {
-        if (currentLine.trim().length > 0) {
-          lines.push(currentLine.trimEnd());
-        }
-        currentLine = token.trimStart();
-      }
-    }
-    if (currentLine.length > 0) {
-      lines.push(currentLine.trimEnd());
-    }
+export async function ensureNoteFontLoaded(
+  fontFamily: NoteFontFamily,
+  bold: boolean,
+  italic: boolean
+): Promise<void> {
+  if (typeof document === 'undefined' || !document.fonts?.load) return;
+  const cfg = NOTE_FONTS[fontFamily] ?? NOTE_FONTS.caveat;
+  const eff = getEffectiveFontStyle(fontFamily, bold, italic);
+  try {
+    await document.fonts.load(
+      `${eff.style} ${eff.weight} 28px "${cfg.loadFamily}"`
+    );
+  } catch {
+    // Graceful fallback to system font without logging errors
   }
-
-  return lines;
 }
 
-function drawNoteCanvas(
-  canvas: HTMLCanvasElement,
-  text: string,
-  color: NoteColor
-): void {
-  const size = TEXTURE_SIZE;
-  const ctx = canvas.getContext('2d')!;
-  const palette = NOTE_PALETTE[color];
+function drawNoteCanvas(canvas: HTMLCanvasElement, d: NoteRenderDescriptor): void {
+  const size = NOTE_CANVAS_SIZE;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const palette = NOTE_PALETTE[d.color] ?? NOTE_PALETTE.yellow;
+  const ink = NOTE_TEXT_COLORS[d.textColor]?.hex ?? palette.ink;
+  const eff = getEffectiveFontStyle(d.fontFamily, d.bold, d.italic);
+  const noteWidth = NOTE_SIZE_DIMENSIONS[d.noteSize]?.width ?? NOTE_SIZE_DIMENSIONS.medium.width;
+  const physicalScale = NOTE_SIZE_DIMENSIONS.medium.width / noteWidth;
 
   // Base sticky paper fill
   ctx.fillStyle = palette.paper;
   ctx.fillRect(0, 0, size, size);
 
-  // Subtle adhesive band across the top
-  const bandGrad = ctx.createLinearGradient(0, 0, 0, 86);
+  // Subtle adhesive band across top
+  const bandH = Math.round(84 * Math.min(1.15, Math.max(0.85, physicalScale)));
+  const bandGrad = ctx.createLinearGradient(0, 0, 0, bandH);
   bandGrad.addColorStop(0, palette.paperTop);
   bandGrad.addColorStop(1, palette.paper);
   ctx.fillStyle = bandGrad;
-  ctx.fillRect(0, 0, size, 86);
+  ctx.fillRect(0, 0, size, bandH);
 
-  // Procedural fine paper fibers (deterministic, lightweight)
+  // Procedural fine paper fibers
   ctx.fillStyle = 'rgba(43, 33, 24, 0.032)';
   for (let i = 0; i < 420; i++) {
-    const px = ((i * 197 + 31) % size);
-    const py = ((i * 313 + 73) % size);
+    const px = (i * 197 + 31) % size;
+    const py = (i * 313 + 73) % size;
     const w = (i % 3) + 1;
     ctx.fillRect(px, py, w, 1);
   }
 
-  // Subtle edge shading
+  // Subtle bottom-right curl shade
   const edgeGrad = ctx.createLinearGradient(0, size - 70, size, size);
   edgeGrad.addColorStop(0, 'rgba(0,0,0,0)');
   edgeGrad.addColorStop(1, 'rgba(43, 33, 24, 0.08)');
   ctx.fillStyle = edgeGrad;
   ctx.fillRect(0, size - 70, size, 70);
 
-  if (text.trim().length === 0) return;
+  if (d.text.trim().length === 0) return;
 
-  // Auto-size Caveat font so up to 280 characters fit without clipping
-  const padX = 36;
-  const topY = 92;
-  const bottomY = size - 44;
-  const maxWidth = size - padX * 2;
-  const maxHeight = bottomY - topY;
+  const layout = computeNoteTextLayout({
+    text: d.text,
+    textSize: d.textSize,
+    noteSize: d.noteSize,
+    fontFamily: d.fontFamily,
+    measureWidth: (segment, fontPx) => {
+      ctx.font = buildCanvasFontString(d.fontFamily, eff.weight, eff.style, fontPx);
+      return ctx.measureText(segment).width;
+    },
+  });
 
-  let chosenSize = 18;
-  let chosenLines: string[] = [];
+  const padX = Math.round(34 * Math.min(1.2, Math.max(0.8, physicalScale)));
+  const topY = Math.round(90 * Math.min(1.15, Math.max(0.85, physicalScale)));
+  const lineHeight = layout.fontSizePx * 1.18;
 
-  for (let fontSize = 46; fontSize >= 18; fontSize -= 2) {
-    ctx.font = `600 ${fontSize}px "Caveat", cursive`;
-    const lineHeight = fontSize * 1.18;
-    const lines = wrapTextToLines(ctx, text, maxWidth);
-    if (lines.length * lineHeight <= maxHeight) {
-      chosenSize = fontSize;
-      chosenLines = lines;
-      break;
-    }
-    if (fontSize === 18) {
-      chosenSize = 18;
-      const maxLines = Math.max(1, Math.floor(maxHeight / lineHeight));
-      chosenLines = lines.slice(0, maxLines);
-    }
-  }
-
-  ctx.font = `600 ${chosenSize}px "Caveat", cursive`;
-  ctx.fillStyle = palette.ink;
+  ctx.font = buildCanvasFontString(
+    d.fontFamily,
+    eff.weight,
+    eff.style,
+    layout.fontSizePx
+  );
+  ctx.fillStyle = ink;
   ctx.textBaseline = 'top';
-  ctx.textAlign = 'left';
+  ctx.textAlign = d.align;
 
-  const lineHeight = chosenSize * 1.18;
-  for (let i = 0; i < chosenLines.length; i++) {
-    ctx.fillText(chosenLines[i], padX, topY + i * lineHeight);
+  const anchorX =
+    d.align === 'center' ? size / 2 : d.align === 'right' ? size - padX : padX;
+
+  for (let i = 0; i < layout.lines.length; i++) {
+    ctx.fillText(layout.lines[i], anchorX, topY + i * lineHeight);
+  }
+}
+
+function evictIdleCacheEntries(): void {
+  if (textureCache.size <= MAX_CACHE_ENTRIES) return;
+  for (const [k, entry] of textureCache.entries()) {
+    if (entry.refCount <= 0) {
+      entry.texture.dispose();
+      textureCache.delete(k);
+      if (textureCache.size <= MAX_CACHE_ENTRIES) break;
+    }
   }
 }
 
 export function acquireNoteTexture(
-  text: string,
-  color: NoteColor,
+  d: NoteRenderDescriptor,
   anisotropy = 8
 ): THREE.CanvasTexture {
-  const key = getCacheKey(text, color);
+  const key = getNoteTextureCacheKey(d);
   const existing = textureCache.get(key);
   if (existing) {
     existing.refCount += 1;
     return existing.texture;
   }
 
+  evictIdleCacheEntries();
+
   const canvas = document.createElement('canvas');
-  canvas.width = TEXTURE_SIZE;
-  canvas.height = TEXTURE_SIZE;
-  drawNoteCanvas(canvas, text, color);
+  canvas.width = NOTE_CANVAS_SIZE;
+  canvas.height = NOTE_CANVAS_SIZE;
+  drawNoteCanvas(canvas, d);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -268,8 +298,8 @@ export function acquireNoteTexture(
   return texture;
 }
 
-export function releaseNoteTexture(text: string, color: NoteColor): void {
-  const key = getCacheKey(text, color);
+export function releaseNoteTexture(d: NoteRenderDescriptor): void {
+  const key = getNoteTextureCacheKey(d);
   const entry = textureCache.get(key);
   if (!entry) return;
   entry.refCount -= 1;
@@ -279,15 +309,12 @@ export function releaseNoteTexture(text: string, color: NoteColor): void {
   }
 }
 
-export function redrawCachedNoteTexture(
-  text: string,
-  color: NoteColor
-): void {
-  const key = getCacheKey(text, color);
+export function redrawCachedNoteTexture(d: NoteRenderDescriptor): void {
+  const key = getNoteTextureCacheKey(d);
   const entry = textureCache.get(key);
   if (!entry) return;
   const image = entry.texture.image as HTMLCanvasElement | undefined;
   if (!image) return;
-  drawNoteCanvas(image, text, color);
+  drawNoteCanvas(image, d);
   entry.texture.needsUpdate = true;
 }

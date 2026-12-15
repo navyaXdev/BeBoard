@@ -11,18 +11,22 @@ import {
 import {
   MAX_NOTE_CHARS,
   NOTE_BOARD_MARGIN,
-  NOTE_HEIGHT,
-  NOTE_WIDTH,
+  type NoteSize,
   type StickyNote,
+  getNoteDimensions,
 } from '../types/note';
 
 export function clampNoteText(text: string): string {
   return text.slice(0, MAX_NOTE_CHARS);
 }
 
-export function getNoteSafeBounds(bounds: BoardBounds) {
-  const halfW = NOTE_WIDTH / 2 + NOTE_BOARD_MARGIN;
-  const halfH = NOTE_HEIGHT / 2 + NOTE_BOARD_MARGIN;
+export function getNoteSafeBounds(
+  bounds: BoardBounds,
+  noteSize: NoteSize = 'medium'
+) {
+  const { width, height } = getNoteDimensions(noteSize);
+  const halfW = width / 2 + NOTE_BOARD_MARGIN;
+  const halfH = height / 2 + NOTE_BOARD_MARGIN;
   const minX = bounds.left + halfW;
   const maxX = bounds.right - halfW;
   const minY = bounds.bottom + halfH;
@@ -33,9 +37,10 @@ export function getNoteSafeBounds(bounds: BoardBounds) {
 export function clampNoteToBoard(
   x: number,
   y: number,
-  bounds: BoardBounds
+  bounds: BoardBounds,
+  noteSize: NoteSize = 'medium'
 ): { x: number; y: number } {
-  const { minX, maxX, minY, maxY } = getNoteSafeBounds(bounds);
+  const { minX, maxX, minY, maxY } = getNoteSafeBounds(bounds, noteSize);
   const clampedX =
     minX > maxX ? (bounds.left + bounds.right) / 2 : clampNumber(x, minX, maxX);
   const clampedY =
@@ -44,15 +49,15 @@ export function clampNoteToBoard(
 }
 
 export function getNotesRequiredEnvelope(notes: StickyNote[]) {
-  const halfW = NOTE_WIDTH / 2 + NOTE_BOARD_MARGIN;
-  const halfH = NOTE_HEIGHT / 2 + NOTE_BOARD_MARGIN;
-
   let minLeft = Infinity;
   let maxRight = -Infinity;
   let minBottom = Infinity;
   let maxTop = -Infinity;
 
   for (const n of notes) {
+    const { width, height } = getNoteDimensions(n.noteSize);
+    const halfW = width / 2 + NOTE_BOARD_MARGIN;
+    const halfH = height / 2 + NOTE_BOARD_MARGIN;
     minLeft = Math.min(minLeft, n.x - halfW);
     maxRight = Math.max(maxRight, n.x + halfW);
     minBottom = Math.min(minBottom, n.y - halfH);
@@ -63,7 +68,8 @@ export function getNotesRequiredEnvelope(notes: StickyNote[]) {
 }
 
 /**
- * Clamps candidate board bounds so the board never shrinks past any existing note.
+ * Clamps candidate board bounds so the board never shrinks past any existing note,
+ * using each note's real size (small, medium, or large).
  * When `handle` is provided, only the dragged edge(s) are adjusted, leaving the opposite edge fixed.
  */
 export function clampBoundsForNotes(
@@ -152,9 +158,10 @@ export function findNoteSpawnPosition(
   targetX: number,
   targetY: number,
   bounds: BoardBounds,
-  existingNotes: StickyNote[]
+  existingNotes: StickyNote[],
+  noteSize: NoteSize = 'medium'
 ): { x: number; y: number } {
-  const base = clampNoteToBoard(targetX, targetY, bounds);
+  const base = clampNoteToBoard(targetX, targetY, bounds, noteSize);
   const threshold = 0.55;
 
   const isFree = (cx: number, cy: number) =>
@@ -164,7 +171,7 @@ export function findNoteSpawnPosition(
     return base;
   }
 
-  const step = 0.52;
+  const step = 0.56;
   for (let ring = 1; ring <= 8; ring++) {
     const offsets: Array<[number, number]> = [
       [ring * step, -ring * step * 0.7],
@@ -177,7 +184,7 @@ export function findNoteSpawnPosition(
       [0, ring * step],
     ];
     for (const [dx, dy] of offsets) {
-      const candidate = clampNoteToBoard(base.x + dx, base.y + dy, bounds);
+      const candidate = clampNoteToBoard(base.x + dx, base.y + dy, bounds, noteSize);
       if (isFree(candidate.x, candidate.y)) {
         return candidate;
       }

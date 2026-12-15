@@ -1,4 +1,13 @@
 export type NoteColor = 'yellow' | 'pink' | 'orange' | 'white' | 'blue';
+export type NoteTextSize = 's' | 'm' | 'l' | 'xl' | 'auto';
+export type NoteFontFamily =
+  | 'caveat'
+  | 'permanent-marker'
+  | 'barlow-condensed'
+  | 'ibm-plex-mono';
+export type NoteTextColor = 'dark' | 'blue' | 'red' | 'black';
+export type NoteAlign = 'left' | 'center' | 'right';
+export type NoteSize = 'small' | 'medium' | 'large';
 
 export interface StickyNote {
   id: string;
@@ -12,7 +21,31 @@ export interface StickyNote {
   rotation: number;
   zIndex: number;
   createdAt: number;
+
+  // Per-note formatting & size options
+  textSize: NoteTextSize;
+  fontFamily: NoteFontFamily;
+  bold: boolean;
+  italic: boolean;
+  textColor: NoteTextColor;
+  align: NoteAlign;
+  noteSize: NoteSize;
 }
+
+export type StickyNoteUpdatePatch = Partial<
+  Pick<
+    StickyNote,
+    | 'text'
+    | 'color'
+    | 'textSize'
+    | 'fontFamily'
+    | 'bold'
+    | 'italic'
+    | 'textColor'
+    | 'align'
+    | 'noteSize'
+  >
+>;
 
 export interface NotePaletteStyle {
   id: NoteColor;
@@ -74,9 +107,153 @@ export const NOTE_COLOR_ORDER: NoteColor[] = [
   'blue',
 ];
 
-export const NOTE_WIDTH = 2.4;
-export const NOTE_HEIGHT = 2.4;
+export interface NoteFontConfig {
+  id: NoteFontFamily;
+  label: string;
+  shortLabel: string;
+  cssFamily: string;
+  loadFamily: string;
+  supportsBold: boolean;
+  supportsItalic: boolean;
+  normalWeight: number;
+  boldWeight: number;
+}
+
+export const NOTE_FONTS: Record<NoteFontFamily, NoteFontConfig> = {
+  caveat: {
+    id: 'caveat',
+    label: 'Caveat',
+    shortLabel: 'Caveat',
+    cssFamily: '"Caveat", cursive, sans-serif',
+    loadFamily: 'Caveat',
+    supportsBold: true,
+    supportsItalic: false,
+    normalWeight: 400,
+    boldWeight: 700,
+  },
+  'permanent-marker': {
+    id: 'permanent-marker',
+    label: 'Permanent Marker',
+    shortLabel: 'Marker',
+    cssFamily: '"Permanent Marker", Impact, sans-serif',
+    loadFamily: 'Permanent Marker',
+    supportsBold: false,
+    supportsItalic: false,
+    normalWeight: 400,
+    boldWeight: 400,
+  },
+  'barlow-condensed': {
+    id: 'barlow-condensed',
+    label: 'Barlow Condensed',
+    shortLabel: 'Barlow',
+    cssFamily: '"Barlow Condensed", Arial Narrow, sans-serif',
+    loadFamily: 'Barlow Condensed',
+    supportsBold: true,
+    supportsItalic: true,
+    normalWeight: 400,
+    boldWeight: 700,
+  },
+  'ibm-plex-mono': {
+    id: 'ibm-plex-mono',
+    label: 'IBM Plex Mono',
+    shortLabel: 'Mono',
+    cssFamily: '"IBM Plex Mono", monospace',
+    loadFamily: 'IBM Plex Mono',
+    supportsBold: true,
+    supportsItalic: true,
+    normalWeight: 400,
+    boldWeight: 700,
+  },
+};
+
+export const NOTE_FONT_ORDER: NoteFontFamily[] = [
+  'caveat',
+  'permanent-marker',
+  'barlow-condensed',
+  'ibm-plex-mono',
+];
+
+export const NOTE_TEXT_SIZES: Array<{ id: NoteTextSize; label: string }> = [
+  { id: 's', label: 'S' },
+  { id: 'm', label: 'M' },
+  { id: 'l', label: 'L' },
+  { id: 'xl', label: 'XL' },
+  { id: 'auto', label: 'Auto' },
+];
+
+export const NOTE_TEXT_COLORS: Record<
+  NoteTextColor,
+  { id: NoteTextColor; label: string; hex: string }
+> = {
+  dark: { id: 'dark', label: 'Dark ink', hex: '#2B2118' },
+  blue: { id: 'blue', label: 'Blue ink', hex: '#1E4A7A' },
+  red: { id: 'red', label: 'Red ink', hex: '#8E2F25' },
+  black: { id: 'black', label: 'Black', hex: '#141414' },
+};
+
+export const NOTE_TEXT_COLOR_ORDER: NoteTextColor[] = [
+  'dark',
+  'blue',
+  'red',
+  'black',
+];
+
+export const NOTE_ALIGN_ORDER: NoteAlign[] = ['left', 'center', 'right'];
+
+export const NOTE_SIZE_DIMENSIONS: Record<
+  NoteSize,
+  { id: NoteSize; label: string; shortLabel: string; width: number; height: number }
+> = {
+  small: { id: 'small', label: 'Small', shortLabel: 'S', width: 1.8, height: 1.8 },
+  medium: { id: 'medium', label: 'Medium', shortLabel: 'M', width: 2.4, height: 2.4 },
+  large: { id: 'large', label: 'Large', shortLabel: 'L', width: 3.2, height: 3.2 },
+};
+
+export const NOTE_SIZE_ORDER: NoteSize[] = ['small', 'medium', 'large'];
+
+export const DEFAULT_NOTE_FORMAT = {
+  textSize: 'auto' as NoteTextSize,
+  fontFamily: 'caveat' as NoteFontFamily,
+  bold: false,
+  italic: false,
+  textColor: 'dark' as NoteTextColor,
+  align: 'left' as NoteAlign,
+  noteSize: 'medium' as NoteSize,
+};
+
+// Medium defaults preserved for backwards compatibility
+export const NOTE_WIDTH = NOTE_SIZE_DIMENSIONS.medium.width;
+export const NOTE_HEIGHT = NOTE_SIZE_DIMENSIONS.medium.height;
+
 /** Clearance inside the outer board bounds to account for frame overlap + slight tilt */
 export const NOTE_BOARD_MARGIN = 0.22;
 export const MAX_NOTE_CHARS = 280;
 export const BOARD_FRONT_Z = 0.001;
+
+export function getNoteDimensions(noteSize: NoteSize = 'medium'): {
+  width: number;
+  height: number;
+} {
+  return NOTE_SIZE_DIMENSIONS[noteSize] ?? NOTE_SIZE_DIMENSIONS.medium;
+}
+
+export function getEffectiveFontStyle(
+  fontFamily: NoteFontFamily,
+  bold: boolean,
+  italic: boolean
+): {
+  effectiveBold: boolean;
+  effectiveItalic: boolean;
+  weight: number;
+  style: 'normal' | 'italic';
+} {
+  const cfg = NOTE_FONTS[fontFamily] ?? NOTE_FONTS.caveat;
+  const effectiveBold = cfg.supportsBold && bold;
+  const effectiveItalic = cfg.supportsItalic && italic;
+  return {
+    effectiveBold,
+    effectiveItalic,
+    weight: effectiveBold ? cfg.boldWeight : cfg.normalWeight,
+    style: effectiveItalic ? 'italic' : 'normal',
+  };
+}
