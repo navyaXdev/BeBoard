@@ -15,15 +15,30 @@ import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
 import {
   DEFAULT_STACK_FLIP_STATE,
-  FLIP_ANIMATION_DURATION_MS,
   useDocumentFlipStore,
 } from '../../store/useDocumentFlipStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
+import { useNotesStore } from '../../store/useNotesStore';
+import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
 import { useViewerStore } from '../../store/useViewerStore';
 import { projectItemScreenRect } from '../../utils/viewerMath';
-import { DOC_BOARD_MARGIN, type PinnedDocument as PinnedDocumentType } from '../../types/document';
-import { BOARD_FRONT_Z } from '../../types/note';
+import { type PinnedDocument as PinnedDocumentType } from '../../types/document';
+import { BOARD_FRONT_Z, getNoteDimensions } from '../../types/note';
+import { getPhotoDimensions } from '../../types/photo';
+import { buildLiveConnectableSnapshot, makeConnectableKey } from '../../utils/connectables';
+import {
+  type PageTurnClearanceResult,
+  type PureTurnControllerState,
+  type TurnObstacleBox,
+  type TurnRopeSegment,
+  beginPureTurn,
+  cancelPureTurn,
+  computePageTurnClearance,
+  createPureTurnControllerState,
+  getRotatedRectWorldBox,
+  stepPureTurn,
+} from '../../utils/documentPageTurn';
 import {
   createDocumentClickController,
   getDocumentStackDimensions,
@@ -36,17 +51,23 @@ import {
   DOC_LOW_RES_PX,
   DOC_ULTRA_HIGH_RES_PX,
   DOCUMENT_TEXTURE_MEMORY_BUDGET_BYTES,
+  type PageTurnUniforms,
   acquireCachedDocumentPageTexture,
+  acquireDocTurnSharedResources,
   acquireDocumentBadgeTexture,
   acquireDocumentTitleTabTexture,
   computeProjectedDocumentPhysicalPx,
+  configurePageTurnStandardMaterial,
   getDocCornerHandleGeometry,
   getDocPaperClipGeometry,
+  getDocTurnPlaneGeometry,
+  getDocTurnShadowTexture,
   getDocUnitOutlineGeometry,
   getDocUnitPlaneGeometry,
   getDocumentPageTextureKey,
   getDocumentPlaceholderTexture,
   getDocumentTextureCacheMemoryBytes,
+  releaseDocTurnSharedResources,
   releaseDocumentPageTexture,
   releaseDocumentSmallTexture,
   renderAndCacheDocumentPageTexture,
@@ -182,9 +203,34 @@ export function PinnedDocument({
   );
   const maxTextureSize = Math.max(512, gl.capabilities.maxTextureSize || 4096);
 
-  // Turning page mesh ref updated cleanly without React re-renders during flip
+  // Turning page mesh refs, shader uniforms & clearance snapshot (updated imperatively in useFrame)
   const turnMeshRef = useRef<THREE.Mesh>(null);
-  const turnMatRef = useRef<THREE.MeshStandardMaterial>(null);
+  const turnShadowMeshRef = useRef<THREE.Mesh>(null);
+  const turnShadowMatRef = useRef<THREE.MeshBasicMaterial>(null);
+
+  const turnControllerRef = useRef<PureTurnControllerState>(
+    createPureTurnControllerState('next')
+  );
+  const turnClearanceRef = useRef<PageTurnClearanceResult | null>(null);
+  const [turnDisabledByClearance, setTurnDisabledByClearance] = useState(false);
+
+  const turnMaterial = useMemo(() => {
+    const mat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      roughness: 0.78,
+      metalness: 0.01,
+    });
+    configurePageTurnStandardMaterial(mat);
+    return mat;
+  }, []);
+
+  useEffect(() => {
+    acquireDocTurnSharedResources();
+    return () => {
+      turnMaterial.dispose();
+      releaseDocTurnSharedResources();
+    };
+  }, [turnMaterial]);
 
   const stackZ = BOARD_FRONT_Z + 0.018 + stackRank * 0.0025;
   const baseRenderOrder = 10 + stackRank * 2;
@@ -251,42 +297,81 @@ export function PinnedDocument({
       }
     }
 
-    // Imperative 580ms lifted peel-and-slide flip animation (zero clipping, zero stuck states)
-    if (flipState.animating && turnMeshRef.current && turnMatRef.current) {
-      const elapsed = performance.now() - flipState.startedAt;
-      const rawT = Math.min(1, Math.max(0, elapsed / FLIP_ANIMATION_DURATION_MS));
-      const eased = 1 - Math.pow(1 - rawT, 3); // easeOutCubic
+    // Realistic 780ms ease-in-out cylinder page curl (waits up to 1000ms for incoming texture)
+    if (flipState.animating) {
+      const reduced =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-      const currentBounds = useBoardStore.getState().bounds;
-      const availableTop = Math.max(
-        0.1,
-        currentBounds.top - DOC_BOARD_MARGIN - (doc.y + dims.height / 2)
+      const curReady = Boolean(
+        currentKeyRef.current?.startsWith(`${doc.documentId}::p${currentPageNum}::`)
       );
-      const maxSlideDist = Math.min(dims.height * 0.35, 1.1, availableTop);
+      const secReady = Boolean(
+        flipOverlayKeyRef.current?.startsWith(`${doc.documentId}::p${fromPageNum}::`)
+      );
+      const bothReady = curReady && secReady;
+      const nowMs = performance.now();
 
-      if (flipState.direction === 'next') {
-        // Turning sheet lifts smoothly forward in +Z, tilts outward away from stack, and fades cleanly out
-        turnMeshRef.current.position.set(
-          0,
-          eased * maxSlideDist,
-          0.045 + eased * 0.085
+      if (turnControllerRef.current.phase === 'idle') {
+        turnControllerRef.current = beginPureTurn(
+          turnControllerRef.current,
+          flipState.direction === 'prev' ? 'prev' : 'next',
+          nowMs,
+          bothReady,
+          reduced
         );
-        turnMeshRef.current.rotation.set(-0.24 * Math.sin(eased * Math.PI), 0, 0);
-        turnMatRef.current.opacity = Math.max(0, 1 - Math.pow(eased, 1.35));
       } else {
-        // Prev reverses: incoming previous page glides gently down onto stack from front-lifted pose
-        const inv = 1 - eased;
-        turnMeshRef.current.position.set(
-          0,
-          inv * maxSlideDist,
-          0.045 + inv * 0.085
+        turnControllerRef.current = stepPureTurn(
+          turnControllerRef.current,
+          nowMs,
+          bothReady
         );
-        turnMeshRef.current.rotation.set(-0.24 * Math.sin(inv * Math.PI), 0, 0);
-        turnMatRef.current.opacity = Math.min(1, Math.pow(eased, 0.85));
       }
 
-      if (rawT >= 1) {
+      const st = turnControllerRef.current;
+      const clr = turnClearanceRef.current;
+
+      if (st.phase === 'done' || clr?.mode === 'none') {
+        turnControllerRef.current = createPureTurnControllerState('next');
         finishFlip(doc.id);
+      } else if (turnMeshRef.current && clr) {
+        const uniforms = turnMaterial.userData.turnUniforms as
+          | PageTurnUniforms
+          | undefined;
+        const p = st.phase === 'waiting' ? (st.direction === 'prev' ? 1 : 0) : st.progress;
+
+        if (uniforms) {
+          uniforms.uProgress.value = p;
+          uniforms.uMode.value = clr.shaderHingeMode;
+          uniforms.uPageSize.value.set(dims.width, dims.height);
+          uniforms.uRadius.value = clr.radius;
+          uniforms.uMaxSwingOut.value = clr.maxSwingOut;
+        }
+
+        // Smoothly tuck opacity only during final 10% behind binding edge
+        const endFade = p > 0.9 ? (p - 0.9) / 0.1 : 0;
+        turnMaterial.opacity = Math.max(0.08, 1 - endFade * 0.92);
+
+        // Drive soft moving cast shadow along active crease
+        if (turnShadowMeshRef.current && turnShadowMatRef.current) {
+          const shadowVis = st.phase === 'turning';
+          turnShadowMeshRef.current.visible = shadowVis && isInView;
+          if (shadowVis) {
+            const strength = Math.sin(Math.max(0, Math.min(1, p)) * Math.PI);
+            turnShadowMatRef.current.opacity = strength * 0.55;
+            const spanBand = Math.max(0.32, clr.radius * 2.5);
+            if (clr.shaderHingeMode === 0) {
+              const sY = -dims.height * 0.45 + p * (dims.height * 0.82);
+              turnShadowMeshRef.current.position.set(0, sY, 0.0035);
+              turnShadowMeshRef.current.scale.set(dims.width * 0.98, spanBand, 1);
+            } else {
+              const sX = dims.width * 0.45 - p * (dims.width * 0.82);
+              turnShadowMeshRef.current.position.set(sX, 0, 0.0035);
+              turnShadowMeshRef.current.scale.set(spanBand, dims.height * 0.98, 1);
+            }
+          }
+        }
       }
     }
   });
@@ -305,12 +390,18 @@ export function PinnedDocument({
     };
   }, [draggingDocId, resizingDocId, draggingHandle]);
 
-  // Reset flip safely if component unmounts mid-flip
+  // Reset flip & release overlay texture safely if component unmounts or pages change mid-turn
   useEffect(() => {
     return () => {
+      turnControllerRef.current = cancelPureTurn(turnControllerRef.current);
+      turnClearanceRef.current = null;
+      if (flipOverlayKeyRef.current) {
+        releaseDocumentPageTexture(flipOverlayKeyRef.current);
+        flipOverlayKeyRef.current = null;
+      }
       finishFlip(doc.id);
     };
-  }, [doc.id, finishFlip]);
+  }, [doc.id, doc.pages, finishFlip]);
 
   // Current page texture state (keeps prior texture displayed smoothly until replacement renders)
   const [currentTex, setCurrentTex] = useState<THREE.CanvasTexture | null>(null);
@@ -487,9 +578,12 @@ export function PinnedDocument({
     maxAniso,
   ]);
 
-  // Overlay texture for the turning page when flipping
+  // Compute conservative 3D swept clearance & hold `fromPageNum` texture during any active flip
   useEffect(() => {
     if (!flipState.animating || !blob) {
+      turnControllerRef.current = createPureTurnControllerState('next');
+      turnClearanceRef.current = null;
+      setTurnDisabledByClearance(false);
       if (flipOverlayKeyRef.current) {
         releaseDocumentPageTexture(flipOverlayKeyRef.current);
         flipOverlayKeyRef.current = null;
@@ -498,15 +592,106 @@ export function PinnedDocument({
       return;
     }
 
-    const turningPage = flipState.direction === 'next' ? fromPageNum : currentPageNum;
+    // Compute clearance ONCE at flip start across notes, photos, other stacks, ropes, and board bounds
+    const currentBounds = useBoardStore.getState().bounds;
+    const notes = useNotesStore.getState().notes;
+    const photos = usePhotosStore.getState().photos;
+    const pinnedDocs = useDocumentsStore.getState().pinnedDocs;
+    const ropes = useRopesStore.getState().ropes;
+
+    const obstacles: TurnObstacleBox[] = [];
+    for (const n of notes) {
+      const nd = getNoteDimensions(n.noteSize);
+      obstacles.push({
+        id: n.id,
+        ...getRotatedRectWorldBox(n.x, n.y, nd.width, nd.height, n.rotation),
+      });
+    }
+    for (const ph of photos) {
+      const pd = getPhotoDimensions(ph.width, ph.aspect);
+      obstacles.push({
+        id: ph.id,
+        ...getRotatedRectWorldBox(ph.x, ph.y, pd.width, pd.height, ph.rotation),
+      });
+    }
+    for (const d of pinnedDocs) {
+      if (d.id === doc.id) continue;
+      const dd = getDocumentStackDimensions(d.width, d.firstPageAspect);
+      obstacles.push({
+        id: d.id,
+        ...getRotatedRectWorldBox(d.x, d.y, dd.width, dd.height, d.rotation),
+      });
+    }
+
+    const snap = buildLiveConnectableSnapshot(notes, photos, pinnedDocs);
+    const ropeSegs: TurnRopeSegment[] = [];
+    for (const r of ropes) {
+      const a = snap.anchorsByKey.get(makeConnectableKey(r.fromKind, r.fromId));
+      const b = snap.anchorsByKey.get(makeConnectableKey(r.toKind, r.toId));
+      if (!a || !b) continue;
+      ropeSegs.push({
+        fromId: r.fromId,
+        toId: r.toId,
+        ax: a.x,
+        ay: a.y,
+        bx: b.x,
+        by: b.y,
+        maxZ: Math.max(a.z, b.z) + 0.08,
+      });
+    }
+
+    const clearance = computePageTurnClearance({
+      stackId: doc.id,
+      x: doc.x,
+      y: doc.y,
+      stackZ,
+      width: dims.width,
+      height: dims.height,
+      rotation: doc.rotation,
+      bounds: currentBounds,
+      obstacles,
+      ropes: ropeSegs,
+    });
+
+    turnClearanceRef.current = clearance;
+    if (clearance.mode === 'none') {
+      setTurnDisabledByClearance(true);
+      finishFlip(doc.id);
+      return;
+    }
+    setTurnDisabledByClearance(false);
+
+    // Prepare fromPageNum texture synchronously from cache first so turn never starts blank
+    for (const resTier of [
+      DOC_BOARD_CLOSEUP_RES_PX,
+      DOC_ULTRA_HIGH_RES_PX,
+      DOC_DEFAULT_RES_PX,
+      DOC_LOW_RES_PX,
+    ]) {
+      const k = getDocumentPageTextureKey(
+        doc.documentId,
+        fromPageNum,
+        resTier,
+        doc.firstPageAspect
+      );
+      const cached = acquireCachedDocumentPageTexture(k);
+      if (cached) {
+        const old = flipOverlayKeyRef.current;
+        flipOverlayKeyRef.current = k;
+        setFlipOverlayTex(cached);
+        if (old && old !== k) releaseDocumentPageTexture(old);
+        return;
+      }
+    }
+
     const ac = new AbortController();
     void renderAndCacheDocumentPageTexture({
       docId: doc.documentId,
       blob,
-      pageNumber: turningPage,
-      longSidePx: DOC_LOW_RES_PX,
+      pageNumber: fromPageNum,
+      longSidePx: DOC_DEFAULT_RES_PX,
       sheetRatioHW: doc.firstPageAspect,
-      priority: 28,
+      priority: 30,
       maxAniso,
       signal: ac.signal,
     }).then((res) => {
@@ -526,11 +711,18 @@ export function PinnedDocument({
     flipState.animating,
     flipState.direction,
     fromPageNum,
-    currentPageNum,
+    doc.id,
+    doc.x,
+    doc.y,
+    doc.rotation,
+    dims.width,
+    dims.height,
+    stackZ,
     doc.documentId,
     doc.firstPageAspect,
     blob,
     maxAniso,
+    finishFlip,
   ]);
 
   // Cached small textures (badge "2 / 3" & manila title tab — NEVER HTML!)
@@ -558,6 +750,8 @@ export function PinnedDocument({
   }, [blobStatus, pageError, currentPageNum]);
 
   const unitPlane = useMemo(() => getDocUnitPlaneGeometry(), []);
+  const turnPlaneGeom = useMemo(() => getDocTurnPlaneGeometry(), []);
+  const turnShadowTex = useMemo(() => getDocTurnShadowTexture(), []);
   const outlineGeom = useMemo(() => getDocUnitOutlineGeometry(), []);
   const cornerGeom = useMemo(() => getDocCornerHandleGeometry(), []);
   const clipGeom = useMemo(() => getDocPaperClipGeometry(), []);
@@ -737,7 +931,7 @@ export function PinnedDocument({
         </mesh>
       )}
 
-      {/* Main current document page sheet */}
+      {/* Main flat sheet: Next reveals `currentTex`, Prev keeps `flipOverlayTex` (`fromPageNum`) underneath */}
       <mesh
         visible={isInView}
         scale={[dims.width, dims.height, 1]}
@@ -750,7 +944,13 @@ export function PinnedDocument({
         onDoubleClick={handleBodyDoubleClick}
       >
         <meshStandardMaterial
-          map={currentTex ?? placeholderTex ?? undefined}
+          map={
+            (flipState.animating && flipState.direction === 'prev'
+              ? flipOverlayTex ?? currentTex
+              : currentTex) ??
+            placeholderTex ??
+            undefined
+          }
           color="#ffffff"
           roughness={0.8}
           metalness={0.01}
@@ -759,30 +959,59 @@ export function PinnedDocument({
         />
       </mesh>
 
-      {/* Lifted peel-and-slide turning page overlay during flip (unpickable, zero z-flicker) */}
-      {flipState.animating && (
+      {/* Dynamic soft shadow cast by the curling page over the next sheet & board edge */}
+      {flipState.animating && !turnDisabledByClearance && (
         <mesh
-          ref={turnMeshRef}
-          visible={isInView}
-          position={[0, 0, 0.045]}
-          scale={[dims.width, dims.height, 1]}
+          ref={turnShadowMeshRef}
+          visible={false}
+          position={[0, 0, 0.0035]}
+          scale={[dims.width, dims.height * 0.35, 1]}
           geometry={unitPlane}
-          renderOrder={baseRenderOrder + 5}
+          renderOrder={baseRenderOrder + 2}
           raycast={() => {}}
         >
-          <meshStandardMaterial
-            ref={turnMatRef}
-            map={flipOverlayTex ?? placeholderTex ?? undefined}
-            color="#ffffff"
+          <meshBasicMaterial
+            ref={turnShadowMatRef}
+            map={turnShadowTex ?? undefined}
+            color="#000000"
             transparent
-            opacity={1}
+            opacity={0}
             depthWrite={false}
-            roughness={0.78}
             polygonOffset
-            polygonOffsetFactor={-4}
-            polygonOffsetUnits={-4}
+            polygonOffsetFactor={-2}
+            polygonOffsetUnits={-2}
           />
         </mesh>
+      )}
+
+      {/* Cylinder-curling turning page mesh (lit double-sided: front page texture, back #FAF7F0 paper) */}
+      {flipState.animating && !turnDisabledByClearance && (
+        (() => {
+          const turningTex =
+            (flipState.direction === 'prev' ? currentTex : flipOverlayTex) ??
+            placeholderTex ??
+            null;
+          const hadMap = Boolean(turnMaterial.map);
+          if (turnMaterial.map !== turningTex) {
+            turnMaterial.map = turningTex;
+            if (hadMap !== Boolean(turningTex)) {
+              turnMaterial.needsUpdate = true;
+            }
+          }
+          return (
+            <mesh
+              ref={turnMeshRef}
+              visible={isInView}
+              position={[0, 0, 0.008]}
+              scale={[dims.width, dims.height, 1]}
+              geometry={turnPlaneGeom}
+              renderOrder={baseRenderOrder + 5}
+              raycast={() => {}}
+            >
+              <primitive object={turnMaterial} attach="material" />
+            </mesh>
+          );
+        })()
       )}
 
       {/* Cached "k / N" page counter texture badge (bottom-right of sheet, never HTML) */}

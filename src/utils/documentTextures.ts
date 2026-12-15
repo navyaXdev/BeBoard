@@ -651,3 +651,231 @@ export function getDocPaperClipGeometry(): THREE.TorusGeometry {
   }
   return clipLoopGeom;
 }
+
+export const PAGE_TURN_PROGRAM_KEY = 'beboard-doc-page-turn-curl-v1';
+
+let turnPlaneGeom: THREE.PlaneGeometry | null = null;
+let turnShadowTex: THREE.CanvasTexture | null = null;
+let turnSharedRefCount = 0;
+
+/**
+ * Shared subdivided unit plane (24x32) for page-turn vertex displacement.
+ * Held via ref-counting so active stacks never see disposal, and GPU memory frees when all stacks unmount.
+ */
+export function getDocTurnPlaneGeometry(): THREE.PlaneGeometry {
+  if (!turnPlaneGeom) {
+    turnPlaneGeom = new THREE.PlaneGeometry(1, 1, 24, 32);
+  }
+  return turnPlaneGeom;
+}
+
+export function getDocTurnShadowTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  if (turnShadowTex) return turnShadowTex;
+
+  const w = 128;
+  const h = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.clearRect(0, 0, w, h);
+  const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, 4, w * 0.5, h * 0.5, w * 0.48);
+  grad.addColorStop(0, 'rgba(12, 10, 8, 0.42)');
+  grad.addColorStop(0.5, 'rgba(12, 10, 8, 0.20)');
+  grad.addColorStop(1, 'rgba(12, 10, 8, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  turnShadowTex = tex;
+  return tex;
+}
+
+export function acquireDocTurnSharedResources(): void {
+  turnSharedRefCount += 1;
+}
+
+export function releaseDocTurnSharedResources(): void {
+  turnSharedRefCount = Math.max(0, turnSharedRefCount - 1);
+  if (turnSharedRefCount === 0) {
+    if (turnPlaneGeom) {
+      turnPlaneGeom.dispose();
+      turnPlaneGeom = null;
+    }
+    if (turnShadowTex) {
+      turnShadowTex.dispose();
+      turnShadowTex = null;
+    }
+  }
+}
+
+export function getDocTurnSharedRefCount(): number {
+  return turnSharedRefCount;
+}
+
+export interface PageTurnUniforms {
+  uProgress: { value: number };
+  uMode: { value: number };
+  uPageSize: { value: THREE.Vector2 };
+  uRadius: { value: number };
+  uMaxSwingOut: { value: number };
+  uBackColor: { value: THREE.Color };
+}
+
+/**
+ * Configures a MeshStandardMaterial in-place with the shared Three.js cylinder-curl
+ * vertex displacement, rotated curved normals, and two-sided front-texture / white-back-paper shading.
+ */
+export function configurePageTurnStandardMaterial(
+  mat: THREE.MeshStandardMaterial
+): PageTurnUniforms {
+  const uniforms: PageTurnUniforms = {
+    uProgress: { value: 0 },
+    uMode: { value: 0 },
+    uPageSize: { value: new THREE.Vector2(3.4, 4.8) },
+    uRadius: { value: 0.25 },
+    uMaxSwingOut: { value: 0.45 },
+    uBackColor: { value: new THREE.Color('#FAF7F0') },
+  };
+
+  mat.side = THREE.DoubleSide;
+  mat.depthWrite = true;
+  mat.transparent = true;
+  mat.polygonOffset = true;
+  mat.polygonOffsetFactor = -3;
+  mat.polygonOffsetUnits = -3;
+  mat.userData.turnUniforms = uniforms;
+  mat.customProgramCacheKey = () => PAGE_TURN_PROGRAM_KEY;
+
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uProgress = uniforms.uProgress;
+    shader.uniforms.uMode = uniforms.uMode;
+    shader.uniforms.uPageSize = uniforms.uPageSize;
+    shader.uniforms.uRadius = uniforms.uRadius;
+    shader.uniforms.uMaxSwingOut = uniforms.uMaxSwingOut;
+    shader.uniforms.uBackColor = uniforms.uBackColor;
+
+    shader.vertexShader =
+      /* glsl */ `
+      uniform float uProgress;
+      uniform float uMode;
+      uniform vec2 uPageSize;
+      uniform float uRadius;
+      uniform float uMaxSwingOut;
+      varying float vCurlCrease;
+
+      void evalPageCurl(
+        in vec3 inPos,
+        out vec3 outPos,
+        out vec3 outWorldNormal,
+        out float outCrease
+      ) {
+        outPos = inPos;
+        outWorldNormal = vec3(0.0, 0.0, 1.0);
+        outCrease = 0.0;
+
+        if (uProgress <= 0.0005) {
+          return;
+        }
+
+        float w = max(0.1, uPageSize.x);
+        float h = max(0.1, uPageSize.y);
+        float xw = inPos.x * w;
+        float yw = inPos.y * h;
+        float L = uMode < 0.5 ? h : w;
+
+        float rampIn = smoothstep(0.0, 0.14, uProgress);
+        float rampOut = 1.0 - smoothstep(0.84, 1.0, uProgress) * 0.72;
+        float rTarget = max(0.008, uRadius * rampIn * rampOut);
+
+        float activeInset = max(0.0, rTarget - uMaxSwingOut);
+        float maxCrease = max(0.04, L - activeInset);
+        float sCrease = mix(-0.015, maxCrease, uProgress);
+        float R = min(rTarget, max(0.008, max(0.0, sCrease) * 0.92));
+
+        float s = uMode < 0.5 ? clamp(yw + 0.5 * L, 0.0, L) : clamp(0.5 * L - xw, 0.0, L);
+        float d = max(0.0, sCrease - s);
+
+        // Final 12% gently slides & flattens tucked edge safely inside upper binding area
+        float endTuck = smoothstep(0.88, 1.0, uProgress);
+        if (d <= 0.0001) {
+          float sWorld = s + endTuck * (L - maxCrease) * 0.25;
+          sWorld = min(L, sWorld);
+          if (uMode < 0.5) {
+            outPos = vec3(xw / w, (sWorld - 0.5 * L) / h, inPos.z);
+          } else {
+            outPos = vec3((0.5 * L - sWorld) / w, yw / h, inPos.z);
+          }
+          return;
+        }
+
+        float theta = d / R;
+        float spiralShrink = max(0.32, 1.0 - 0.14 * (theta / 6.2831853));
+        float rSpiral = R * spiralShrink;
+
+        if (uMode < 0.5) {
+          float yCrease = sCrease - 0.5 * L;
+          float yCurled = yCrease - rSpiral * sin(theta);
+          float zCurled = R - rSpiral * cos(theta);
+          // Clamp strictly below upper ceiling (0.5 * L + uMaxSwingOut)
+          yCurled = min(0.5 * L + uMaxSwingOut, yCurled);
+          outPos = vec3(xw / w, yCurled / h, inPos.z + zCurled);
+          outWorldNormal = normalize(vec3(0.0, -sin(theta), cos(theta)));
+        } else {
+          float xCrease = 0.5 * L - sCrease;
+          float xCurled = xCrease + rSpiral * sin(theta);
+          float zCurled = R - rSpiral * cos(theta);
+          xCurled = max(-0.5 * L - uMaxSwingOut, xCurled);
+          outPos = vec3(xCurled / w, yw / h, inPos.z + zCurled);
+          outWorldNormal = normalize(vec3(-sin(theta), 0.0, cos(theta)));
+        }
+        outCrease = clamp(sin(min(theta, 3.14159)) * 0.16, 0.0, 0.2);
+      }
+      ` + shader.vertexShader;
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <beginnormal_vertex>',
+        /* glsl */ `
+        #include <beginnormal_vertex>
+        vec3 _curlPos;
+        vec3 _curlWorldNormal;
+        float _curlCrease;
+        evalPageCurl(position, _curlPos, _curlWorldNormal, _curlCrease);
+        vCurlCrease = _curlCrease;
+        objectNormal = normalize(vec3(_curlWorldNormal.x * max(0.1, uPageSize.x), _curlWorldNormal.y * max(0.1, uPageSize.y), _curlWorldNormal.z));
+        `
+      )
+      .replace(
+        '#include <begin_vertex>',
+        /* glsl */ `
+        #include <begin_vertex>
+        transformed = _curlPos;
+        `
+      );
+
+    shader.fragmentShader =
+      /* glsl */ `
+      uniform vec3 uBackColor;
+      varying float vCurlCrease;
+      ` + shader.fragmentShader;
+
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      /* glsl */ `
+      #include <map_fragment>
+      if (!gl_FrontFacing) {
+        diffuseColor.rgb = uBackColor;
+      }
+      diffuseColor.rgb *= (1.0 - vCurlCrease * (gl_FrontFacing ? 0.5 : 1.0));
+      `
+    );
+  };
+
+  return uniforms;
+}
