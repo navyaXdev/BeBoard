@@ -8,12 +8,14 @@ import {
   Redo2,
   RotateCcw,
   Scan,
+  StickyNote,
   Undo2,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
+import { useNotesStore } from '../../store/useNotesStore';
 import { getBoardDimensions } from '../../types/board';
 import { ViewsPopover } from './ViewsPopover';
 
@@ -182,6 +184,14 @@ export function Toolbar() {
   const isViewsOpen = useCameraStore((s) => s.isViewsOpen);
   const toggleViewsOpen = useCameraStore((s) => s.toggleViewsOpen);
   const mouseMode = useCameraStore((s) => s.mouseMode);
+  const createNoteAt = useNotesStore((s) => s.createNoteAt);
+
+  const handleAddNote = () => {
+    const getCenter = useCameraStore.getState().getBoardCenterPoint;
+    const center = getCenter ? getCenter() : { x: 0, y: 0 };
+    const currentBounds = useBoardStore.getState().bounds;
+    createNoteAt(center?.x ?? 0, center?.y ?? 0, currentBounds);
+  };
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [activeTooltip, setActiveTooltip] = useState<TooltipState | null>(null);
@@ -272,9 +282,9 @@ export function Toolbar() {
         </div>
       </div>
 
-      {/* Bottom-left Field Controls aged manila paper note (1366px+ only so >= 24px clear of deck) */}
-      <div className="pointer-events-none fixed bottom-[20px] left-[16px] z-20 hidden min-[1366px]:block">
-        <div className="hud-paper-sheet hud-paper-curl relative rounded-[4px] px-3.5 py-3">
+      {/* Bottom-left Field Controls aged manila paper note (1366px+ only so clear of deck) */}
+      <div className="pointer-events-none fixed bottom-[20px] left-[12px] z-20 hidden min-[1366px]:block">
+        <div className="hud-paper-sheet hud-paper-curl relative rounded-[4px] px-3 py-2.5">
           <span
             aria-hidden="true"
             className="hud-paper-stitch pointer-events-none absolute inset-[3px] rounded-[2px]"
@@ -288,32 +298,46 @@ export function Toolbar() {
             Field Controls ({mouseMode === 'pan' ? 'Pan' : mouseMode === 'orbit' ? 'Orbit' : 'Locked'}):
           </div>
           <div className="mt-2 grid grid-cols-[auto_auto] items-center gap-x-[12px] gap-y-[8px]">
-            <kbd className="hud-keycap min-w-[84px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+            <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
               Drag
             </kbd>
             <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
               {mouseMode === 'orbit' ? 'Orbit' : 'Pan'}
             </span>
 
-            <kbd className="hud-keycap min-w-[84px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+            <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
               {mouseMode === 'locked' ? 'Rotation' : 'Right-Drag'}
             </kbd>
             <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
               {mouseMode === 'pan' ? 'Orbit' : mouseMode === 'orbit' ? 'Pan' : 'Locked'}
             </span>
 
-            <kbd className="hud-keycap min-w-[84px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+            <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
               Scroll
             </kbd>
             <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
               Zoom
             </span>
 
-            <kbd className="hud-keycap min-w-[84px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+            <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
               Double-Click
             </kbd>
             <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
               Focus
+            </span>
+
+            <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+              Double-click note
+            </kbd>
+            <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
+              Edit
+            </span>
+
+            <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+              N
+            </kbd>
+            <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
+              New note
             </span>
           </div>
         </div>
@@ -469,6 +493,17 @@ export function Toolbar() {
               onHideTooltip={hideTooltip}
             >
               <Expand className="h-[20px] w-[20px]" />
+            </ToolbarButton>
+
+            <ToolbarButton
+              onClick={handleAddNote}
+              tooltip="New Sticky Note"
+              shortcut="N"
+              label="Note"
+              onShowTooltip={showTooltip}
+              onHideTooltip={hideTooltip}
+            >
+              <StickyNote className="h-[20px] w-[20px]" />
             </ToolbarButton>
 
             <ToolbarButton

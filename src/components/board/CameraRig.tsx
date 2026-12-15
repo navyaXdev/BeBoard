@@ -5,7 +5,9 @@ import { OrbitControls } from '@react-three/drei';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
+import { useNotesStore } from '../../store/useNotesStore';
 import { getBoardDimensions } from '../../types/board';
+import { BOARD_FRONT_Z } from '../../types/note';
 import type { CameraPresetId } from '../../types/camera';
 
 const ANGLED_AZIMUTH_RAD = THREE.MathUtils.degToRad(11);
@@ -149,6 +151,7 @@ function applyPoseImmediate(
 export function CameraRig() {
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const draggingHandle = useBoardStore((s) => s.draggingHandle);
+  const draggingNoteId = useNotesStore((s) => s.draggingNoteId);
   const bounds = useBoardStore((s) => s.bounds);
   const cameraCommand = useBoardStore((s) => s.cameraCommand);
   const cameraCommandNonce = useBoardStore((s) => s.cameraCommandNonce);
@@ -161,8 +164,9 @@ export function CameraRig() {
   const clearRequestedPreset = useCameraStore((s) => s.clearRequestedPreset);
   const setActivePreset = useCameraStore((s) => s.setActivePreset);
   const mouseMode = useCameraStore((s) => s.mouseMode);
+  const registerCameraProjectors = useCameraStore((s) => s.registerCameraProjectors);
 
-  const { camera, size } = useThree();
+  const { camera, size, gl } = useThree();
   const initializedRef = useRef(false);
 
   const transitionRef = useRef<TransitionState>({
@@ -181,6 +185,37 @@ export function CameraRig() {
 
   const tempSpherical = useMemo(() => new THREE.Spherical(), []);
   const tempOffset = useMemo(() => new THREE.Vector3(), []);
+  const centerRaycaster = useMemo(() => new THREE.Raycaster(), []);
+  const frontPlane = useMemo(
+    () => new THREE.Plane(new THREE.Vector3(0, 0, 1), -BOARD_FRONT_Z),
+    []
+  );
+  const centerNdc = useMemo(() => new THREE.Vector2(0, 0), []);
+
+  // Register screen-center raycaster & world-to-screen projector for sticky notes
+  useEffect(() => {
+    const getCenter = () => {
+      centerRaycaster.setFromCamera(centerNdc, camera);
+      const hit = new THREE.Vector3();
+      if (centerRaycaster.ray.intersectPlane(frontPlane, hit)) {
+        return { x: hit.x, y: hit.y };
+      }
+      const ctrl = controlsRef.current;
+      return ctrl ? { x: ctrl.target.x, y: ctrl.target.y } : { x: 0, y: 0 };
+    };
+
+    const project = (x: number, y: number) => {
+      const vec = new THREE.Vector3(x, y, BOARD_FRONT_Z).project(camera);
+      const rect = gl.domElement.getBoundingClientRect();
+      return {
+        x: rect.left + ((vec.x + 1) / 2) * rect.width,
+        y: rect.top + ((-vec.y + 1) / 2) * rect.height,
+      };
+    };
+
+    registerCameraProjectors(getCenter, project);
+    return () => registerCameraProjectors(null, null);
+  }, [camera, gl, centerRaycaster, centerNdc, frontPlane, registerCameraProjectors]);
 
   const beginTransitionTo = useCallback(
     (endPose: SphericalPose) => {
@@ -406,7 +441,7 @@ export function CameraRig() {
     <OrbitControls
       ref={controlsRef}
       makeDefault
-      enabled={!draggingHandle}
+      enabled={!draggingHandle && !draggingNoteId}
       enableDamping
       dampingFactor={0.085}
       enablePan

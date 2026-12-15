@@ -11,7 +11,7 @@ plans on a resizable green board and connect them with strings.
 
 ## Roadmap (build one step at a time)
 1. 3D green board that the user can resize. Save size in localStorage.
-2. Pin, move, edit and delete notes and images. Connect pins with strings.
+2. (In progress — sticky notes implemented) Pin, move, edit and delete notes and images. Connect pins with strings.
 3. Backend, login, database, image storage and multiple boards.
 4. Sharing and live teamwork.
 
@@ -33,6 +33,12 @@ Ask before adding any other major library or changing the stack.
 - Textures tile and never stretch. Frame thickness stays constant.
 - Disable camera controls during any drag.
 - Every change to the board supports undo and redo.
+
+## Notes
+- Data model (`src/types/note.ts`, `src/store/useNotesStore.ts`): `id`, `text` (max `280` chars), `color` (`yellow` default, `pink`, `orange`, `white`, `blue`), `x`, `y`, `rotation` (`-3°..+3°`), `zIndex`, `createdAt`, saved in `localStorage` (`"beboard.notes.v1"`) with empty-array fallback.
+- Notes are stored in board world units (fixed world coordinates, never offsets from board center), so resizing any edge never moves a note.
+- Shortcut guard: while editing a note in the `<textarea>` overlay (`editingNoteId !== null` or input focus), NO app shortcuts (`1`–`6`, `G`, `N`, `Delete`, `Ctrl+Z`, `Ctrl+Y`) may fire, and `Escape` in the textarea finishes editing without closing other popovers. `Delete` removes a selected note (never `Backspace`).
+- Board resize clamp (`clampBoundsForNotes`): handle drags and Size panel inputs clamp against all notes so the board never shrinks past any note, keeping the opposite edge fixed and skipping undo history on clamped no-ops.
 
 ## Camera
 - Presets (keys `1`–`6`, startup is always `Angled`; `Reset` & `Fit` return to `Angled`):

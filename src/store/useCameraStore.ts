@@ -33,12 +33,19 @@ interface CameraStoreState {
   mouseMode: MouseMode;
   isViewsOpen: boolean;
 
+  getBoardCenterPoint: (() => { x: number; y: number } | null) | null;
+  projectWorldToScreen: ((x: number, y: number) => { x: number; y: number } | null) | null;
+
   selectPreset: (preset: CameraPresetId) => void;
   clearRequestedPreset: () => void;
   setActivePreset: (preset: CameraPresetId | null) => void;
   setMouseMode: (mode: MouseMode) => void;
   setViewsOpen: (open: boolean) => void;
   toggleViewsOpen: () => void;
+  registerCameraProjectors: (
+    getCenter: (() => { x: number; y: number } | null) | null,
+    project: ((x: number, y: number) => { x: number; y: number } | null) | null
+  ) => void;
 }
 
 export const useCameraStore = create<CameraStoreState>((set) => ({
@@ -48,6 +55,9 @@ export const useCameraStore = create<CameraStoreState>((set) => ({
   presetNonce: 0,
   mouseMode: loadMouseMode(),
   isViewsOpen: false,
+
+  getBoardCenterPoint: null,
+  projectWorldToScreen: null,
 
   selectPreset: (preset) =>
     set((s) => ({
@@ -67,4 +77,7 @@ export const useCameraStore = create<CameraStoreState>((set) => ({
 
   setViewsOpen: (open) => set({ isViewsOpen: open }),
   toggleViewsOpen: () => set((s) => ({ isViewsOpen: !s.isViewsOpen })),
+
+  registerCameraProjectors: (getCenter, project) =>
+    set({ getBoardCenterPoint: getCenter, projectWorldToScreen: project }),
 }));

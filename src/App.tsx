@@ -2,8 +2,10 @@ import { useEffect } from 'react';
 import { InvestigationBoard } from './components/board/InvestigationBoard';
 import { Toolbar } from './components/ui/Toolbar';
 import { SizePanel } from './components/ui/SizePanel';
+import { NoteEditorOverlay } from './components/ui/NoteEditorOverlay';
 import { useBoardStore } from './store/useBoardStore';
 import { useCameraStore } from './store/useCameraStore';
+import { useNotesStore } from './store/useNotesStore';
 import type { CameraPresetId } from './types/camera';
 
 const PRESET_SHORTCUTS: Record<string, CameraPresetId> = {
@@ -20,10 +22,16 @@ export function App() {
   const redo = useBoardStore((s) => s.redo);
   const toggleGrid = useBoardStore((s) => s.toggleGrid);
   const selectPreset = useCameraStore((s) => s.selectPreset);
+  const createNoteAt = useNotesStore((s) => s.createNoteAt);
+  const deleteNote = useNotesStore((s) => s.deleteNote);
 
-  // Global keyboard shortcuts for Undo/Redo, Grid toggle, and camera presets 1-6
+  // Global keyboard shortcuts (strictly guarded while typing or dragging)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (useNotesStore.getState().editingNoteId !== null) {
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -34,6 +42,10 @@ export function App() {
       ) {
         return;
       }
+
+      const isDragging =
+        useBoardStore.getState().draggingHandle !== null ||
+        useNotesStore.getState().draggingNoteId !== null;
 
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === 'z') {
@@ -48,22 +60,33 @@ export function App() {
         redo();
       } else if (e.key.toLowerCase() === 'g' && !mod && !e.altKey) {
         toggleGrid();
-      } else if (!mod && !e.altKey && PRESET_SHORTCUTS[e.key]) {
-        // Ignore preset hotkeys while dragging a resize handle
-        if (useBoardStore.getState().draggingHandle !== null) return;
+      } else if (e.key.toLowerCase() === 'n' && !mod && !e.altKey && !isDragging) {
+        e.preventDefault();
+        const getCenter = useCameraStore.getState().getBoardCenterPoint;
+        const center = getCenter ? getCenter() : { x: 0, y: 0 };
+        const currentBounds = useBoardStore.getState().bounds;
+        createNoteAt(center?.x ?? 0, center?.y ?? 0, currentBounds);
+      } else if (e.key === 'Delete' && !mod && !e.altKey && !isDragging) {
+        const selectedId = useNotesStore.getState().selectedNoteId;
+        if (selectedId) {
+          e.preventDefault();
+          deleteNote(selectedId);
+        }
+      } else if (!mod && !e.altKey && PRESET_SHORTCUTS[e.key] && !isDragging) {
         selectPreset(PRESET_SHORTCUTS[e.key]);
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [undo, redo, toggleGrid, selectPreset]);
+  }, [undo, redo, toggleGrid, selectPreset, createNoteAt, deleteNote]);
 
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[#060908]">
       <InvestigationBoard />
       <Toolbar />
       <SizePanel />
+      <NoteEditorOverlay />
     </main>
   );
 }

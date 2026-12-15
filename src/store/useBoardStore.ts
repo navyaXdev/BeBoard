@@ -1,4 +1,6 @@
 import { create } from 'zustand';
+import { useNotesStore } from './useNotesStore';
+import { clampBoundsForNotes } from '../utils/noteBounds';
 import {
   BOARD_PRESETS,
   type BoardBounds,
@@ -193,7 +195,11 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       bottom = top - snappedHeight;
     }
 
-    const nextBounds: BoardBounds = { left, right, top, bottom };
+    const nextBounds = clampBoundsForNotes(
+      { left, right, top, bottom },
+      useNotesStore.getState().notes,
+      draggingHandle
+    );
     if (!boundsEqual(get().bounds, nextBounds)) {
       set({ bounds: nextBounds });
     }
@@ -235,12 +241,15 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       MAX_BOARD_HEIGHT
     );
 
-    const nextBounds: BoardBounds = {
-      left: centerX - width / 2,
-      right: centerX + width / 2,
-      top: centerY + height / 2,
-      bottom: centerY - height / 2,
-    };
+    const nextBounds = clampBoundsForNotes(
+      {
+        left: centerX - width / 2,
+        right: centerX + width / 2,
+        top: centerY + height / 2,
+        bottom: centerY - height / 2,
+      },
+      useNotesStore.getState().notes
+    );
 
     if (boundsEqual(bounds, nextBounds)) return;
 
@@ -263,14 +272,18 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
 
   resetBoardSize: () => {
     const { bounds, past, showGrid } = get();
-    if (boundsEqual(bounds, DEFAULT_BOUNDS)) {
+    const nextBounds = clampBoundsForNotes(
+      { ...DEFAULT_BOUNDS },
+      useNotesStore.getState().notes
+    );
+    if (boundsEqual(bounds, nextBounds)) {
       get().triggerCamera('fit');
       return;
     }
     const nextPast = [...past, bounds].slice(-MAX_HISTORY);
-    savePersistedState(DEFAULT_BOUNDS, showGrid);
+    savePersistedState(nextBounds, showGrid);
     set({
-      bounds: { ...DEFAULT_BOUNDS },
+      bounds: nextBounds,
       past: nextPast,
       future: [],
     });
