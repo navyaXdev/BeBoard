@@ -38,7 +38,8 @@ export function App() {
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT' ||
-          target.isContentEditable)
+          target.isContentEditable ||
+          Boolean(target.closest('[contenteditable="true"]')))
       ) {
         return;
       }

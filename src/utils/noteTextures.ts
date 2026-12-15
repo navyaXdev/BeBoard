@@ -3,8 +3,9 @@ import {
   NOTE_FONTS,
   NOTE_PALETTE,
   NOTE_SIZE_DIMENSIONS,
-  NOTE_TEXT_COLORS,
+  type ColorRun,
   type NoteAlign,
+  type NoteBlock,
   type NoteColor,
   type NoteFontFamily,
   type NoteSize,
@@ -12,6 +13,9 @@ import {
   type NoteTextSize,
   getEffectiveFontStyle,
 } from '../types/note';
+import { normalizeBlocks } from './noteBlocks';
+import { sanitizeNoteTextColor } from './noteColors';
+import { normalizeRuns } from './noteRuns';
 import { NOTE_CANVAS_SIZE, computeNoteTextLayout } from './noteTextLayout';
 
 // Cached shared geometries per NoteSize for 60 FPS even with 100+ notes
@@ -130,6 +134,8 @@ export interface NoteRenderDescriptor {
   bold: boolean;
   italic: boolean;
   textColor: NoteTextColor;
+  runs: ColorRun[];
+  blocks: NoteBlock[];
   align: NoteAlign;
   noteSize: NoteSize;
 }
@@ -144,13 +150,23 @@ const MAX_CACHE_ENTRIES = 120;
 
 export function getNoteTextureCacheKey(d: NoteRenderDescriptor): string {
   const eff = getEffectiveFontStyle(d.fontFamily, d.bold, d.italic);
+  const normDefault = sanitizeNoteTextColor(d.textColor);
+  const normRuns = normalizeRuns(d.runs, d.text.length, normDefault);
+  const runsKey = normRuns.map((r) => `${r.start}-${r.end}-${r.color}`).join(',');
+  const normBlocks = normalizeBlocks(d.blocks, d.text);
+  const blocksKey = normBlocks
+    .map((b) => (b.type === 'check' ? `c${b.checked ? '1' : '0'}` : b.type[0]))
+    .join(',');
+
   return [
     d.color,
     d.fontFamily,
     d.textSize,
     eff.effectiveBold ? 'B' : 'b',
     eff.effectiveItalic ? 'I' : 'i',
-    d.textColor,
+    normDefault,
+    runsKey,
+    blocksKey,
     d.align,
     d.noteSize,
     d.text,
@@ -190,7 +206,6 @@ function drawNoteCanvas(canvas: HTMLCanvasElement, d: NoteRenderDescriptor): voi
   if (!ctx) return;
 
   const palette = NOTE_PALETTE[d.color] ?? NOTE_PALETTE.yellow;
-  const ink = NOTE_TEXT_COLORS[d.textColor]?.hex ?? palette.ink;
   const eff = getEffectiveFontStyle(d.fontFamily, d.bold, d.italic);
   const noteWidth = NOTE_SIZE_DIMENSIONS[d.noteSize]?.width ?? NOTE_SIZE_DIMENSIONS.medium.width;
   const physicalScale = NOTE_SIZE_DIMENSIONS.medium.width / noteWidth;
@@ -223,38 +238,142 @@ function drawNoteCanvas(canvas: HTMLCanvasElement, d: NoteRenderDescriptor): voi
   ctx.fillStyle = edgeGrad;
   ctx.fillRect(0, size - 70, size, 70);
 
-  if (d.text.trim().length === 0) return;
+  const defaultInk = sanitizeNoteTextColor(d.textColor);
+  const normRuns = normalizeRuns(d.runs, d.text.length, defaultInk);
+  const normBlocks = normalizeBlocks(d.blocks, d.text);
+  const scaleFactor = Math.min(1.15, Math.max(0.85, physicalScale));
 
   const layout = computeNoteTextLayout({
     text: d.text,
     textSize: d.textSize,
     noteSize: d.noteSize,
     fontFamily: d.fontFamily,
+    runs: normRuns,
+    blocks: normBlocks,
+    textColor: defaultInk,
     measureWidth: (segment, fontPx) => {
       ctx.font = buildCanvasFontString(d.fontFamily, eff.weight, eff.style, fontPx);
       return ctx.measureText(segment).width;
     },
   });
 
-  const padX = Math.round(34 * Math.min(1.2, Math.max(0.8, physicalScale)));
-  const topY = Math.round(90 * Math.min(1.15, Math.max(0.85, physicalScale)));
-  const lineHeight = layout.fontSizePx * 1.18;
+  // Draw small top-right progress badge when note has at least one checkbox
+  if (layout.progress.total > 0) {
+    const label = `${layout.progress.done}/${layout.progress.total}`;
+    const badgeFontPx = Math.round(18 * scaleFactor);
+    ctx.save();
+    ctx.font = `700 ${badgeFontPx}px "Barlow Condensed", Arial, sans-serif`;
+    const textW = ctx.measureText(label).width;
+    const padBadgeX = Math.round(8 * scaleFactor);
+    const badgeW = Math.ceil(textW + padBadgeX * 2);
+    const badgeH = Math.round(24 * scaleFactor);
+    const badgeX = size - layout.padX - badgeW;
+    const badgeY = Math.round(22 * scaleFactor);
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.52)';
+    ctx.strokeStyle = 'rgba(43, 33, 24, 0.42)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(badgeX, badgeY, badgeW, badgeH, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#2B2118';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, badgeX + badgeW / 2, badgeY + badgeH / 2 + 0.5);
+    ctx.restore();
+  }
+
+  if (layout.lines.length === 0) return;
+
+  const padX = layout.padX;
+  const topY = layout.topY;
+  const fontSize = layout.fontSizePx;
+  const lineHeight = fontSize * 1.18;
 
   ctx.font = buildCanvasFontString(
     d.fontFamily,
     eff.weight,
     eff.style,
-    layout.fontSizePx
+    fontSize
   );
-  ctx.fillStyle = ink;
   ctx.textBaseline = 'top';
-  ctx.textAlign = d.align;
-
-  const anchorX =
-    d.align === 'center' ? size / 2 : d.align === 'right' ? size - padX : padX;
+  ctx.textAlign = 'left';
 
   for (let i = 0; i < layout.lines.length; i++) {
-    ctx.fillText(layout.lines[i], anchorX, topY + i * lineHeight);
+    const line = layout.lines[i];
+    const y = topY + i * lineHeight;
+    const isCheckedLine = line.blockType === 'check' && line.checked;
+
+    ctx.save();
+    ctx.globalAlpha = isCheckedLine ? 0.55 : 1;
+
+    // Draw list/checkbox marker on the first visual line of a block
+    if (line.blockType !== 'text' && line.isFirstWrappedLine) {
+      const markerCol = line.markerColor;
+      ctx.fillStyle = markerCol;
+      ctx.strokeStyle = markerCol;
+
+      if (line.blockType === 'bullet') {
+        const radius = Math.max(2.5, fontSize * 0.14);
+        const cx = padX + Math.round(fontSize * 0.28);
+        const cy = y + fontSize * 0.56;
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (line.blockType === 'number' && line.numberLabel !== null) {
+        ctx.fillText(`${line.numberLabel}.`, padX, y);
+      } else if (line.blockType === 'check') {
+        const boxSize = Math.max(10, Math.round(fontSize * 0.56));
+        const boxX = padX + Math.round(fontSize * 0.08);
+        const boxY = y + Math.round(fontSize * 0.26);
+        ctx.lineWidth = Math.max(1.8, fontSize * 0.08);
+        ctx.strokeRect(boxX, boxY, boxSize, boxSize);
+
+        if (line.checked) {
+          ctx.beginPath();
+          ctx.moveTo(boxX + boxSize * 0.2, boxY + boxSize * 0.52);
+          ctx.lineTo(boxX + boxSize * 0.44, boxY + boxSize * 0.76);
+          ctx.lineTo(boxX + boxSize * 0.82, boxY + boxSize * 0.24);
+          ctx.stroke();
+        }
+      }
+    }
+
+    if (line.text.length > 0) {
+      // List lines are always left-aligned; alignment setting applies to plain 'text' lines only
+      const effectiveAlign = line.blockType === 'text' ? d.align : 'left';
+      const totalLineWidth = ctx.measureText(line.text).width;
+      const startContentX = padX + line.indentPx;
+      let cursorX =
+        effectiveAlign === 'center'
+          ? size / 2 - totalLineWidth / 2
+          : effectiveAlign === 'right'
+            ? size - padX - totalLineWidth
+            : startContentX;
+
+      for (const seg of line.segments) {
+        if (seg.text.length === 0) continue;
+        const segW = ctx.measureText(seg.text).width;
+        ctx.fillStyle = seg.color;
+        ctx.fillText(seg.text, cursorX, y);
+
+        if (isCheckedLine && segW > 0) {
+          ctx.strokeStyle = seg.color;
+          ctx.lineWidth = Math.max(1.5, fontSize * 0.065);
+          const strikeY = y + fontSize * 0.55;
+          ctx.beginPath();
+          ctx.moveTo(cursorX, strikeY);
+          ctx.lineTo(cursorX + segW, strikeY);
+          ctx.stroke();
+        }
+
+        cursorX += segW;
+      }
+    }
+
+    ctx.restore();
   }
 }
 

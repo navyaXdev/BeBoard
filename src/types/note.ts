@@ -1,3 +1,8 @@
+import { DEFAULT_TEXT_COLOR } from '../utils/noteColors';
+import type { ColorRun } from '../utils/noteRuns';
+
+export type { ColorRun };
+
 export type NoteColor = 'yellow' | 'pink' | 'orange' | 'white' | 'blue';
 export type NoteTextSize = 's' | 'm' | 'l' | 'xl' | 'auto';
 export type NoteFontFamily =
@@ -5,9 +10,15 @@ export type NoteFontFamily =
   | 'permanent-marker'
   | 'barlow-condensed'
   | 'ibm-plex-mono';
-export type NoteTextColor = 'dark' | 'blue' | 'red' | 'black';
+export type NoteTextColor = string;
 export type NoteAlign = 'left' | 'center' | 'right';
 export type NoteSize = 'small' | 'medium' | 'large';
+export type NoteBlockType = 'text' | 'bullet' | 'number' | 'check';
+
+export interface NoteBlock {
+  type: NoteBlockType;
+  checked: boolean;
+}
 
 export interface StickyNote {
   id: string;
@@ -28,6 +39,8 @@ export interface StickyNote {
   bold: boolean;
   italic: boolean;
   textColor: NoteTextColor;
+  runs: ColorRun[];
+  blocks: NoteBlock[];
   align: NoteAlign;
   noteSize: NoteSize;
 }
@@ -42,6 +55,8 @@ export type StickyNoteUpdatePatch = Partial<
     | 'bold'
     | 'italic'
     | 'textColor'
+    | 'runs'
+    | 'blocks'
     | 'align'
     | 'noteSize'
   >
@@ -181,23 +196,6 @@ export const NOTE_TEXT_SIZES: Array<{ id: NoteTextSize; label: string }> = [
   { id: 'auto', label: 'Auto' },
 ];
 
-export const NOTE_TEXT_COLORS: Record<
-  NoteTextColor,
-  { id: NoteTextColor; label: string; hex: string }
-> = {
-  dark: { id: 'dark', label: 'Dark ink', hex: '#2B2118' },
-  blue: { id: 'blue', label: 'Blue ink', hex: '#1E4A7A' },
-  red: { id: 'red', label: 'Red ink', hex: '#8E2F25' },
-  black: { id: 'black', label: 'Black', hex: '#141414' },
-};
-
-export const NOTE_TEXT_COLOR_ORDER: NoteTextColor[] = [
-  'dark',
-  'blue',
-  'red',
-  'black',
-];
-
 export const NOTE_ALIGN_ORDER: NoteAlign[] = ['left', 'center', 'right'];
 
 export const NOTE_SIZE_DIMENSIONS: Record<
@@ -216,7 +214,9 @@ export const DEFAULT_NOTE_FORMAT = {
   fontFamily: 'caveat' as NoteFontFamily,
   bold: false,
   italic: false,
-  textColor: 'dark' as NoteTextColor,
+  textColor: DEFAULT_TEXT_COLOR,
+  runs: [] as ColorRun[],
+  blocks: [{ type: 'text', checked: false }] as NoteBlock[],
   align: 'left' as NoteAlign,
   noteSize: 'medium' as NoteSize,
 };
@@ -228,6 +228,7 @@ export const NOTE_HEIGHT = NOTE_SIZE_DIMENSIONS.medium.height;
 /** Clearance inside the outer board bounds to account for frame overlap + slight tilt */
 export const NOTE_BOARD_MARGIN = 0.22;
 export const MAX_NOTE_CHARS = 280;
+export const MAX_NOTE_LINES = 12;
 export const BOARD_FRONT_Z = 0.001;
 
 export function getNoteDimensions(noteSize: NoteSize = 'medium'): {

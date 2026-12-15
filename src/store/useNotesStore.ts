@@ -7,17 +7,31 @@ import {
   NOTE_COLOR_ORDER,
   NOTE_FONT_ORDER,
   NOTE_SIZE_ORDER,
-  NOTE_TEXT_COLORS,
   NOTE_TEXT_SIZES,
   type NoteAlign,
   type NoteColor,
   type NoteFontFamily,
   type NoteSize,
-  type NoteTextColor,
   type NoteTextSize,
   type StickyNote,
   type StickyNoteUpdatePatch,
 } from '../types/note';
+import {
+  addRecentColor,
+  loadRecentColors,
+  normalizeHexColor,
+  sanitizeNoteTextColor,
+  saveRecentColors,
+} from '../utils/noteColors';
+import { normalizeRuns } from '../utils/noteRuns';
+import {
+  createDefaultBlock,
+  deleteDoneLines,
+  normalizeBlocks,
+  toggleBlockCheckAt,
+  uncheckAllBlocks,
+} from '../utils/noteBlocks';
+import type { ColorRun, NoteBlock } from '../types/note';
 import {
   clampNoteText,
   clampNoteToBoard,
@@ -44,10 +58,8 @@ function sanitizeFontFamily(value: unknown): NoteFontFamily {
     : DEFAULT_NOTE_FORMAT.fontFamily;
 }
 
-function sanitizeTextColor(value: unknown): NoteTextColor {
-  return typeof value === 'string' && value in NOTE_TEXT_COLORS
-    ? (value as NoteTextColor)
-    : DEFAULT_NOTE_FORMAT.textColor;
+function sanitizeTextColor(value: unknown): string {
+  return sanitizeNoteTextColor(value);
 }
 
 function sanitizeAlign(value: unknown): NoteAlign {
@@ -92,10 +104,16 @@ export function loadNotesFromStorage(): StickyNote[] {
         typeof item.createdAt === 'number' &&
         Number.isFinite(item.createdAt)
       ) {
-        // Migrate legacy notes cleanly: backfill missing or invalid formatting fields with defaults
+        // Migrate legacy notes cleanly: backfill missing or invalid formatting fields, runs & blocks
+        const clampedText = clampNoteText(item.text);
+        const migratedColor = sanitizeTextColor(item.textColor);
+        const migratedRuns = Array.isArray(item.runs)
+          ? normalizeRuns(item.runs, clampedText.length, migratedColor)
+          : [];
+        const migratedBlocks = normalizeBlocks(item.blocks, clampedText);
         valid.push({
           id: item.id,
-          text: clampNoteText(item.text),
+          text: clampedText,
           color: item.color,
           x: item.x,
           y: item.y,
@@ -106,7 +124,9 @@ export function loadNotesFromStorage(): StickyNote[] {
           fontFamily: sanitizeFontFamily(item.fontFamily),
           bold: typeof item.bold === 'boolean' ? item.bold : DEFAULT_NOTE_FORMAT.bold,
           italic: typeof item.italic === 'boolean' ? item.italic : DEFAULT_NOTE_FORMAT.italic,
-          textColor: sanitizeTextColor(item.textColor),
+          textColor: migratedColor,
+          runs: migratedRuns,
+          blocks: migratedBlocks,
           align: sanitizeAlign(item.align),
           noteSize: sanitizeNoteSize(item.noteSize),
         });
@@ -149,6 +169,7 @@ function nextMaxZ(notes: StickyNote[]): number {
 
 interface NotesStoreState {
   notes: StickyNote[];
+  recentColors: string[];
   selectedNoteId: string | null;
   editingNoteId: string | null;
   draggingNoteId: string | null;
@@ -157,7 +178,13 @@ interface NotesStoreState {
   selectNote: (id: string | null) => void;
   bringToFront: (id: string) => void;
   startEditing: (id: string) => void;
-  finishEditing: (id: string, finalText?: string) => void;
+  finishEditing: (
+    id: string,
+    finalText?: string,
+    finalTextColor?: string,
+    finalRuns?: ColorRun[],
+    finalBlocks?: NoteBlock[]
+  ) => void;
   updateNote: (
     id: string,
     patch: StickyNoteUpdatePatch,
@@ -165,10 +192,18 @@ interface NotesStoreState {
   ) => void;
   updateNoteText: (id: string, text: string) => void;
   updateNoteColor: (id: string, color: NoteColor) => void;
+  applyCustomTextColor: (id: string, hex: string) => boolean;
+  recordCustomColor: (hex: string) => void;
+  toggleNoteCheck: (id: string, lineIndex: number) => void;
+  uncheckAllNoteChecks: (id: string) => void;
+  deleteDoneNoteLines: (id: string) => void;
   duplicateNote: (
     id: string,
     bounds: BoardBounds,
-    currentDraftText?: string
+    currentDraftText?: string,
+    currentTextColor?: string,
+    currentRuns?: ColorRun[],
+    currentBlocks?: NoteBlock[]
   ) => string | null;
   startNoteDrag: (id: string) => void;
   moveNoteTo: (id: string, x: number, y: number, bounds: BoardBounds) => void;
@@ -180,6 +215,7 @@ interface NotesStoreState {
 
 export const useNotesStore = create<NotesStoreState>((set, get) => ({
   notes: loadNotesFromStorage(),
+  recentColors: loadRecentColors(),
   selectedNoteId: null,
   editingNoteId: null,
   draggingNoteId: null,
@@ -210,6 +246,8 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
       zIndex: nextMaxZ(cleanedNotes),
       createdAt: Date.now(),
       ...DEFAULT_NOTE_FORMAT,
+      runs: [],
+      blocks: [createDefaultBlock()],
     };
 
     const nextNotes = [...cleanedNotes, newNote];
@@ -278,8 +316,8 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
     });
   },
 
-  finishEditing: (id, finalText) => {
-    const { notes, editingNoteId, selectedNoteId } = get();
+  finishEditing: (id, finalText, finalTextColor, finalRuns, finalBlocks) => {
+    const { notes, recentColors, editingNoteId, selectedNoteId } = get();
     if (editingNoteId !== id) return;
 
     const note = notes.find((n) => n.id === id);
@@ -300,12 +338,43 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
       return;
     }
 
+    const resolvedColor =
+      finalTextColor !== undefined
+        ? sanitizeNoteTextColor(finalTextColor)
+        : note.textColor;
+    const resolvedRuns = normalizeRuns(
+      finalRuns ?? note.runs,
+      resolvedText.length,
+      resolvedColor
+    );
+    const resolvedBlocks = normalizeBlocks(
+      finalBlocks ?? note.blocks,
+      resolvedText
+    );
+
+    let nextRecent = addRecentColor(recentColors, resolvedColor);
+    for (const r of resolvedRuns) {
+      nextRecent = addRecentColor(nextRecent, r.color);
+    }
+    if (nextRecent !== recentColors) {
+      saveRecentColors(nextRecent);
+    }
+
     const nextNotes = notes.map((n) =>
-      n.id === id ? { ...n, text: resolvedText.slice(0, MAX_NOTE_CHARS) } : n
+      n.id === id
+        ? {
+            ...n,
+            text: resolvedText.slice(0, MAX_NOTE_CHARS),
+            textColor: resolvedColor,
+            runs: resolvedRuns,
+            blocks: resolvedBlocks,
+          }
+        : n
     );
     saveNotesToStorage(nextNotes);
     set({
       notes: nextNotes,
+      recentColors: nextRecent,
       editingNoteId: null,
     });
   },
@@ -338,6 +407,15 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
       patch.textColor !== undefined
         ? sanitizeTextColor(patch.textColor)
         : target.textColor;
+    const nextRuns = normalizeRuns(
+      patch.runs !== undefined ? patch.runs : target.runs,
+      nextText.length,
+      nextTextColor
+    );
+    const nextBlocks = normalizeBlocks(
+      patch.blocks !== undefined ? patch.blocks : target.blocks,
+      nextText
+    );
     const nextAlign =
       patch.align !== undefined ? sanitizeAlign(patch.align) : target.align;
     const nextNoteSize =
@@ -361,6 +439,8 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
             bold: nextBold,
             italic: nextItalic,
             textColor: nextTextColor,
+            runs: nextRuns,
+            blocks: nextBlocks,
             align: nextAlign,
             noteSize: nextNoteSize,
             x: clampedPos.x,
@@ -381,15 +461,105 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
     get().updateNote(id, { color });
   },
 
-  duplicateNote: (id, bounds, currentDraftText) => {
+  applyCustomTextColor: (id, hex) => {
+    const normalized = normalizeHexColor(hex);
+    if (!normalized) return false;
+    get().recordCustomColor(normalized);
+    get().updateNote(id, { textColor: normalized });
+    return true;
+  },
+
+  recordCustomColor: (hex) => {
+    const normalized = normalizeHexColor(hex);
+    if (!normalized) return;
+    const { recentColors } = get();
+    const nextRecent = addRecentColor(recentColors, normalized);
+    if (nextRecent !== recentColors) {
+      saveRecentColors(nextRecent);
+      set({ recentColors: nextRecent });
+    }
+  },
+
+  toggleNoteCheck: (id, lineIndex) => {
+    // Only toggles checkbox state + saves; never selects, alters zIndex, or opens the editor
     const { notes } = get();
+    const target = notes.find((n) => n.id === id);
+    if (!target) return;
+    const normBlocks = normalizeBlocks(target.blocks, target.text);
+    if (normBlocks[lineIndex]?.type !== 'check') return;
+    const nextBlocks = toggleBlockCheckAt(normBlocks, lineIndex);
+    const nextNotes = notes.map((n) =>
+      n.id === id ? { ...n, blocks: nextBlocks } : n
+    );
+    saveNotesToStorage(nextNotes);
+    set({ notes: nextNotes });
+  },
+
+  uncheckAllNoteChecks: (id) => {
+    const { notes } = get();
+    const target = notes.find((n) => n.id === id);
+    if (!target) return;
+    const nextBlocks = uncheckAllBlocks(normalizeBlocks(target.blocks, target.text));
+    const nextNotes = notes.map((n) =>
+      n.id === id ? { ...n, blocks: nextBlocks } : n
+    );
+    saveNotesToStorage(nextNotes);
+    set({ notes: nextNotes });
+  },
+
+  deleteDoneNoteLines: (id) => {
+    const { notes } = get();
+    const target = notes.find((n) => n.id === id);
+    if (!target) return;
+    const res = deleteDoneLines(
+      target.text,
+      target.blocks,
+      target.runs,
+      target.textColor
+    );
+    const nextNotes = notes.map((n) =>
+      n.id === id
+        ? { ...n, text: res.text, blocks: res.blocks, runs: res.runs }
+        : n
+    );
+    saveNotesToStorage(nextNotes);
+    set({ notes: nextNotes });
+  },
+
+  duplicateNote: (id, bounds, currentDraftText, currentTextColor, currentRuns, currentBlocks) => {
+    const { notes, recentColors } = get();
     const orig = notes.find((n) => n.id === id);
     if (!orig) return null;
 
-    // Save any active edited text on the original note first
+    // Save any active edited text, default colour, runs & blocks on the original note first
     const savedText =
       currentDraftText !== undefined ? clampNoteText(currentDraftText) : orig.text;
-    const updatedOriginal: StickyNote = { ...orig, text: savedText };
+    const savedColor =
+      currentTextColor !== undefined
+        ? sanitizeNoteTextColor(currentTextColor)
+        : orig.textColor;
+    const savedRuns = normalizeRuns(
+      currentRuns ?? orig.runs,
+      savedText.length,
+      savedColor
+    );
+    const savedBlocks = normalizeBlocks(currentBlocks ?? orig.blocks, savedText);
+
+    let nextRecent = addRecentColor(recentColors, savedColor);
+    for (const r of savedRuns) {
+      nextRecent = addRecentColor(nextRecent, r.color);
+    }
+    if (nextRecent !== recentColors) {
+      saveRecentColors(nextRecent);
+    }
+
+    const updatedOriginal: StickyNote = {
+      ...orig,
+      text: savedText,
+      textColor: savedColor,
+      runs: savedRuns,
+      blocks: savedBlocks,
+    };
     const baseNotes = notes.map((n) => (n.id === id ? updatedOriginal : n));
 
     const pos = findNoteSpawnPosition(
@@ -403,6 +573,8 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
     const copyId = createNoteId();
     const copy: StickyNote = {
       ...updatedOriginal,
+      runs: savedRuns.map((r) => ({ ...r })),
+      blocks: savedBlocks.map((b) => ({ ...b })),
       id: copyId,
       x: pos.x,
       y: pos.y,
@@ -415,6 +587,7 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
     saveNotesToStorage(nextNotes);
     set({
       notes: nextNotes,
+      recentColors: nextRecent,
       selectedNoteId: copyId,
       editingNoteId: null,
     });
@@ -477,6 +650,9 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
   },
 
   hydrateNotes: () => {
-    set({ notes: loadNotesFromStorage() });
+    set({
+      notes: loadNotesFromStorage(),
+      recentColors: loadRecentColors(),
+    });
   },
 }));

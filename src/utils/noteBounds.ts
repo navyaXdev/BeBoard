@@ -10,6 +10,7 @@ import {
 } from '../types/board';
 import {
   MAX_NOTE_CHARS,
+  MAX_NOTE_LINES,
   NOTE_BOARD_MARGIN,
   type NoteSize,
   type StickyNote,
@@ -17,7 +18,9 @@ import {
 } from '../types/note';
 
 export function clampNoteText(text: string): string {
-  return text.slice(0, MAX_NOTE_CHARS);
+  const cleaned = text.replace(/\r/g, '');
+  const lines = cleaned.split('\n').slice(0, MAX_NOTE_LINES);
+  return lines.join('\n').slice(0, MAX_NOTE_CHARS);
 }
 
 export function getNoteSafeBounds(

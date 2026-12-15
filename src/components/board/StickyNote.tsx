@@ -4,12 +4,21 @@ import { useThree, type ThreeEvent } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import { Pencil, Trash2 } from 'lucide-react';
 import { useBoardStore } from '../../store/useBoardStore';
+import { useNotesStore } from '../../store/useNotesStore';
 import {
   BOARD_FRONT_Z,
+  NOTE_FONTS,
   NOTE_PALETTE,
   type StickyNote as StickyNoteType,
+  getEffectiveFontStyle,
   getNoteDimensions,
 } from '../../types/note';
+import { createBoardCheckboxClickController } from '../../utils/noteBlocks';
+import {
+  computeNoteTextLayout,
+  findCheckboxLineAtLocalPoint,
+  worldPointToNoteLocal,
+} from '../../utils/noteTextLayout';
 import {
   type NoteRenderDescriptor,
   acquireNoteTexture,
@@ -39,6 +48,19 @@ const BOARD_FRONT_PLANE = new THREE.Plane(
   -BOARD_FRONT_Z
 );
 
+const CHECKBOX_DRAG_THRESHOLD_PX = 4;
+const CHECKBOX_LONG_PRESS_MS = 500;
+const CHECKBOX_DOUBLE_CLICK_DELAY_MS = 250;
+
+let sharedMeasureCtx: CanvasRenderingContext2D | null = null;
+function getSharedMeasureCtx(): CanvasRenderingContext2D | null {
+  if (typeof document === 'undefined') return null;
+  if (!sharedMeasureCtx) {
+    sharedMeasureCtx = document.createElement('canvas').getContext('2d');
+  }
+  return sharedMeasureCtx;
+}
+
 export function StickyNote({
   note,
   stackRank,
@@ -50,7 +72,9 @@ export function StickyNote({
 }: StickyNoteProps) {
   const gl = useThree((s) => s.gl);
   const raycaster = useThree((s) => s.raycaster);
+  const controls = useThree((s) => s.controls) as { enabled?: boolean } | null;
   const maxAniso = Math.min(16, gl.capabilities.getMaxAnisotropy());
+  const toggleNoteCheck = useNotesStore((s) => s.toggleNoteCheck);
 
   const { width, height } = getNoteDimensions(note.noteSize);
 
@@ -70,6 +94,8 @@ export function StickyNote({
       bold: note.bold,
       italic: note.italic,
       textColor: note.textColor,
+      runs: note.runs,
+      blocks: note.blocks,
       align: note.align,
       noteSize: note.noteSize,
     }),
@@ -81,20 +107,59 @@ export function StickyNote({
       note.bold,
       note.italic,
       note.textColor,
+      note.runs,
+      note.blocks,
       note.align,
       note.noteSize,
     ]
   );
+
+  // Derive checkbox row hit rectangles directly from the text layout
+  const checkboxHitZones = useMemo(() => {
+    const eff = getEffectiveFontStyle(note.fontFamily, note.bold, note.italic);
+    const fontCfg = NOTE_FONTS[note.fontFamily] ?? NOTE_FONTS.caveat;
+    return computeNoteTextLayout({
+      text: note.text,
+      textSize: note.textSize,
+      noteSize: note.noteSize,
+      fontFamily: note.fontFamily,
+      runs: note.runs,
+      blocks: note.blocks,
+      textColor: note.textColor,
+      measureWidth: (segment, px) => {
+        const ctx = getSharedMeasureCtx();
+        if (!ctx) return segment.length * px * 0.48;
+        ctx.font = `${eff.style} ${eff.weight} ${px}px ${fontCfg.cssFamily}`;
+        return ctx.measureText(segment).width;
+      },
+    }).checkboxHitZones;
+  }, [
+    note.text,
+    note.textSize,
+    note.noteSize,
+    note.fontFamily,
+    note.bold,
+    note.italic,
+    note.runs,
+    note.blocks,
+    note.textColor,
+  ]);
 
   const paperTexture = useMemo(
     () => acquireNoteTexture(descriptor, maxAniso),
     [descriptor, maxAniso]
   );
 
-  // Dispose/release old texture whenever any formatting option changes or the note is deleted
+  // Dispose/release old texture on the next animation frame after the new texture is rendered,
+  // so toggling quickly never leaks textures and never flashes blank.
   useEffect(() => {
+    const releasedDescriptor = descriptor;
     return () => {
-      releaseNoteTexture(descriptor);
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => releaseNoteTexture(releasedDescriptor));
+      } else {
+        releaseNoteTexture(releasedDescriptor);
+      }
     };
   }, [descriptor]);
 
@@ -113,9 +178,36 @@ export function StickyNote({
     };
   }, [descriptor]);
 
+  const toggleNoteCheckRef = useRef(toggleNoteCheck);
+  toggleNoteCheckRef.current = toggleNoteCheck;
+  const onEditRef = useRef(onEdit);
+  onEditRef.current = onEdit;
+  const noteIdRef = useRef(note.id);
+  noteIdRef.current = note.id;
+
+  // Coordinates 250ms delayed checkbox toggle vs double-click/double-tap edit
+  const checkboxTapController = useMemo(
+    () =>
+      createBoardCheckboxClickController({
+        delayMs: CHECKBOX_DOUBLE_CLICK_DELAY_MS,
+        onToggle: (lineIndex) => toggleNoteCheckRef.current(noteIdRef.current, lineIndex),
+        onEdit: () => onEditRef.current(noteIdRef.current),
+      }),
+    []
+  );
+
   const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
   const downPosRef = useRef<{ x: number; y: number } | null>(null);
+  const checkboxCleanupRef = useRef<(() => void) | null>(null);
   const hitPoint = useMemo(() => new THREE.Vector3(), []);
+
+  useEffect(() => {
+    return () => {
+      checkboxTapController.dispose();
+      checkboxCleanupRef.current?.();
+      checkboxCleanupRef.current = null;
+    };
+  }, [checkboxTapController]);
 
   const palette = NOTE_PALETTE[note.color];
   // Strict per-rank Z separation + renderOrder prevents any z-fighting between overlapping notes
@@ -134,15 +226,97 @@ export function StickyNote({
         true;
     }
 
-    downPosRef.current = { x: e.clientX, y: e.clientY };
-
     let offsetX = 0;
     let offsetY = 0;
+    let checkboxHitLine: number | null = null;
+
     if (raycaster.ray.intersectPlane(BOARD_FRONT_PLANE, hitPoint)) {
       offsetX = note.x - hitPoint.x;
       offsetY = note.y - hitPoint.y;
+
+      if (!isEditing && checkboxHitZones.length > 0) {
+        const localPt = worldPointToNoteLocal(
+          hitPoint.x,
+          hitPoint.y,
+          note.x,
+          note.y,
+          note.rotation
+        );
+        checkboxHitLine = findCheckboxLineAtLocalPoint(
+          localPt.x,
+          localPt.y,
+          checkboxHitZones
+        );
+      }
     }
 
+    // Checkbox press path: do NOT select, raise zIndex, move note, or start camera move until >4px drag
+    if (checkboxHitLine !== null && !isEditing) {
+      checkboxCleanupRef.current?.();
+
+      const pointerId = e.pointerId;
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const downTime = performance.now();
+      let promotedToDrag = false;
+      const lineToToggle = checkboxHitLine;
+
+      if (controls) {
+        controls.enabled = false;
+      }
+
+      const cleanupListeners = () => {
+        window.removeEventListener('pointermove', onWinMove);
+        window.removeEventListener('pointerup', onWinUp, true);
+        window.removeEventListener('pointercancel', onWinCancel, true);
+        checkboxCleanupRef.current = null;
+      };
+
+      const onWinMove = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId || promotedToDrag) return;
+        const moved = Math.hypot(ev.clientX - startX, ev.clientY - startY);
+        if (moved > CHECKBOX_DRAG_THRESHOLD_PX) {
+          promotedToDrag = true;
+          cleanupListeners();
+          onStartDrag(note.id, offsetX, offsetY);
+        }
+      };
+
+      const onWinUp = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId) return;
+        // Restore controls before OrbitControls sees the bubble-phase pointerup so its state resets cleanly
+        if (controls && useNotesStore.getState().draggingNoteId === null) {
+          controls.enabled = true;
+        }
+        const moved = Math.hypot(ev.clientX - startX, ev.clientY - startY);
+        const duration = performance.now() - downTime;
+        cleanupListeners();
+
+        if (
+          !promotedToDrag &&
+          moved <= CHECKBOX_DRAG_THRESHOLD_PX &&
+          duration < CHECKBOX_LONG_PRESS_MS
+        ) {
+          checkboxTapController.handleCheckboxTap(lineToToggle);
+        }
+      };
+
+      const onWinCancel = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId) return;
+        if (controls && useNotesStore.getState().draggingNoteId === null) {
+          controls.enabled = true;
+        }
+        cleanupListeners();
+      };
+
+      checkboxCleanupRef.current = cleanupListeners;
+      window.addEventListener('pointermove', onWinMove);
+      window.addEventListener('pointerup', onWinUp, true);
+      window.addEventListener('pointercancel', onWinCancel, true);
+      return;
+    }
+
+    downPosRef.current = { x: e.clientX, y: e.clientY };
     onStartDrag(note.id, offsetX, offsetY);
   };
 
@@ -163,7 +337,7 @@ export function StickyNote({
       Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 22
     ) {
       lastTapRef.current = null;
-      onEdit(note.id);
+      checkboxTapController.cancelAndEdit();
     } else {
       lastTapRef.current = { time: now, x: e.clientX, y: e.clientY };
     }
@@ -171,7 +345,7 @@ export function StickyNote({
 
   const handleDoubleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
-    onEdit(note.id);
+    checkboxTapController.cancelAndEdit();
   };
 
   return (
@@ -242,30 +416,24 @@ export function StickyNote({
         >
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="flex items-center gap-1 rounded-[3px] border border-[var(--hud-ink)] bg-[var(--hud-paper)] p-1 shadow-[0_4px_10px_rgba(0,0,0,0.45)]"
+            className="flex items-center gap-1 rounded-[3px] border border-[#2B2118] bg-[#D8C49A] px-1.5 py-1 shadow-[0_3px_10px_rgba(0,0,0,0.45)]"
           >
             <button
               type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onEdit(note.id);
-              }}
-              aria-label="Edit selected note"
-              className="hud-key flex min-h-[30px] items-center gap-1 rounded-[2px] px-2 py-1 font-hud-heading text-xs leading-none"
+              onClick={() => onEdit(note.id)}
+              aria-label="Edit sticky note"
+              className="flex items-center gap-1 rounded-[2px] border border-[#2B2118] bg-[#EADBB8] px-1.5 py-0.5 font-hud-data text-xs font-bold text-[#2B2118] hover:bg-[#F3E7C8]"
             >
-              <Pencil className="h-3.5 w-3.5" />
+              <Pencil className="h-3 w-3" />
               <span>Edit</span>
             </button>
             <button
               type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onDelete(note.id);
-              }}
-              aria-label="Delete selected note"
-              className="hud-key flex h-[30px] w-[30px] items-center justify-center rounded-[2px] text-[var(--hud-red)]"
+              onClick={() => onDelete(note.id)}
+              aria-label="Delete sticky note"
+              className="flex items-center justify-center rounded-[2px] border border-[#8E2F25]/60 bg-[#EADBB8] p-1 text-[#8E2F25] hover:bg-[#F3E7C8]"
             >
-              <Trash2 className="h-3.5 w-3.5 text-[#8E2F25]" />
+              <Trash2 className="h-3 w-3" />
             </button>
           </div>
         </Html>

@@ -67,6 +67,34 @@
   font-synthesis: none;
 }
 
+.note-editable {
+  font-synthesis: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  outline: none;
+}
+
+.note-editable-line {
+  min-height: 1.375em;
+}
+
+.note-editable:focus-visible {
+  outline: 2px solid #2B2118;
+  outline-offset: 2px;
+}
+
+.note-editable[data-empty='true']::before {
+  content: attr(data-placeholder);
+  color: rgba(43, 33, 24, 0.45);
+  pointer-events: none;
+  position: absolute;
+  left: 0.5rem;
+  top: 0.5rem;
+  right: 0.5rem;
+  text-align: left;
+}
+
 /* Clipboard leather backing (for SizePanel clipboard frame) */
 .hud-leather-deck {
   position: relative;
