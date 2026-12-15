@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { useThree, type ThreeEvent } from '@react-three/fiber';
+import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
-import { Pencil, Trash2 } from 'lucide-react';
+import { Pencil, Trash2, ZoomIn } from 'lucide-react';
 import { useBoardStore } from '../../store/useBoardStore';
+import { useCameraStore } from '../../store/useCameraStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import {
   BOARD_FRONT_Z,
@@ -15,11 +16,14 @@ import {
 } from '../../types/note';
 import { createBoardCheckboxClickController } from '../../utils/noteBlocks';
 import {
+  NOTE_CANVAS_SIZE,
+  NOTE_LOW_RES_CANVAS_SIZE,
   computeNoteTextLayout,
   findCheckboxLineAtLocalPoint,
   worldPointToNoteLocal,
 } from '../../utils/noteTextLayout';
 import {
+  NOTE_TEXTURE_MEMORY_BUDGET_BYTES,
   type NoteRenderDescriptor,
   acquireNoteTexture,
   ensureNoteFontLoaded,
@@ -27,6 +31,7 @@ import {
   getNoteOutlineGeometry,
   getNoteShadowGeometry,
   getNoteShadowTexture,
+  getNoteTextureCacheMemoryBytes,
   getPinHeadGeometry,
   getPinShaftGeometry,
   redrawCachedNoteTexture,
@@ -73,10 +78,74 @@ export function StickyNote({
   const gl = useThree((s) => s.gl);
   const raycaster = useThree((s) => s.raycaster);
   const controls = useThree((s) => s.controls) as { enabled?: boolean } | null;
+  const size = useThree((s) => s.size);
   const maxAniso = Math.min(16, gl.capabilities.getMaxAnisotropy());
   const toggleNoteCheck = useNotesStore((s) => s.toggleNoteCheck);
+  const zoomToNote = useCameraStore((s) => s.zoomToNote);
 
   const { width, height } = getNoteDimensions(note.noteSize);
+
+  // Dynamic texture LOD (512 vs 1024) + frustum visibility culling for the 128 MB note texture budget
+  const [canvasSize, setCanvasSize] = useState<number>(() =>
+    isSelected || isEditing ? NOTE_CANVAS_SIZE : NOTE_LOW_RES_CANVAS_SIZE
+  );
+  const [isInView, setIsInView] = useState(true);
+  const resRef = useRef(canvasSize);
+  const visRef = useRef(true);
+  const frustumHelper = useMemo(() => new THREE.Frustum(), []);
+  const projMatrixHelper = useMemo(() => new THREE.Matrix4(), []);
+  const boundsSphereHelper = useMemo(() => new THREE.Sphere(), []);
+
+  useFrame(({ camera }) => {
+    boundsSphereHelper.center.set(note.x, note.y, BOARD_FRONT_Z);
+    boundsSphereHelper.radius = Math.max(width, height) * 0.85;
+
+    projMatrixHelper.multiplyMatrices(
+      camera.projectionMatrix,
+      camera.matrixWorldInverse
+    );
+    frustumHelper.setFromProjectionMatrix(projMatrixHelper);
+
+    const visibleNow =
+      isSelected || isEditing || frustumHelper.intersectsSphere(boundsSphereHelper);
+    if (visibleNow !== visRef.current) {
+      visRef.current = visibleNow;
+      setIsInView(visibleNow);
+    }
+
+    if (!visibleNow) return;
+
+    const camDist = camera.position.distanceTo(boundsSphereHelper.center);
+    const fovRad = THREE.MathUtils.degToRad(
+      (camera as THREE.PerspectiveCamera).fov ?? 44
+    );
+    const estScreenPx =
+      (width / Math.max(0.5, camDist)) *
+      (size.height / Math.max(1e-4, 2 * Math.tan(fovRad / 2)));
+
+    let desiredRes = resRef.current;
+    if (isSelected || isEditing) {
+      desiredRes = NOTE_CANVAS_SIZE;
+    } else if (
+      resRef.current === NOTE_LOW_RES_CANVAS_SIZE &&
+      estScreenPx >= 175 &&
+      getNoteTextureCacheMemoryBytes() < NOTE_TEXTURE_MEMORY_BUDGET_BYTES
+    ) {
+      desiredRes = NOTE_CANVAS_SIZE;
+    } else if (
+      resRef.current === NOTE_CANVAS_SIZE &&
+      (estScreenPx <= 140 ||
+        (getNoteTextureCacheMemoryBytes() > NOTE_TEXTURE_MEMORY_BUDGET_BYTES &&
+          estScreenPx < 220))
+    ) {
+      desiredRes = NOTE_LOW_RES_CANVAS_SIZE;
+    }
+
+    if (desiredRes !== resRef.current) {
+      resRef.current = desiredRes;
+      setCanvasSize(desiredRes);
+    }
+  });
 
   const noteGeom = useMemo(() => getCurledNoteGeometry(note.noteSize), [note.noteSize]);
   const pinShaftGeom = useMemo(() => getPinShaftGeometry(), []);
@@ -98,6 +167,7 @@ export function StickyNote({
       blocks: note.blocks,
       align: note.align,
       noteSize: note.noteSize,
+      canvasSize,
     }),
     [
       note.text,
@@ -111,6 +181,7 @@ export function StickyNote({
       note.blocks,
       note.align,
       note.noteSize,
+      canvasSize,
     ]
   );
 
@@ -146,13 +217,14 @@ export function StickyNote({
   ]);
 
   const paperTexture = useMemo(
-    () => acquireNoteTexture(descriptor, maxAniso),
-    [descriptor, maxAniso]
+    () => (isInView ? acquireNoteTexture(descriptor, maxAniso) : null),
+    [isInView, descriptor, maxAniso]
   );
 
   // Dispose/release old texture on the next animation frame after the new texture is rendered,
-  // so toggling quickly never leaks textures and never flashes blank.
+  // so toggling quickly or upgrading 512->1024 never leaks textures and never flashes blank.
   useEffect(() => {
+    if (!isInView) return;
     const releasedDescriptor = descriptor;
     return () => {
       if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
@@ -161,7 +233,7 @@ export function StickyNote({
         releaseNoteTexture(releasedDescriptor);
       }
     };
-  }, [descriptor]);
+  }, [isInView, descriptor]);
 
   // Wait for the selected font weight/style to load and redraw cleanly once ready
   useEffect(() => {
@@ -370,6 +442,7 @@ export function StickyNote({
 
       {/* Physical curled sticky paper sheet */}
       <mesh
+        visible={isInView}
         geometry={noteGeom}
         castShadow
         receiveShadow
@@ -380,6 +453,7 @@ export function StickyNote({
       >
         <meshStandardMaterial
           map={paperTexture}
+          color={paperTexture ? '#ffffff' : palette.paper}
           roughness={0.86}
           metalness={0.02}
           polygonOffset
@@ -418,6 +492,18 @@ export function StickyNote({
             onPointerDown={(e) => e.stopPropagation()}
             className="flex items-center gap-1 rounded-[3px] border border-[#2B2118] bg-[#D8C49A] px-1.5 py-1 shadow-[0_3px_10px_rgba(0,0,0,0.45)]"
           >
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                zoomToNote(note.x, note.y, width, height, note.rotation);
+              }}
+              title="Zoom to note (Z)"
+              aria-label="Zoom to note (Z)"
+              className="flex items-center justify-center rounded-[2px] border border-[#2B2118] bg-[#EADBB8] p-1 text-[#2B2118] hover:bg-[#F3E7C8]"
+            >
+              <ZoomIn className="h-3 w-3" />
+            </button>
             <button
               type="button"
               onClick={() => onEdit(note.id)}

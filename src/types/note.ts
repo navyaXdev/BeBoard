@@ -221,6 +221,13 @@ export const DEFAULT_NOTE_FORMAT = {
   noteSize: 'medium' as NoteSize,
 };
 
+/** Defaults applied only when creating brand-new notes (never alters existing saved notes). */
+export const NEW_NOTE_FORMAT = {
+  ...DEFAULT_NOTE_FORMAT,
+  bold: true,
+  noteSize: 'large' as NoteSize,
+};
+
 // Medium defaults preserved for backwards compatibility
 export const NOTE_WIDTH = NOTE_SIZE_DIMENSIONS.medium.width;
 export const NOTE_HEIGHT = NOTE_SIZE_DIMENSIONS.medium.height;

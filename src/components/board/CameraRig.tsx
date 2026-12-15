@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
@@ -20,6 +20,7 @@ const MAX_POLAR = Math.PI * 0.65;
 const MIN_AZIMUTH = -Math.PI * 0.42;
 const MAX_AZIMUTH = Math.PI * 0.42;
 const MIN_DISTANCE = 3.5;
+const ZOOM_TO_NOTE_MIN_DISTANCE = 2.0;
 const MAX_DISTANCE = 260;
 const TRANSITION_DURATION_SEC = 0.7;
 
@@ -163,11 +164,14 @@ export function CameraRig() {
   const presetNonce = useCameraStore((s) => s.presetNonce);
   const clearRequestedPreset = useCameraStore((s) => s.clearRequestedPreset);
   const setActivePreset = useCameraStore((s) => s.setActivePreset);
+  const noteZoomTarget = useCameraStore((s) => s.noteZoomTarget);
+  const clearNoteZoomTarget = useCameraStore((s) => s.clearNoteZoomTarget);
   const mouseMode = useCameraStore((s) => s.mouseMode);
   const registerCameraProjectors = useCameraStore((s) => s.registerCameraProjectors);
 
   const { camera, size, gl } = useThree();
   const initializedRef = useRef(false);
+  const [minControlsDistance, setMinControlsDistance] = useState(MIN_DISTANCE);
 
   const transitionRef = useRef<TransitionState>({
     active: false,
@@ -218,9 +222,10 @@ export function CameraRig() {
   }, [camera, gl, centerRaycaster, centerNdc, frontPlane, registerCameraProjectors]);
 
   const beginTransitionTo = useCallback(
-    (endPose: SphericalPose) => {
+    (endPose: SphericalPose, minDistLimit: number = MIN_DISTANCE) => {
       const controls = controlsRef.current;
       if (!controls) return;
+      controls.minDistance = minDistLimit;
 
       if (prefersReducedMotion()) {
         transitionRef.current.active = false;
@@ -242,8 +247,8 @@ export function CameraRig() {
       t.duration = TRANSITION_DURATION_SEC;
       t.startTarget.copy(controls.target);
       t.endTarget.copy(endPose.target);
-      t.startRadius = THREE.MathUtils.clamp(tempSpherical.radius, MIN_DISTANCE, MAX_DISTANCE);
-      t.endRadius = THREE.MathUtils.clamp(endPose.radius, MIN_DISTANCE, MAX_DISTANCE);
+      t.startRadius = THREE.MathUtils.clamp(tempSpherical.radius, minDistLimit, MAX_DISTANCE);
+      t.endRadius = THREE.MathUtils.clamp(endPose.radius, minDistLimit, MAX_DISTANCE);
       t.startPhi = THREE.MathUtils.clamp(tempSpherical.phi, MIN_POLAR, MAX_POLAR);
       t.endPhi = THREE.MathUtils.clamp(endPose.phi, MIN_POLAR, MAX_POLAR);
       t.startTheta = tempSpherical.theta;
@@ -282,7 +287,8 @@ export function CameraRig() {
       fov,
       aspect
     );
-    beginTransitionTo(pose);
+    setMinControlsDistance(MIN_DISTANCE);
+    beginTransitionTo(pose, MIN_DISTANCE);
     clearRequestedPreset();
   }, [
     requestedPreset,
@@ -307,24 +313,32 @@ export function CameraRig() {
 
     if (cameraCommand === 'reset' || cameraCommand === 'fit') {
       const pose = computePresetPose('angled', width, height, centerX, centerY, fov, aspect);
+      setMinControlsDistance(MIN_DISTANCE);
       setActivePreset('angled');
-      beginTransitionTo(pose);
+      beginTransitionTo(pose, MIN_DISTANCE);
     } else if (cameraCommand === 'zoomIn' || cameraCommand === 'zoomOut') {
+      if (cameraCommand === 'zoomOut') {
+        setMinControlsDistance(MIN_DISTANCE);
+      }
+      const floor = cameraCommand === 'zoomOut' ? MIN_DISTANCE : minControlsDistance;
       tempOffset.copy(camera.position).sub(controls.target);
       tempSpherical.setFromVector3(tempOffset);
       const factor = cameraCommand === 'zoomIn' ? 0.78 : 1.28;
       const newRadius = THREE.MathUtils.clamp(
         tempSpherical.radius * factor,
-        MIN_DISTANCE,
+        floor,
         MAX_DISTANCE
       );
       setActivePreset(null);
-      beginTransitionTo({
-        target: controls.target.clone(),
-        radius: newRadius,
-        phi: tempSpherical.phi,
-        theta: tempSpherical.theta,
-      });
+      beginTransitionTo(
+        {
+          target: controls.target.clone(),
+          radius: newRadius,
+          phi: tempSpherical.phi,
+          theta: tempSpherical.theta,
+        },
+        floor
+      );
     }
 
     clearCameraCommand();
@@ -338,6 +352,7 @@ export function CameraRig() {
     clearCameraCommand,
     setActivePreset,
     beginTransitionTo,
+    minControlsDistance,
     tempOffset,
     tempSpherical,
   ]);
@@ -373,6 +388,66 @@ export function CameraRig() {
     clearCameraFocusTarget,
     setActivePreset,
     beginTransitionTo,
+    minControlsDistance,
+    tempOffset,
+    tempSpherical,
+  ]);
+
+  // Smoothly zoom camera to frame a selected sticky note at ~40% screen width,
+  // keeping current viewing angle and clearing near-plane frame/wall clipping in Top-down & Front.
+  useEffect(() => {
+    if (!noteZoomTarget) return;
+    const controls = controlsRef.current;
+    if (!controls) return;
+
+    tempOffset.copy(camera.position).sub(controls.target);
+    tempSpherical.setFromVector3(tempOffset);
+
+    const fovDeg = (camera as THREE.PerspectiveCamera).fov ?? 44;
+    const aspect = size.width / Math.max(1, size.height);
+    const tanV = Math.tan(THREE.MathUtils.degToRad(fovDeg) / 2);
+    const tanH = tanV * Math.max(0.4, aspect);
+
+    const effectiveWidth =
+      Math.abs(noteZoomTarget.width * Math.cos(noteZoomTarget.rotation)) +
+      Math.abs(noteZoomTarget.height * Math.sin(noteZoomTarget.rotation));
+    const foreshorteningX = Math.max(0.45, Math.abs(Math.cos(tempSpherical.theta)));
+    const projectedTargetWidth = (effectiveWidth * foreshorteningX) / 0.4;
+    const desiredRadius = projectedTargetWidth / (2 * tanH);
+
+    // Keep >= 0.30u Z-clearance in front of board/frame so Top-down never clips near plane (0.1)
+    const minZSafeDist = 0.3 / Math.max(0.05, Math.sin(tempSpherical.phi));
+    const targetRadius = THREE.MathUtils.clamp(
+      desiredRadius,
+      Math.max(ZOOM_TO_NOTE_MIN_DISTANCE, minZSafeDist),
+      MAX_DISTANCE
+    );
+
+    setMinControlsDistance(ZOOM_TO_NOTE_MIN_DISTANCE);
+    setActivePreset(null);
+    beginTransitionTo(
+      {
+        target: new THREE.Vector3(
+          noteZoomTarget.x,
+          noteZoomTarget.y,
+          BOARD_FRONT_Z
+        ),
+        radius: targetRadius,
+        phi: tempSpherical.phi,
+        theta: tempSpherical.theta,
+      },
+      ZOOM_TO_NOTE_MIN_DISTANCE
+    );
+    clearNoteZoomTarget();
+  }, [
+    noteZoomTarget,
+    camera,
+    size.width,
+    size.height,
+    clearNoteZoomTarget,
+    setActivePreset,
+    beginTransitionTo,
+    minControlsDistance,
     tempOffset,
     tempSpherical,
   ]);
@@ -451,7 +526,7 @@ export function CameraRig() {
       panSpeed={0.95}
       zoomSpeed={1.05}
       rotateSpeed={0.68}
-      minDistance={MIN_DISTANCE}
+      minDistance={minControlsDistance}
       maxDistance={MAX_DISTANCE}
       minAzimuthAngle={MIN_AZIMUTH}
       maxAzimuthAngle={MAX_AZIMUTH}

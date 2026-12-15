@@ -264,8 +264,8 @@ describe('noteTextLayout multi-colour wrapping', () => {
       fontFamily: 'caveat',
       runs,
       textColor: DEFAULT,
-      // Fixed 40px/char forces break every 11 chars while testing multi-line run preservation
-      measureWidth: (s) => s.length * 40,
+      // Fixed 80px/char forces break every 11 chars on 1024px canvas while testing multi-line run preservation
+      measureWidth: (s) => s.length * 80,
     });
 
     expect(layout.lines.length).toBeGreaterThan(1);

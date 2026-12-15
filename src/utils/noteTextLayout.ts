@@ -18,17 +18,18 @@ import {
 import { DEFAULT_TEXT_COLOR } from './noteColors';
 import { buildColoredSegments, type ColoredSegment } from './noteRuns';
 
-export const NOTE_CANVAS_SIZE = 512;
+export const NOTE_CANVAS_SIZE = 1024;
+export const NOTE_LOW_RES_CANVAS_SIZE = 512;
 
+// Base pixel sizes defined on a 512px reference coordinate system, scaled by canvasSize / 512
 const BASE_FIXED_FONT_PX: Record<Exclude<NoteTextSize, 'auto'>, number> = {
-  s: 22,
-  m: 30,
-  l: 38,
-  xl: 48,
+  s: 32,
+  m: 44,
+  l: 58,
+  xl: 74,
 };
 
-const AUTO_MAX_FONT_PX = 46;
-const MIN_FONT_PX = 14;
+const MIN_BASE_FONT_PX = 16;
 
 export type WidthMeasurer = (text: string, fontPx: number) => number;
 
@@ -66,6 +67,7 @@ export interface NoteCheckboxHitZone {
 export interface NoteTextLayoutResult {
   fontSizePx: number;
   targetSizePx: number;
+  canvasSize: number;
   lines: WrappedLineRange[];
   reduced: boolean;
   padX: number;
@@ -86,6 +88,11 @@ interface RawLineSpan {
   isFirstWrappedLine: boolean;
 }
 
+interface WrapResult {
+  spans: RawLineSpan[];
+  forcedSplitTokens: Set<string>;
+}
+
 function getLineIndentPx(
   blockType: NoteBlockType,
   numberLabel: number | null,
@@ -95,7 +102,6 @@ function getLineIndentPx(
   if (blockType === 'text') return 0;
   if (blockType === 'bullet') return Math.round(fontPx * 0.85);
   if (blockType === 'check') return Math.round(fontPx * 1.1);
-  // Numbered marker ("1.", "12.", etc.) + trailing gap
   const label = `${numberLabel ?? 1}.`;
   return Math.max(
     Math.round(fontPx * 1.05),
@@ -110,8 +116,9 @@ function wrapTextToLineSpans(
   maxWidth: number,
   fontPx: number,
   measureWidth: WidthMeasurer
-): RawLineSpan[] {
+): WrapResult {
   const spans: RawLineSpan[] = [];
+  const forcedSplitTokens = new Set<string>();
   const rawLines = text.split('\n');
   let paraStart = 0;
 
@@ -185,6 +192,9 @@ function wrapTextToLineSpans(
           lineEnd = tok.end;
           lineText = candidate;
         } else if (measureWidth(tok.text, fontPx) > availableWidth) {
+          if (tok.text.trim().length > 1) {
+            forcedSplitTokens.add(`${lineIdx}:${tok.start}:${tok.text}`);
+          }
           flushLine();
           let subStart = tok.start;
           let subText = '';
@@ -230,7 +240,7 @@ function wrapTextToLineSpans(
     paraStart += para.length + 1;
   }
 
-  return spans;
+  return { spans, forcedSplitTokens };
 }
 
 function sliceLineSegments(
@@ -279,14 +289,15 @@ function buildCheckboxHitZones(
   fontSizePx: number,
   padX: number,
   topY: number,
-  noteSize: NoteSize
+  noteSize: NoteSize,
+  canvasSize: number
 ): NoteCheckboxHitZone[] {
   if (wrappedLines.length === 0) return [];
 
   const { width, height } = getNoteDimensions(noteSize);
   const lineHeight = fontSizePx * 1.18;
+  const edgePad = Math.round((10 * canvasSize) / 512);
 
-  // Group visual rows by logical lineIndex for check lines
   const rowExtents = new Map<
     number,
     { yMinPx: number; yMaxPx: number; blockType: NoteBlockType }
@@ -308,16 +319,16 @@ function buildCheckboxHitZones(
     }
   }
 
-  const xMinPx = Math.max(0, padX - 10);
-  const xMaxPx = Math.min(NOTE_CANVAS_SIZE, NOTE_CANVAS_SIZE - padX + 10);
-  const xMin = (xMinPx / NOTE_CANVAS_SIZE - 0.5) * width;
-  const xMax = (xMaxPx / NOTE_CANVAS_SIZE - 0.5) * width;
+  const xMinPx = Math.max(0, padX - edgePad);
+  const xMaxPx = Math.min(canvasSize, canvasSize - padX + edgePad);
+  const xMin = (xMinPx / canvasSize - 0.5) * width;
+  const xMax = (xMaxPx / canvasSize - 0.5) * width;
 
   const zones: NoteCheckboxHitZone[] = [];
   for (const [lineIndex, ext] of rowExtents.entries()) {
     if (ext.blockType !== 'check') continue;
-    const yMin = (0.5 - ext.yMaxPx / NOTE_CANVAS_SIZE) * height;
-    const yMax = (0.5 - ext.yMinPx / NOTE_CANVAS_SIZE) * height;
+    const yMin = (0.5 - ext.yMaxPx / canvasSize) * height;
+    const yMax = (0.5 - ext.yMinPx / canvasSize) * height;
     zones.push({ lineIndex, xMin, xMax, yMin, yMax });
   }
 
@@ -368,7 +379,11 @@ export function findCheckboxLineAtLocalPoint(
 
 /**
  * Computes word-wrapped lines with per-run colours and per-block list markers/indents
- * on the 512x512 note canvas, returning layout-derived checkbox hit rectangles in note-local units.
+ * on the given square canvas size (default 1024px, or 512px for small distant notes).
+ *
+ * - `auto` selects the largest font size that fits all text inside the text area,
+ *   capped at 40% of the text-area height per line and refusing avoidable mid-word breaks.
+ * - Fixed sizes (`s`, `m`, `l`, `xl`) use larger, readable presets and shrink only on overflow.
  */
 export function computeNoteTextLayout(params: {
   text: string;
@@ -378,6 +393,7 @@ export function computeNoteTextLayout(params: {
   runs?: ReadonlyArray<ColorRun>;
   blocks?: ReadonlyArray<NoteBlock>;
   textColor?: string;
+  canvasSize?: number;
   measureWidth?: WidthMeasurer;
 }): NoteTextLayoutResult {
   const {
@@ -388,9 +404,11 @@ export function computeNoteTextLayout(params: {
     runs = [],
     blocks,
     textColor = DEFAULT_TEXT_COLOR,
+    canvasSize = NOTE_CANVAS_SIZE,
     measureWidth = defaultApproximateWidth,
   } = params;
 
+  const resScale = canvasSize / 512;
   const normBlocks = normalizeBlocks(blocks, text);
   const numberLabels = computeNumberLabels(normBlocks);
   const progress = getChecklistProgress(normBlocks);
@@ -399,24 +417,36 @@ export function computeNoteTextLayout(params: {
   const physicalScale = NOTE_SIZE_DIMENSIONS.medium.width / noteWidth;
 
   const scaleFactor = Math.min(1.15, Math.max(0.85, physicalScale));
-  const padX = Math.round(34 * Math.min(1.2, Math.max(0.8, physicalScale)));
-  const baseTopY = Math.round(90 * scaleFactor);
-  // Keep top-right progress badge strictly clear of both push-pin and text area
+  const padX = Math.round(34 * Math.min(1.2, Math.max(0.8, physicalScale)) * resScale);
+  const baseTopY = Math.round(90 * scaleFactor * resScale);
   const progressClearanceY =
-    progress.total > 0 ? Math.max(baseTopY, Math.round(96 * scaleFactor)) : baseTopY;
-  const bottomY = NOTE_CANVAS_SIZE - Math.round(42 * scaleFactor);
-  const maxWidth = NOTE_CANVAS_SIZE - padX * 2;
+    progress.total > 0
+      ? Math.max(baseTopY, Math.round(96 * scaleFactor * resScale))
+      : baseTopY;
+  const bottomY = canvasSize - Math.round(42 * scaleFactor * resScale);
+  const maxWidth = canvasSize - padX * 2;
   const maxHeight = bottomY - progressClearanceY;
 
   const familyFactor =
     fontFamily === 'permanent-marker' || fontFamily === 'ibm-plex-mono' ? 0.86 : 1.0;
 
+  const lineHeightFactor = 1.18;
+  // Auto cap: 40% of the text-area height per single line
+  const autoMaxPx = Math.max(
+    Math.round(MIN_BASE_FONT_PX * resScale),
+    Math.floor((maxHeight / lineHeightFactor) * 0.4)
+  );
+  const minAllowed = Math.max(
+    Math.round(12 * resScale),
+    Math.round(MIN_BASE_FONT_PX * Math.min(1, physicalScale) * resScale)
+  );
+
   const targetSizePx =
     textSize === 'auto'
-      ? Math.round(AUTO_MAX_FONT_PX * physicalScale * familyFactor)
+      ? autoMaxPx
       : Math.max(
-          MIN_FONT_PX,
-          Math.round(BASE_FIXED_FONT_PX[textSize] * physicalScale * familyFactor)
+          minAllowed,
+          Math.round(BASE_FIXED_FONT_PX[textSize] * physicalScale * familyFactor * resScale)
         );
 
   const hasNonTextBlocks = normBlocks.some((b) => b.type !== 'text');
@@ -424,6 +454,7 @@ export function computeNoteTextLayout(params: {
     return {
       fontSizePx: targetSizePx,
       targetSizePx,
+      canvasSize,
       lines: [],
       reduced: false,
       padX,
@@ -446,11 +477,90 @@ export function computeNoteTextLayout(params: {
       };
     });
 
-  const minAllowed = Math.max(12, Math.round(MIN_FONT_PX * Math.min(1, physicalScale)));
-  const lineHeightFactor = 1.18;
+  if (textSize === 'auto') {
+    // Identify tokens that cannot fit without splitting even at minAllowed (e.g. massive unspaced strings)
+    const minWrap = wrapTextToLineSpans(
+      text,
+      normBlocks,
+      numberLabels,
+      maxWidth,
+      minAllowed,
+      measureWidth
+    );
+    const unavoidableLongTokens = minWrap.forcedSplitTokens;
 
-  for (let fontSize = targetSizePx; fontSize >= minAllowed; fontSize -= 2) {
-    const spans = wrapTextToLineSpans(
+    const fitsAt = (fontSize: number): WrapResult | null => {
+      const res = wrapTextToLineSpans(
+        text,
+        normBlocks,
+        numberLabels,
+        maxWidth,
+        fontSize,
+        measureWidth
+      );
+      const totalH = res.spans.length * fontSize * lineHeightFactor;
+      if (totalH > maxHeight) return null;
+
+      // Forbid breaking normal words in the middle unless the token exceeds available width at minAllowed
+      for (const tokKey of res.forcedSplitTokens) {
+        if (!unavoidableLongTokens.has(tokKey)) {
+          return null;
+        }
+      }
+      return res;
+    };
+
+    let lo = minAllowed;
+    let hi = autoMaxPx;
+    let bestFontSize = minAllowed;
+    let bestWrap: WrapResult = minWrap;
+
+    while (lo <= hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      const res = fitsAt(mid);
+      if (res) {
+        bestFontSize = mid;
+        bestWrap = res;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+
+    const totalHAtBest = bestWrap.spans.length * bestFontSize * lineHeightFactor;
+    const finalSpans =
+      totalHAtBest > maxHeight
+        ? bestWrap.spans.slice(
+            0,
+            Math.max(1, Math.floor(maxHeight / (bestFontSize * lineHeightFactor)))
+          )
+        : bestWrap.spans;
+
+    const wrapped = attachMetadata(finalSpans);
+    return {
+      fontSizePx: bestFontSize,
+      targetSizePx,
+      canvasSize,
+      lines: wrapped,
+      reduced: false,
+      padX,
+      topY: progressClearanceY,
+      progress,
+      checkboxHitZones: buildCheckboxHitZones(
+        wrapped,
+        bestFontSize,
+        padX,
+        progressClearanceY,
+        noteSize,
+        canvasSize
+      ),
+    };
+  }
+
+  // Fixed sizes (S, M, L, XL): keep target size unless text overflows maxHeight
+  const step = Math.max(1, Math.round(2 * resScale));
+  for (let fontSize = targetSizePx; fontSize >= minAllowed; fontSize -= step) {
+    const { spans } = wrapTextToLineSpans(
       text,
       normBlocks,
       numberLabels,
@@ -464,8 +574,9 @@ export function computeNoteTextLayout(params: {
       return {
         fontSizePx: fontSize,
         targetSizePx,
+        canvasSize,
         lines: wrapped,
-        reduced: textSize !== 'auto' && fontSize < targetSizePx,
+        reduced: fontSize < targetSizePx,
         padX,
         topY: progressClearanceY,
         progress,
@@ -474,13 +585,14 @@ export function computeNoteTextLayout(params: {
           fontSize,
           padX,
           progressClearanceY,
-          noteSize
+          noteSize,
+          canvasSize
         ),
       };
     }
   }
 
-  const fallbackSpans = wrapTextToLineSpans(
+  const fallback = wrapTextToLineSpans(
     text,
     normBlocks,
     numberLabels,
@@ -489,12 +601,13 @@ export function computeNoteTextLayout(params: {
     measureWidth
   );
   const maxLines = Math.max(1, Math.floor(maxHeight / (minAllowed * lineHeightFactor)));
-  const wrapped = attachMetadata(fallbackSpans.slice(0, maxLines));
+  const wrapped = attachMetadata(fallback.spans.slice(0, maxLines));
   return {
     fontSizePx: minAllowed,
     targetSizePx,
+    canvasSize,
     lines: wrapped,
-    reduced: textSize !== 'auto',
+    reduced: true,
     padX,
     topY: progressClearanceY,
     progress,
@@ -503,7 +616,8 @@ export function computeNoteTextLayout(params: {
       minAllowed,
       padX,
       progressClearanceY,
-      noteSize
+      noteSize,
+      canvasSize
     ),
   };
 }

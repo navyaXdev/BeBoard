@@ -3,6 +3,7 @@ import type { BoardBounds } from '../types/board';
 import {
   DEFAULT_NOTE_FORMAT,
   MAX_NOTE_CHARS,
+  NEW_NOTE_FORMAT,
   NOTE_ALIGN_ORDER,
   NOTE_COLOR_ORDER,
   NOTE_FONT_ORDER,
@@ -173,6 +174,9 @@ interface NotesStoreState {
   selectedNoteId: string | null;
   editingNoteId: string | null;
   draggingNoteId: string | null;
+  isColorPopoverOpen: boolean;
+
+  setColorPopoverOpen: (open: boolean) => void;
 
   createNoteAt: (targetX: number, targetY: number, bounds: BoardBounds) => string;
   selectNote: (id: string | null) => void;
@@ -219,6 +223,9 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
   selectedNoteId: null,
   editingNoteId: null,
   draggingNoteId: null,
+  isColorPopoverOpen: false,
+
+  setColorPopoverOpen: (open) => set({ isColorPopoverOpen: open }),
 
   createNoteAt: (targetX, targetY, bounds) => {
     const { notes, editingNoteId } = get();
@@ -233,7 +240,7 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
       targetY,
       bounds,
       cleanedNotes,
-      DEFAULT_NOTE_FORMAT.noteSize
+      NEW_NOTE_FORMAT.noteSize
     );
     const id = createNoteId();
     const newNote: StickyNote = {
@@ -245,7 +252,7 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
       rotation: randomTiltRad(),
       zIndex: nextMaxZ(cleanedNotes),
       createdAt: Date.now(),
-      ...DEFAULT_NOTE_FORMAT,
+      ...NEW_NOTE_FORMAT,
       runs: [],
       blocks: [createDefaultBlock()],
     };

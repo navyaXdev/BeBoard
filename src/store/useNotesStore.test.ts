@@ -211,7 +211,9 @@ describe('useNotesStore, migration, custom colours & duplicate', () => {
     const otherId = useNotesStore.getState().createNoteAt(-4, 0, DEFAULT_BOUNDS);
     useNotesStore.getState().finishEditing(otherId, 'Other clue');
 
-    const edgeId = useNotesStore.getState().createNoteAt(6.58, 0, DEFAULT_BOUNDS);
+    const edgeId = useNotesStore.getState().createNoteAt(0, 0, DEFAULT_BOUNDS);
+    useNotesStore.getState().updateNote(edgeId, { noteSize: 'medium' }, DEFAULT_BOUNDS);
+    useNotesStore.getState().moveNoteTo(edgeId, 6.58, 0, DEFAULT_BOUNDS);
     useNotesStore.getState().finishEditing(edgeId, 'Edge clue');
 
     const boundsBefore = { ...useBoardStore.getState().bounds };
@@ -435,5 +437,62 @@ describe('useNotesStore, migration, custom colours & duplicate', () => {
     const copy = useNotesStore.getState().notes.find((n) => n.id === copyId)!;
     expect(copy.blocks).toEqual(toggledNote.blocks);
     expect(copy.blocks).not.toBe(toggledNote.blocks);
+  });
+
+  it('defaults NEW notes to Large and bold Caveat 700 while preserving existing saved notes untouched', () => {
+    installMockStorage({
+      [NOTES_STORAGE_KEY]: JSON.stringify([
+        {
+          id: 'existing-note-1',
+          text: 'Saved earlier',
+          color: 'yellow',
+          x: 0,
+          y: 0,
+          rotation: 0,
+          zIndex: 1,
+          createdAt: 1000,
+          textSize: 'auto',
+          fontFamily: 'caveat',
+          bold: false,
+          italic: false,
+          textColor: '#2B2118',
+          align: 'left',
+          noteSize: 'medium',
+        },
+        {
+          id: 'legacy-note-2',
+          text: 'Older note without formatting',
+          color: 'pink',
+          x: 2,
+          y: 1,
+          rotation: 0,
+          zIndex: 2,
+          createdAt: 1500,
+        },
+      ]),
+    });
+
+    const loaded = loadNotesFromStorage();
+    expect(loaded[0]).toMatchObject({
+      noteSize: 'medium',
+      bold: false,
+      textColor: '#2B2118',
+      textSize: 'auto',
+    });
+    expect(loaded[1]).toMatchObject({
+      noteSize: 'medium',
+      bold: false,
+      textColor: '#2B2118',
+      textSize: 'auto',
+    });
+
+    // Newly created notes default to Large (3.2u) and bold Caveat (#2B2118)
+    const newId = useNotesStore.getState().createNoteAt(0, 0, DEFAULT_BOUNDS);
+    const created = useNotesStore.getState().notes.find((n) => n.id === newId)!;
+    expect(created.noteSize).toBe('large');
+    expect(created.bold).toBe(true);
+    expect(created.fontFamily).toBe('caveat');
+    expect(created.textColor).toBe('#2B2118');
+    expect(created.textSize).toBe('auto');
   });
 });

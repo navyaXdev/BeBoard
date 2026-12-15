@@ -16,7 +16,11 @@ import {
 import { normalizeBlocks } from './noteBlocks';
 import { sanitizeNoteTextColor } from './noteColors';
 import { normalizeRuns } from './noteRuns';
-import { NOTE_CANVAS_SIZE, computeNoteTextLayout } from './noteTextLayout';
+import {
+  NOTE_CANVAS_SIZE,
+  NOTE_LOW_RES_CANVAS_SIZE,
+  computeNoteTextLayout,
+} from './noteTextLayout';
 
 // Cached shared geometries per NoteSize for 60 FPS even with 100+ notes
 const curledNoteGeomBySize = new Map<NoteSize, THREE.BufferGeometry>();
@@ -138,15 +142,38 @@ export interface NoteRenderDescriptor {
   blocks: NoteBlock[];
   align: NoteAlign;
   noteSize: NoteSize;
+  canvasSize?: number;
+}
+
+export const NOTE_TEXTURE_MEMORY_BUDGET_BYTES = 128 * 1024 * 1024; // 128 MiB (~134.2 MB)
+const MAX_CACHE_ENTRIES = 140;
+
+export function estimateNoteTextureBytes(canvasSize: number): number {
+  // RGBA8 base texture + ~1/3 mipmap chain overhead
+  return Math.round(canvasSize * canvasSize * 4 * (4 / 3));
+}
+
+export function resolveNoteCanvasSize(d: NoteRenderDescriptor): number {
+  return d.canvasSize === NOTE_LOW_RES_CANVAS_SIZE
+    ? NOTE_LOW_RES_CANVAS_SIZE
+    : NOTE_CANVAS_SIZE;
 }
 
 interface CachedNoteTexture {
   texture: THREE.CanvasTexture;
   refCount: number;
+  bytes: number;
 }
 
 const textureCache = new Map<string, CachedNoteTexture>();
-const MAX_CACHE_ENTRIES = 120;
+
+export function getNoteTextureCacheMemoryBytes(): number {
+  let sum = 0;
+  for (const entry of textureCache.values()) {
+    sum += entry.bytes;
+  }
+  return sum;
+}
 
 export function getNoteTextureCacheKey(d: NoteRenderDescriptor): string {
   const eff = getEffectiveFontStyle(d.fontFamily, d.bold, d.italic);
@@ -157,8 +184,10 @@ export function getNoteTextureCacheKey(d: NoteRenderDescriptor): string {
   const blocksKey = normBlocks
     .map((b) => (b.type === 'check' ? `c${b.checked ? '1' : '0'}` : b.type[0]))
     .join(',');
+  const canvasSize = resolveNoteCanvasSize(d);
 
   return [
+    canvasSize,
     d.color,
     d.fontFamily,
     d.textSize,
@@ -201,7 +230,8 @@ export async function ensureNoteFontLoaded(
 }
 
 function drawNoteCanvas(canvas: HTMLCanvasElement, d: NoteRenderDescriptor): void {
-  const size = NOTE_CANVAS_SIZE;
+  const size = resolveNoteCanvasSize(d);
+  const resScale = size / 512;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
@@ -215,33 +245,35 @@ function drawNoteCanvas(canvas: HTMLCanvasElement, d: NoteRenderDescriptor): voi
   ctx.fillRect(0, 0, size, size);
 
   // Subtle adhesive band across top
-  const bandH = Math.round(84 * Math.min(1.15, Math.max(0.85, physicalScale)));
+  const scaleFactor = Math.min(1.15, Math.max(0.85, physicalScale));
+  const bandH = Math.round(84 * scaleFactor * resScale);
   const bandGrad = ctx.createLinearGradient(0, 0, 0, bandH);
   bandGrad.addColorStop(0, palette.paperTop);
   bandGrad.addColorStop(1, palette.paper);
   ctx.fillStyle = bandGrad;
   ctx.fillRect(0, 0, size, bandH);
 
-  // Procedural fine paper fibers
+  // Procedural fine paper fibers scaled proportionally
   ctx.fillStyle = 'rgba(43, 33, 24, 0.032)';
-  for (let i = 0; i < 420; i++) {
+  const fiberCount = Math.round(420 * resScale);
+  for (let i = 0; i < fiberCount; i++) {
     const px = (i * 197 + 31) % size;
     const py = (i * 313 + 73) % size;
-    const w = (i % 3) + 1;
-    ctx.fillRect(px, py, w, 1);
+    const w = ((i % 3) + 1) * resScale;
+    ctx.fillRect(px, py, w, resScale);
   }
 
   // Subtle bottom-right curl shade
-  const edgeGrad = ctx.createLinearGradient(0, size - 70, size, size);
+  const curlSpan = Math.round(70 * resScale);
+  const edgeGrad = ctx.createLinearGradient(0, size - curlSpan, size, size);
   edgeGrad.addColorStop(0, 'rgba(0,0,0,0)');
   edgeGrad.addColorStop(1, 'rgba(43, 33, 24, 0.08)');
   ctx.fillStyle = edgeGrad;
-  ctx.fillRect(0, size - 70, size, 70);
+  ctx.fillRect(0, size - curlSpan, size, curlSpan);
 
   const defaultInk = sanitizeNoteTextColor(d.textColor);
   const normRuns = normalizeRuns(d.runs, d.text.length, defaultInk);
   const normBlocks = normalizeBlocks(d.blocks, d.text);
-  const scaleFactor = Math.min(1.15, Math.max(0.85, physicalScale));
 
   const layout = computeNoteTextLayout({
     text: d.text,
@@ -251,6 +283,7 @@ function drawNoteCanvas(canvas: HTMLCanvasElement, d: NoteRenderDescriptor): voi
     runs: normRuns,
     blocks: normBlocks,
     textColor: defaultInk,
+    canvasSize: size,
     measureWidth: (segment, fontPx) => {
       ctx.font = buildCanvasFontString(d.fontFamily, eff.weight, eff.style, fontPx);
       return ctx.measureText(segment).width;
@@ -260,28 +293,28 @@ function drawNoteCanvas(canvas: HTMLCanvasElement, d: NoteRenderDescriptor): voi
   // Draw small top-right progress badge when note has at least one checkbox
   if (layout.progress.total > 0) {
     const label = `${layout.progress.done}/${layout.progress.total}`;
-    const badgeFontPx = Math.round(18 * scaleFactor);
+    const badgeFontPx = Math.round(18 * scaleFactor * resScale);
     ctx.save();
     ctx.font = `700 ${badgeFontPx}px "Barlow Condensed", Arial, sans-serif`;
     const textW = ctx.measureText(label).width;
-    const padBadgeX = Math.round(8 * scaleFactor);
+    const padBadgeX = Math.round(8 * scaleFactor * resScale);
     const badgeW = Math.ceil(textW + padBadgeX * 2);
-    const badgeH = Math.round(24 * scaleFactor);
+    const badgeH = Math.round(24 * scaleFactor * resScale);
     const badgeX = size - layout.padX - badgeW;
-    const badgeY = Math.round(22 * scaleFactor);
+    const badgeY = Math.round(22 * scaleFactor * resScale);
 
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.52)';
-    ctx.strokeStyle = 'rgba(43, 33, 24, 0.42)';
-    ctx.lineWidth = 1.5;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.56)';
+    ctx.strokeStyle = 'rgba(43, 33, 24, 0.45)';
+    ctx.lineWidth = 1.5 * resScale;
     ctx.beginPath();
-    ctx.roundRect(badgeX, badgeY, badgeW, badgeH, 4);
+    ctx.roundRect(badgeX, badgeY, badgeW, badgeH, 4 * resScale);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = '#2B2118';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
-    ctx.fillText(label, badgeX + badgeW / 2, badgeY + badgeH / 2 + 0.5);
+    ctx.fillText(label, badgeX + badgeW / 2, badgeY + badgeH / 2 + 0.5 * resScale);
     ctx.restore();
   }
 
@@ -377,13 +410,24 @@ function drawNoteCanvas(canvas: HTMLCanvasElement, d: NoteRenderDescriptor): voi
   }
 }
 
-function evictIdleCacheEntries(): void {
-  if (textureCache.size <= MAX_CACHE_ENTRIES) return;
+function evictOverBudgetEntries(incomingBytes: number): void {
+  if (
+    textureCache.size < MAX_CACHE_ENTRIES &&
+    getNoteTextureCacheMemoryBytes() + incomingBytes <= NOTE_TEXTURE_MEMORY_BUDGET_BYTES
+  ) {
+    return;
+  }
+
   for (const [k, entry] of textureCache.entries()) {
     if (entry.refCount <= 0) {
       entry.texture.dispose();
       textureCache.delete(k);
-      if (textureCache.size <= MAX_CACHE_ENTRIES) break;
+      if (
+        textureCache.size < MAX_CACHE_ENTRIES &&
+        getNoteTextureCacheMemoryBytes() + incomingBytes <= NOTE_TEXTURE_MEMORY_BUDGET_BYTES
+      ) {
+        break;
+      }
     }
   }
 }
@@ -396,24 +440,30 @@ export function acquireNoteTexture(
   const existing = textureCache.get(key);
   if (existing) {
     existing.refCount += 1;
+    // Refresh insertion order for LRU eviction
+    textureCache.delete(key);
+    textureCache.set(key, existing);
     return existing.texture;
   }
 
-  evictIdleCacheEntries();
+  const canvasSize = resolveNoteCanvasSize(d);
+  const incomingBytes = estimateNoteTextureBytes(canvasSize);
+  evictOverBudgetEntries(incomingBytes);
 
   const canvas = document.createElement('canvas');
-  canvas.width = NOTE_CANVAS_SIZE;
-  canvas.height = NOTE_CANVAS_SIZE;
+  canvas.width = canvasSize;
+  canvas.height = canvasSize;
   drawNoteCanvas(canvas, d);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+  texture.generateMipmaps = true;
   texture.anisotropy = Math.min(16, anisotropy);
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
   texture.needsUpdate = true;
 
-  textureCache.set(key, { texture, refCount: 1 });
+  textureCache.set(key, { texture, refCount: 1, bytes: incomingBytes });
   return texture;
 }
 

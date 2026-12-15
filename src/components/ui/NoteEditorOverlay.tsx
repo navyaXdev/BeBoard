@@ -94,6 +94,7 @@ export function NoteEditorOverlay() {
   const updateNote = useNotesStore((s) => s.updateNote);
   const applyCustomTextColor = useNotesStore((s) => s.applyCustomTextColor);
   const recordCustomColor = useNotesStore((s) => s.recordCustomColor);
+  const setStoreColorPopoverOpen = useNotesStore((s) => s.setColorPopoverOpen);
   const duplicateNote = useNotesStore((s) => s.duplicateNote);
   const deleteNote = useNotesStore((s) => s.deleteNote);
 
@@ -157,6 +158,11 @@ export function NoteEditorOverlay() {
     defaultColorRef.current = note.textColor;
     noteAlignRef.current = note.align;
   }
+
+  useEffect(() => {
+    setStoreColorPopoverOpen(isColorPopoverOpen);
+    return () => setStoreColorPopoverOpen(false);
+  }, [isColorPopoverOpen, setStoreColorPopoverOpen]);
 
   const captureSelection = useCallback((): TextSelectionRange | null => {
     const el = editorRef.current;

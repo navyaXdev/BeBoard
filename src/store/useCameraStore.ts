@@ -26,10 +26,20 @@ function saveMouseMode(mouseMode: MouseMode): void {
   }
 }
 
+export interface NoteZoomTarget {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  nonce: number;
+}
+
 interface CameraStoreState {
   activePreset: CameraPresetId | null;
   requestedPreset: CameraPresetId | null;
   presetNonce: number;
+  noteZoomTarget: NoteZoomTarget | null;
   mouseMode: MouseMode;
   isViewsOpen: boolean;
 
@@ -39,6 +49,14 @@ interface CameraStoreState {
   selectPreset: (preset: CameraPresetId) => void;
   clearRequestedPreset: () => void;
   setActivePreset: (preset: CameraPresetId | null) => void;
+  zoomToNote: (
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    rotation: number
+  ) => void;
+  clearNoteZoomTarget: () => void;
   setMouseMode: (mode: MouseMode) => void;
   setViewsOpen: (open: boolean) => void;
   toggleViewsOpen: () => void;
@@ -53,6 +71,7 @@ export const useCameraStore = create<CameraStoreState>((set) => ({
   activePreset: 'angled',
   requestedPreset: null,
   presetNonce: 0,
+  noteZoomTarget: null,
   mouseMode: loadMouseMode(),
   isViewsOpen: false,
 
@@ -69,6 +88,21 @@ export const useCameraStore = create<CameraStoreState>((set) => ({
   clearRequestedPreset: () => set({ requestedPreset: null }),
 
   setActivePreset: (preset) => set({ activePreset: preset }),
+
+  zoomToNote: (x, y, width, height, rotation) =>
+    set((s) => ({
+      activePreset: null,
+      noteZoomTarget: {
+        x,
+        y,
+        width,
+        height,
+        rotation,
+        nonce: (s.noteZoomTarget?.nonce ?? 0) + 1,
+      },
+    })),
+
+  clearNoteZoomTarget: () => set({ noteZoomTarget: null }),
 
   setMouseMode: (mode) => {
     saveMouseMode(mode);

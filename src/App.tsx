@@ -6,7 +6,9 @@ import { NoteEditorOverlay } from './components/ui/NoteEditorOverlay';
 import { useBoardStore } from './store/useBoardStore';
 import { useCameraStore } from './store/useCameraStore';
 import { useNotesStore } from './store/useNotesStore';
+import { getNoteDimensions } from './types/note';
 import type { CameraPresetId } from './types/camera';
+import { shouldTriggerNoteZoomShortcut } from './utils/shortcutGuard';
 
 const PRESET_SHORTCUTS: Record<string, CameraPresetId> = {
   '1': 'front',
@@ -28,19 +30,17 @@ export function App() {
   // Global keyboard shortcuts (strictly guarded while typing or dragging)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (useNotesStore.getState().editingNoteId !== null) {
-        return;
-      }
-
       const target = e.target as HTMLElement | null;
-      if (
+      const isTypingInInput = Boolean(
         target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable ||
-          Boolean(target.closest('[contenteditable="true"]')))
-      ) {
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable ||
+            Boolean(target.closest('[contenteditable="true"]')))
+      );
+
+      if (useNotesStore.getState().editingNoteId !== null || isTypingInInput) {
         return;
       }
 
@@ -67,6 +67,35 @@ export function App() {
         const center = getCenter ? getCenter() : { x: 0, y: 0 };
         const currentBounds = useBoardStore.getState().bounds;
         createNoteAt(center?.x ?? 0, center?.y ?? 0, currentBounds);
+      } else if (e.key.toLowerCase() === 'z' && !mod && !e.altKey) {
+        const notesState = useNotesStore.getState();
+        const camState = useCameraStore.getState();
+        if (
+          shouldTriggerNoteZoomShortcut({
+            editingNoteId: notesState.editingNoteId,
+            selectedNoteId: notesState.selectedNoteId,
+            isTypingInInput,
+            isColorPopoverOpen: notesState.isColorPopoverOpen,
+            isViewsOpen: camState.isViewsOpen,
+            isDragging,
+            hasModifier: mod || e.altKey,
+          })
+        ) {
+          const targetNote = notesState.notes.find(
+            (n) => n.id === notesState.selectedNoteId
+          );
+          if (targetNote) {
+            e.preventDefault();
+            const dims = getNoteDimensions(targetNote.noteSize);
+            camState.zoomToNote(
+              targetNote.x,
+              targetNote.y,
+              dims.width,
+              dims.height,
+              targetNote.rotation
+            );
+          }
+        }
       } else if (e.key === 'Delete' && !mod && !e.altKey && !isDragging) {
         const selectedId = useNotesStore.getState().selectedNoteId;
         if (selectedId) {
