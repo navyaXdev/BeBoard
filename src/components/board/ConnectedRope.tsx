@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { useBoardStore } from '../../store/useBoardStore';
+import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
 import { getPhotoDimensions } from '../../types/photo';
+import { getDocumentStackDimensions } from '../../utils/documentBounds';
 import { ROPE_COLORS, ROPE_THICKNESS_RADIUS, type Rope } from '../../types/rope';
 import { canSelectRopeHitTube } from '../../utils/inputPriority';
 import type { ConnectableAnchor, ConnectableBoundsItem } from '../../utils/connectables';
@@ -95,36 +97,57 @@ function isPointerOverHigherPriorityHandle(
     }
   }
 
-  const { selectedPhotoId, photos } = usePhotosStore.getState();
-  if (!selectedPhotoId) return false;
-  const photo = photos.find((p) => p.id === selectedPhotoId);
-  if (!photo) return false;
-
-  const dims = getPhotoDimensions(photo.width, photo.aspect);
-  const hw = dims.width / 2;
-  const hh = dims.height / 2;
-  const cos = Math.cos(photo.rotation);
-  const sin = Math.sin(photo.rotation);
-
-  const corners = [
-    [-hw, hh],
-    [hw, hh],
-    [hw, -hh],
-    [-hw, -hh],
-  ];
-
-  const v = new THREE.Vector3();
-  for (let i = 0; i < corners.length; i++) {
-    const cx = photo.x + corners[i][0] * cos - corners[i][1] * sin;
-    const cy = photo.y + corners[i][0] * sin + corners[i][1] * cos;
-    if (Math.hypot(worldX - cx, worldY - cy) <= 0.24) {
-      return true;
+  const checkBoxHandles = (
+    cxCenter: number,
+    cyCenter: number,
+    hw: number,
+    hh: number,
+    rotation: number
+  ) => {
+    const cos = Math.cos(rotation);
+    const sin = Math.sin(rotation);
+    const corners = [
+      [-hw, hh],
+      [hw, hh],
+      [hw, -hh],
+      [-hw, -hh],
+    ];
+    const v = new THREE.Vector3();
+    for (let i = 0; i < corners.length; i++) {
+      const cx = cxCenter + corners[i][0] * cos - corners[i][1] * sin;
+      const cy = cyCenter + corners[i][0] * sin + corners[i][1] * cos;
+      if (Math.hypot(worldX - cx, worldY - cy) <= 0.24) {
+        return true;
+      }
+      v.set(cx, cy, 0.05).project(camera);
+      const sx = (v.x * 0.5 + 0.5) * viewportW;
+      const sy = (-v.y * 0.5 + 0.5) * viewportH;
+      if (Math.hypot(clientX - sx, clientY - sy) <= 24) {
+        return true;
+      }
     }
-    v.set(cx, cy, 0.05).project(camera);
-    const sx = (v.x * 0.5 + 0.5) * viewportW;
-    const sy = (-v.y * 0.5 + 0.5) * viewportH;
-    if (Math.hypot(clientX - sx, clientY - sy) <= 24) {
-      return true;
+    return false;
+  };
+
+  const { selectedPhotoId, photos } = usePhotosStore.getState();
+  if (selectedPhotoId) {
+    const photo = photos.find((p) => p.id === selectedPhotoId);
+    if (photo) {
+      const dims = getPhotoDimensions(photo.width, photo.aspect);
+      if (checkBoxHandles(photo.x, photo.y, dims.width / 2, dims.height / 2, photo.rotation)) {
+        return true;
+      }
+    }
+  }
+
+  const { selectedDocumentId, pinnedDocs } = useDocumentsStore.getState();
+  if (selectedDocumentId) {
+    const doc = pinnedDocs.find((d) => d.id === selectedDocumentId);
+    if (doc) {
+      const dims = getDocumentStackDimensions(doc.width, doc.firstPageAspect);
+      if (checkBoxHandles(doc.x, doc.y, dims.width / 2, dims.height / 2, doc.rotation)) {
+        return true;
+      }
     }
   }
   return false;
@@ -144,6 +167,7 @@ export function ConnectedRope({
   const ropeMode = useRopesStore((s) => s.ropeMode);
   const selectNote = useNotesStore((s) => s.selectNote);
   const selectPhoto = usePhotosStore((s) => s.selectPhoto);
+  const selectDocument = useDocumentsStore((s) => s.selectDocument);
 
   const groupRef = useRef<THREE.Group>(null);
   const knotARef = useRef<THREE.Mesh>(null);
@@ -395,6 +419,7 @@ export function ConnectedRope({
 
     const draggingBoardHandle = useBoardStore.getState().draggingHandle;
     const resizingPhotoId = usePhotosStore.getState().resizingPhotoId;
+    const resizingDocumentId = useDocumentsStore.getState().resizingDocumentId;
     const higherHandle = isPointerOverHigherPriorityHandle(
       e.point.x,
       e.point.y,
@@ -410,6 +435,7 @@ export function ConnectedRope({
         ropeMode,
         draggingBoardHandle,
         resizingPhotoId,
+        resizingDocumentId,
         hasHigherPriorityHandleHit: higherHandle,
       })
     ) {
@@ -419,6 +445,7 @@ export function ConnectedRope({
     e.stopPropagation();
     selectNote(null);
     selectPhoto(null);
+    selectDocument(null);
     selectRope(rope.id);
   };
 

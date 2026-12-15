@@ -7,6 +7,7 @@ import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
+import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useRopesStore } from '../../store/useRopesStore';
 import { getBoardDimensions } from '../../types/board';
 import { BOARD_FRONT_Z } from '../../types/note';
@@ -157,6 +158,8 @@ export function CameraRig() {
   const draggingNoteId = useNotesStore((s) => s.draggingNoteId);
   const draggingPhotoId = usePhotosStore((s) => s.draggingPhotoId);
   const resizingPhotoId = usePhotosStore((s) => s.resizingPhotoId);
+  const draggingDocumentId = useDocumentsStore((s) => s.draggingDocumentId);
+  const resizingDocumentId = useDocumentsStore((s) => s.resizingDocumentId);
   const isRopeDragging = useRopesStore((s) => s.isRopeDragging);
   const bounds = useBoardStore((s) => s.bounds);
   const cameraCommand = useBoardStore((s) => s.cameraCommand);
@@ -416,9 +419,22 @@ export function CameraRig() {
     const effectiveWidth =
       Math.abs(noteZoomTarget.width * Math.cos(noteZoomTarget.rotation)) +
       Math.abs(noteZoomTarget.height * Math.sin(noteZoomTarget.rotation));
+    const effectiveHeight =
+      Math.abs(noteZoomTarget.height * Math.cos(noteZoomTarget.rotation)) +
+      Math.abs(noteZoomTarget.width * Math.sin(noteZoomTarget.rotation));
     const foreshorteningX = Math.max(0.45, Math.abs(Math.cos(tempSpherical.theta)));
-    const projectedTargetWidth = (effectiveWidth * foreshorteningX) / 0.4;
-    const desiredRadius = projectedTargetWidth / (2 * tanH);
+    const foreshorteningY = Math.max(0.35, Math.sin(tempSpherical.phi));
+
+    let desiredRadius: number;
+    if (noteZoomTarget.targetHeightFraction && noteZoomTarget.targetHeightFraction > 0) {
+      const targetH = (effectiveHeight * foreshorteningY) / noteZoomTarget.targetHeightFraction;
+      const rFromH = targetH / (2 * tanV);
+      const rFitW = (effectiveWidth * foreshorteningX) / (0.88 * 2 * tanH);
+      desiredRadius = Math.max(rFromH, rFitW);
+    } else {
+      const projectedTargetWidth = (effectiveWidth * foreshorteningX) / 0.4;
+      desiredRadius = projectedTargetWidth / (2 * tanH);
+    }
 
     // Keep >= 0.30u Z-clearance in front of board/frame so Top-down never clips near plane (0.1)
     const minZSafeDist = 0.3 / Math.max(0.05, Math.sin(tempSpherical.phi));
@@ -521,7 +537,15 @@ export function CameraRig() {
     <OrbitControls
       ref={controlsRef}
       makeDefault
-      enabled={!draggingHandle && !draggingNoteId && !draggingPhotoId && !resizingPhotoId && !isRopeDragging}
+      enabled={
+        !draggingHandle &&
+        !draggingNoteId &&
+        !draggingPhotoId &&
+        !resizingPhotoId &&
+        !draggingDocumentId &&
+        !resizingDocumentId &&
+        !isRopeDragging
+      }
       enableDamping
       dampingFactor={0.085}
       enablePan

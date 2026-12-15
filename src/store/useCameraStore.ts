@@ -32,6 +32,7 @@ export interface NoteZoomTarget {
   width: number;
   height: number;
   rotation: number;
+  targetHeightFraction?: number;
   nonce: number;
 }
 
@@ -54,7 +55,8 @@ interface CameraStoreState {
     y: number,
     width: number,
     height: number,
-    rotation: number
+    rotation: number,
+    targetHeightFraction?: number
   ) => void;
   clearNoteZoomTarget: () => void;
   setMouseMode: (mode: MouseMode) => void;
@@ -89,7 +91,7 @@ export const useCameraStore = create<CameraStoreState>((set) => ({
 
   setActivePreset: (preset) => set({ activePreset: preset }),
 
-  zoomToNote: (x, y, width, height, rotation) =>
+  zoomToNote: (x, y, width, height, rotation, targetHeightFraction) =>
     set((s) => ({
       activePreset: null,
       noteZoomTarget: {
@@ -98,6 +100,7 @@ export const useCameraStore = create<CameraStoreState>((set) => ({
         width,
         height,
         rotation,
+        targetHeightFraction,
         nonce: (s.noteZoomTarget?.nonce ?? 0) + 1,
       },
     })),

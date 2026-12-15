@@ -11,8 +11,8 @@ plans on a resizable green board and connect them with strings.
 
 ## Roadmap (build one step at a time)
 1. 3D green board that the user can resize. Save size in localStorage.
-2. (Sticky notes, photos, and ropes implemented; next come undo/redo for notes, photos, and ropes, then text cards and a case title) Pin, move, edit, and delete notes, photos, and connecting ropes.
-3. Backend, login, database, image storage and multiple boards.
+2. (Sticky notes, photos, ropes, and PDF documents implemented; next: 3D document drawer, then undo and redo, then text cards and a case title) Pin, move, edit, and delete notes, photos, PDF document stacks, and connecting ropes.
+3. Backend, login, database, image/document storage and multiple boards.
 4. Sharing and live teamwork.
 
 Work only on the step the user asks for. Never start the next step on your own.
@@ -63,6 +63,9 @@ Ask before adding any other major library or changing the stack.
 - Limits, cascade & dangling cleanup: No self-connections, no duplicate pairs in either direction, and max `150` ropes (`"Rope limit reached"`, `"Already connected"`, `"Cannot connect an item to itself"`). Deleting a note (including auto-deleting an empty note) or photo immediately deletes attached ropes via `subscribeItemDeleted` (duplicating an item NEVER copies ropes) and clears `pendingFrom` or active label edits if needed. Startup dangling-rope cleanup runs ONLY after both `useNotesStore` and `usePhotosStore` finish loading AND both report `metadataParsedOk === true`; if either store failed to load, stored ropes are preserved and missing ones simply skipped during rendering.
 - 3D rendering & labels (`src/utils/ropeGeometry.ts`, `ConnectedRope.tsx`, `RopesLayer.tsx`): Constant small physical Z lift (`0.055u` pin shaft attachment, `0.048u` constant arch clearance above crossed items, never scaled by item/rope count) ordered via `renderOrder` (`400 + ropeOrder * 3`) and `polygonOffset`. Pre-allocated fixed-topology rope tube & contact-shadow geometries update in-place with zero per-frame allocation during drag/rotation/resize/scaling. Labels render strictly as cached 3D `CanvasTexture` paper tags (`Caveat` bold, keyed by `(text, color)` and disposed on delete, hidden below `~10px` screen height) — NEVER HTML.
 - Input priority, Rope mode & shortcuts (`inputPriority.ts`, `Toolbar.tsx`, `RopeOverlays.tsx`, `App.tsx`): Pointer priority in normal mode is `board resize handles > selected item corner handles > rope hit tube > item bodies`, with hit tubes inset slightly from pins so items remain easy to grab; in Rope mode (`R` / `ROPE` button), items win over ropes so item hit proxies support both click-click and drag-to-connect without dragging/resizing/editing items or moving the camera. Shortcut `R` ignores `Ctrl`/`Meta`/`Alt` (`P`, `N`, `Z`, `G` share `!mod && !altKey`), `Escape` exits Rope mode before View/overlay handlers, `Delete` removes selected ropes immediately (`Backspace` never deletes), and typing in the rope label `<input>` guards all app shortcuts.
+
+## Documents
+- PDF library & pinned page stacks (`src/types/document.ts`, `useDocumentsStore.ts`, `PinnedDocument.tsx`): Follow `.agents/skills/beboard-documents/SKILL.md` for all PDF document rules (pdfjs-dist setup, security options, single render queue, `36 MiB` texture budget paired with `96 MiB` notes + `96 MiB` photos, `"beboard-documents"` IndexedDB isolation, page picker, flip state machine, and rope/bounds integration).
 
 ## Camera
 - Presets (keys `1`–`6`, startup is always `Angled`; `Reset` & `Fit` return to `Angled`):

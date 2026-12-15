@@ -162,6 +162,7 @@ interface RopesStoreState {
   runStartupDanglingCleanup: (
     notesParsedOk: boolean,
     photosParsedOk: boolean,
+    docsParsedOk?: boolean,
     itemExistsFn?: (kind: ConnectableKind, id: string) => boolean
   ) => number;
   hydrateRopes: () => void;
@@ -421,10 +422,11 @@ export const useRopesStore = create<RopesStoreState>((set, get) => ({
   runStartupDanglingCleanup: (
     notesParsedOk,
     photosParsedOk,
+    docsParsedOk = true,
     itemExistsFn = doesConnectableExist
   ) => {
-    // Only delete dangling ropes when BOTH item stores read cleanly; otherwise keep stored ropes intact
-    if (!notesParsedOk || !photosParsedOk) {
+    // Only delete dangling ropes when ALL item stores read cleanly; otherwise keep stored ropes intact
+    if (!notesParsedOk || !photosParsedOk || !docsParsedOk) {
       return 0;
     }
 

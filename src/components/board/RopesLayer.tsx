@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { useBoardStore } from '../../store/useBoardStore';
+import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
@@ -91,6 +92,8 @@ export function RopesLayer() {
   const selectedNoteId = useNotesStore((s) => s.selectedNoteId);
   const photos = usePhotosStore((s) => s.photos);
   const selectedPhotoId = usePhotosStore((s) => s.selectedPhotoId);
+  const pinnedDocs = useDocumentsStore((s) => s.pinnedDocs);
+  const selectedDocumentId = useDocumentsStore((s) => s.selectedDocumentId);
 
   const { camera, gl } = useThree();
   const [hoveredEndpointKey, setHoveredEndpointKey] = useState<string | null>(null);
@@ -120,11 +123,12 @@ export function RopesLayer() {
     }
   }, [ropeMode]);
 
-  // Shared live snapshot rebuilt ONLY when notes/photos arrays actually change
+  // Shared live snapshot rebuilt ONLY when notes/photos/docs arrays actually change
   const lastSnapshotInputsRef = useRef<{
     notes: typeof notes | null;
     photos: typeof photos | null;
-  }>({ notes: null, photos: null });
+    docs: typeof pinnedDocs | null;
+  }>({ notes: null, photos: null, docs: null });
 
   const frameCacheRef = useRef<RopeFrameCache>({
     anchorsByKey: new Map(),
@@ -135,15 +139,18 @@ export function RopesLayer() {
   const syncLiveSnapshot = useCallback(() => {
     const curNotes = useNotesStore.getState().notes;
     const curPhotos = usePhotosStore.getState().photos;
+    const curDocs = useDocumentsStore.getState().pinnedDocs;
     if (
       lastSnapshotInputsRef.current.notes !== curNotes ||
-      lastSnapshotInputsRef.current.photos !== curPhotos
+      lastSnapshotInputsRef.current.photos !== curPhotos ||
+      lastSnapshotInputsRef.current.docs !== curDocs
     ) {
-      const snap = buildLiveConnectableSnapshot(curNotes, curPhotos);
+      const snap = buildLiveConnectableSnapshot(curNotes, curPhotos, curDocs);
       frameCacheRef.current.anchorsByKey = snap.anchorsByKey;
       frameCacheRef.current.surfaceItems = snap.surfaceItems;
       lastSnapshotInputsRef.current.notes = curNotes;
       lastSnapshotInputsRef.current.photos = curPhotos;
+      lastSnapshotInputsRef.current.docs = curDocs;
     }
   }, []);
 
@@ -261,9 +268,9 @@ export function RopesLayer() {
   // Collect snapshot anchors for rendering rope-mode hit proxies when ropeMode is enabled
   const connectableAnchors = useMemo(() => {
     if (!ropeMode) return [];
-    const snap = buildLiveConnectableSnapshot(notes, photos);
+    const snap = buildLiveConnectableSnapshot(notes, photos, pinnedDocs);
     return Array.from(snap.anchorsByKey.values());
-  }, [ropeMode, notes, photos]);
+  }, [ropeMode, notes, photos, pinnedDocs]);
 
   const outlineGeom = useMemo(() => getUnitOutlineGeom(), []);
   const proxyPlaneGeom = useMemo(() => getUnitProxyPlane(), []);
@@ -419,7 +426,10 @@ export function RopesLayer() {
               (rope.toKind === 'note' && rope.toId === selectedNoteId))) ||
             (selectedPhotoId !== null &&
               ((rope.fromKind === 'photo' && rope.fromId === selectedPhotoId) ||
-                (rope.toKind === 'photo' && rope.toId === selectedPhotoId))));
+                (rope.toKind === 'photo' && rope.toId === selectedPhotoId))) ||
+            (selectedDocumentId !== null &&
+              ((rope.fromKind === 'document' && rope.fromId === selectedDocumentId) ||
+                (rope.toKind === 'document' && rope.toId === selectedDocumentId))));
 
         return (
           <ConnectedRope

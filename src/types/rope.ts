@@ -1,4 +1,4 @@
-export type ConnectableKind = 'note' | 'photo';
+export type ConnectableKind = 'note' | 'photo' | 'document';
 
 export type RopeColor = 'red' | 'black' | 'blue' | 'green' | 'yellow' | 'white';
 export type RopeThickness = 'thin' | 'medium' | 'thick';
@@ -69,7 +69,7 @@ export const ROPE_THICKNESS_ORDER: RopeThickness[] = ['thin', 'medium', 'thick']
 export const ROPE_SLACK_ORDER: RopeSlack[] = ['slack', 'taut'];
 
 export function isValidConnectableKind(value: unknown): value is ConnectableKind {
-  return value === 'note' || value === 'photo';
+  return value === 'note' || value === 'photo' || value === 'document';
 }
 
 export function isValidRopeColor(value: unknown): value is RopeColor {

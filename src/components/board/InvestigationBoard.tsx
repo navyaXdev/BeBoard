@@ -6,9 +6,11 @@ import { Frame } from './Frame';
 import { ResizeHandles } from './ResizeHandles';
 import { StickyNotesLayer } from './StickyNotesLayer';
 import { PhotosLayer } from './PhotosLayer';
+import { DocumentsLayer } from './DocumentsLayer';
 import { RopesLayer } from './RopesLayer';
 import { Lighting } from './Lighting';
 import { CameraRig } from './CameraRig';
+import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
@@ -16,10 +18,15 @@ import { useRopesStore } from '../../store/useRopesStore';
 export function InvestigationBoard() {
   const clearSelection = useNotesStore((s) => s.clearSelection);
   const clearPhotoSelection = usePhotosStore((s) => s.clearPhotoSelection);
+  const clearDocumentSelection = useDocumentsStore((s) => s.clearDocumentSelection);
   const photos = usePhotosStore((s) => s.photos);
   const selectedPhotoId = usePhotosStore((s) => s.selectedPhotoId);
   const selectPhoto = usePhotosStore((s) => s.selectPhoto);
   const selectNote = useNotesStore((s) => s.selectNote);
+  const pinnedDocs = useDocumentsStore((s) => s.pinnedDocs);
+  const docFiles = useDocumentsStore((s) => s.files);
+  const selectedDocumentId = useDocumentsStore((s) => s.selectedDocumentId);
+  const selectDocument = useDocumentsStore((s) => s.selectDocument);
 
   return (
     <div className="relative h-full w-full">
@@ -36,6 +43,7 @@ export function InvestigationBoard() {
         onPointerMissed={() => {
           clearSelection();
           clearPhotoSelection();
+          clearDocumentSelection();
           const ropesState = useRopesStore.getState();
           ropesState.selectRope(null);
           if (ropesState.ropeMode && ropesState.pendingFrom) {
@@ -50,6 +58,7 @@ export function InvestigationBoard() {
           <Frame />
           <StickyNotesLayer />
           <PhotosLayer />
+          <DocumentsLayer />
           <RopesLayer />
           <ResizeHandles />
           <CameraRig />
@@ -80,6 +89,42 @@ export function InvestigationBoard() {
                 onClick={() => {
                   selectNote(null);
                   selectPhoto(photo.id);
+                }}
+                className="pointer-events-auto sr-only focus:not-sr-only focus:rounded-[3px] focus:border-2 focus:border-[#2B2118] focus:bg-[#D8C49A] focus:px-2.5 focus:py-1 focus:font-hud-data focus:text-xs focus:font-bold focus:text-[#2B2118] focus:shadow-[0_4px_10px_rgba(0,0,0,0.5)]"
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Keyboard-accessible Tab targets for pinned PDF document stacks */}
+      {pinnedDocs.length > 0 && (
+        <div
+          aria-label="Pinned documents on board"
+          className="pointer-events-none fixed left-3 top-40 z-20 flex flex-col gap-1"
+        >
+          {pinnedDocs.map((stack, idx) => {
+            const docTitle =
+              docFiles.find((f) => f.id === stack.documentId)?.title ?? 'Document';
+            const label = `Document stack ${idx + 1}: ${docTitle}`;
+            const active = selectedDocumentId === stack.id;
+            return (
+              <button
+                key={stack.id}
+                type="button"
+                aria-label={label}
+                aria-pressed={active}
+                onFocus={() => {
+                  selectNote(null);
+                  selectPhoto(null);
+                  selectDocument(stack.id);
+                }}
+                onClick={() => {
+                  selectNote(null);
+                  selectPhoto(null);
+                  selectDocument(stack.id);
                 }}
                 className="pointer-events-auto sr-only focus:not-sr-only focus:rounded-[3px] focus:border-2 focus:border-[#2B2118] focus:bg-[#D8C49A] focus:px-2.5 focus:py-1 focus:font-hud-data focus:text-xs focus:font-bold focus:text-[#2B2118] focus:shadow-[0_4px_10px_rgba(0,0,0,0.5)]"
               >

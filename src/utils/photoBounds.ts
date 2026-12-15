@@ -1,5 +1,6 @@
 import { clampNumber, type BoardBounds, type HandleId } from '../types/board';
 import type { StickyNote } from '../types/note';
+import type { PinnedDocument } from '../types/document';
 import {
   MAX_PHOTO_CAPTION_CHARS,
   PHOTO_BOARD_MARGIN,
@@ -8,6 +9,7 @@ import {
   type PinnedPhoto,
   getPhotoDimensions,
 } from '../types/photo';
+import { getDocumentsRequiredEnvelope } from './documentBounds';
 import {
   type RequiredBoardEnvelope,
   clampBoundsAgainstEnvelope,
@@ -121,18 +123,24 @@ export function getPhotosRequiredEnvelope(
 }
 
 /**
- * Combined board resize clamp ensuring the board never shrinks past any sticky note OR pinned photo.
+ * Combined board resize clamp ensuring the board never shrinks past any sticky note,
+ * pinned photo, or pinned document stack.
  */
 export function clampBoundsForItems(
   candidate: BoardBounds,
   notes: StickyNote[],
   photos: PinnedPhoto[],
-  handle?: HandleId
+  handle?: HandleId,
+  docs: PinnedDocument[] = []
 ): BoardBounds {
-  if (notes.length === 0 && photos.length === 0) return candidate;
-  const merged = mergeBoardEnvelopes(
+  if (notes.length === 0 && photos.length === 0 && docs.length === 0) return candidate;
+  const notesPhotos = mergeBoardEnvelopes(
     getNotesRequiredEnvelope(notes),
     getPhotosRequiredEnvelope(photos)
+  );
+  const merged = mergeBoardEnvelopes(
+    notesPhotos,
+    getDocumentsRequiredEnvelope(docs)
   );
   return clampBoundsAgainstEnvelope(candidate, merged, handle);
 }

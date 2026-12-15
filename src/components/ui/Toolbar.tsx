@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Camera,
+  ChevronDown,
+  ChevronUp,
   Expand,
+  FileText,
   Grid3x3,
   ImagePlus,
   Link2,
@@ -17,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
+import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
@@ -32,6 +36,7 @@ interface TooltipState {
 
 interface ToolbarButtonProps {
   buttonRef?: React.RefObject<HTMLButtonElement | null>;
+  isDocButton?: boolean;
   onClick: () => void;
   tooltip: string;
   shortcut?: string;
@@ -48,6 +53,7 @@ interface ToolbarButtonProps {
 
 function ToolbarButton({
   buttonRef,
+  isDocButton,
   onClick,
   tooltip,
   shortcut,
@@ -74,6 +80,7 @@ function ToolbarButton({
   return (
     <button
       ref={buttonRef}
+      data-beboard-doc-btn={isDocButton ? 'true' : undefined}
       type="button"
       aria-label={shortcut ? `${tooltip} (${shortcut})` : tooltip}
       disabled={disabled}
@@ -92,14 +99,14 @@ function ToolbarButton({
       className={[
         'hud-key relative flex shrink-0 items-center justify-center rounded-[3px]',
         label
-          ? 'h-[40px] w-[40px] min-[800px]:h-[44px] min-[800px]:w-[44px] lg:w-auto lg:min-h-[44px] lg:px-[16px] lg:gap-[8px]'
-          : 'h-[40px] w-[40px] min-[800px]:h-[44px] min-[800px]:w-[44px]',
+          ? 'h-[40px] w-[40px] min-[960px]:h-[44px] min-[960px]:w-[44px] 2xl:w-auto 2xl:min-h-[44px] 2xl:px-[16px] 2xl:gap-[8px]'
+          : 'h-[40px] w-[40px] min-[960px]:h-[44px] min-[960px]:w-[44px]',
       ].join(' ')}
     >
       <span style={{ color: 'var(--hud-icon-color)' }}>{children}</span>
       {label && (
         <span
-          className="hidden lg:inline font-hud-heading text-[14px] leading-none tracking-[0.08em]"
+          className="hidden 2xl:inline font-hud-heading text-[14px] leading-none tracking-[0.08em]"
           style={{ color: 'var(--hud-label-color)' }}
         >
           {label}
@@ -194,11 +201,22 @@ export function Toolbar() {
   const selectPhoto = usePhotosStore((s) => s.selectPhoto);
   const isUploadingPhoto = usePhotosStore((s) => s.isUploading);
   const uploadProgress = usePhotosStore((s) => s.uploadProgress);
+  const isDocsDialogOpen = useDocumentsStore((s) => s.isDocumentsDialogOpen);
+  const isPickerOpen = useDocumentsStore((s) => s.pickerSession !== null);
+  const openDocumentsDialog = useDocumentsStore((s) => s.openDocumentsDialog);
   const ropeMode = useRopesStore((s) => s.ropeMode);
   const pendingFrom = useRopesStore((s) => s.pendingFrom);
   const toggleRopeMode = useRopesStore((s) => s.toggleRopeMode);
   const setRopeMode = useRopesStore((s) => s.setRopeMode);
   const photoInputRef = useRef<HTMLInputElement>(null);
+  const [controlsCollapsed, setControlsCollapsed] = useState(false);
+
+  const handleOpenDocuments = () => {
+    setRopeMode(false);
+    selectNote(null);
+    selectPhoto(null);
+    openDocumentsDialog();
+  };
 
   const handleAddNote = () => {
     setRopeMode(false);
@@ -312,9 +330,9 @@ export function Toolbar() {
         </div>
       </div>
 
-      {/* Bottom-left Field Controls aged manila paper note (1366px+ only so clear of deck) */}
+      {/* Bottom-left Field Controls aged manila paper note (1366px+ only, collapsible for tight screens) */}
       <div className="pointer-events-none fixed bottom-[92px] min-[1680px]:bottom-[20px] left-[12px] z-20 hidden min-[1366px]:block">
-        <div className="hud-paper-sheet hud-paper-curl relative rounded-[4px] px-3 py-2.5">
+        <div className="hud-paper-sheet hud-paper-curl pointer-events-auto relative rounded-[4px] px-3 py-2">
           <span
             aria-hidden="true"
             className="hud-paper-stitch pointer-events-none absolute inset-[3px] rounded-[2px]"
@@ -324,73 +342,83 @@ export function Toolbar() {
           <span aria-hidden="true" className="hud-brass-rivet absolute left-1.5 bottom-1.5" />
           <span aria-hidden="true" className="hud-brass-rivet absolute right-1.5 bottom-1.5" />
 
-          <div className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
-            Field Controls ({mouseMode === 'pan' ? 'Pan' : mouseMode === 'orbit' ? 'Orbit' : 'Locked'}):
+          <div className="relative flex items-center justify-between gap-2">
+            <div className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
+              Field Controls ({mouseMode === 'pan' ? 'Pan' : mouseMode === 'orbit' ? 'Orbit' : 'Locked'})
+            </div>
+            <button
+              type="button"
+              onClick={() => setControlsCollapsed((v) => !v)}
+              aria-label={controlsCollapsed ? 'Expand Field Controls' : 'Collapse Field Controls'}
+              aria-expanded={!controlsCollapsed}
+              className="hud-key flex h-5 w-5 items-center justify-center rounded-[2px]"
+            >
+              {controlsCollapsed ? (
+                <ChevronUp className="h-3 w-3" />
+              ) : (
+                <ChevronDown className="h-3 w-3" />
+              )}
+            </button>
           </div>
-          <div className="mt-2 grid grid-cols-[auto_auto] items-center gap-x-[12px] gap-y-[8px]">
-            <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
-              Drag
-            </kbd>
-            <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
-              {mouseMode === 'orbit' ? 'Orbit' : 'Pan'}
-            </span>
+          {!controlsCollapsed && (
+            <div className="mt-2 grid grid-cols-[auto_auto] items-center gap-x-[12px] gap-y-[7px]">
+              <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+                Drag
+              </kbd>
+              <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
+                {mouseMode === 'orbit' ? 'Orbit' : 'Pan'}
+              </span>
 
-            <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
-              {mouseMode === 'locked' ? 'Rotation' : 'Right-Drag'}
-            </kbd>
-            <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
-              {mouseMode === 'pan' ? 'Orbit' : mouseMode === 'orbit' ? 'Pan' : 'Locked'}
-            </span>
+              <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+                {mouseMode === 'locked' ? 'Rotation' : 'Right-Drag'}
+              </kbd>
+              <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
+                {mouseMode === 'pan' ? 'Orbit' : mouseMode === 'orbit' ? 'Pan' : 'Locked'}
+              </span>
 
-            <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
-              Scroll
-            </kbd>
-            <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
-              Zoom
-            </span>
+              <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+                Scroll
+              </kbd>
+              <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
+                Zoom
+              </span>
 
-            <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
-              Double-Click
-            </kbd>
-            <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
-              Focus
-            </span>
+              <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+                Double-Click
+              </kbd>
+              <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
+                Focus
+              </span>
 
-            <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
-              Double-click note
-            </kbd>
-            <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
-              Edit
-            </span>
+              <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+                N / P
+              </kbd>
+              <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
+                Note / Photo
+              </span>
 
-            <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
-              N
-            </kbd>
-            <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
-              New note
-            </span>
+              <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+                R
+              </kbd>
+              <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
+                Connect items
+              </span>
 
-            <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
-              P
-            </kbd>
-            <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
-              Add photo
-            </span>
+              <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+                D
+              </kbd>
+              <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
+                Documents
+              </span>
 
-            <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
-              Drop image
-            </kbd>
-            <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
-              Drop an image to add
-            </span>
-
-            <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
-              R
-            </kbd>
-            <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
-              Connect items
-            </span>
-          </div>
+              <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+                [ ]
+              </kbd>
+              <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
+                Flip page
+              </span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -400,12 +428,12 @@ export function Toolbar() {
       {/* Camera Views & Mouse Mode Paper Popover above the toolbar */}
       <ViewsPopover anchorRef={viewsBtnRef} deckRef={deckRef} />
 
-      {/* Bottom aged manila paper control deck (no scrollbars anywhere; wraps below 800px, one row >= 800px) */}
-      <div className="pointer-events-none fixed bottom-[12px] min-[800px]:bottom-[20px] left-1/2 z-20 flex w-max max-w-[calc(100vw-24px)] -translate-x-1/2 flex-col items-center gap-1.5">
+      {/* Bottom aged manila paper control deck (no scrollbars anywhere; wraps below 960px, one row >= 960px) */}
+      <div className="pointer-events-none fixed bottom-[12px] min-[960px]:bottom-[20px] left-1/2 z-20 flex w-max max-w-[calc(100vw-24px)] -translate-x-1/2 flex-col items-center gap-1.5">
         <nav
           ref={deckRef}
           aria-label="Detective board controls"
-          className="hud-paper-sheet hud-paper-curl pointer-events-auto relative flex flex-wrap items-center justify-center gap-[6px] rounded-[4px] px-[12px] py-[8px] min-[800px]:flex-nowrap min-[800px]:gap-0 min-[800px]:px-[20px] min-[800px]:py-[12px]"
+          className="hud-paper-sheet hud-paper-curl pointer-events-auto relative flex flex-wrap items-center justify-center gap-[6px] rounded-[4px] px-[12px] py-[8px] min-[960px]:flex-nowrap min-[960px]:gap-0 min-[960px]:px-[20px] min-[960px]:py-[12px]"
         >
           {/* Thin dashed dark-brown inner stitch line inside deck padding + brass corner rivets */}
           <span
@@ -418,8 +446,8 @@ export function Toolbar() {
           <span aria-hidden="true" className="hud-brass-rivet absolute right-1.5 bottom-1.5 z-10" />
 
           {/* Group 1: View */}
-          <div className="contents min-[800px]:flex min-[800px]:shrink-0 min-[800px]:items-center min-[800px]:gap-[10px]">
-            <span className="hidden min-[800px]:inline font-hud-data text-[12px] font-bold uppercase tracking-[0.16em] leading-none text-[var(--hud-ink-soft)]">
+          <div className="contents min-[960px]:flex min-[960px]:shrink-0 min-[960px]:items-center min-[960px]:gap-[10px]">
+            <span className="hidden min-[960px]:inline font-hud-data text-[12px] font-bold uppercase tracking-[0.16em] leading-none text-[var(--hud-ink-soft)]">
               View
             </span>
             <ToolbarButton
@@ -479,12 +507,12 @@ export function Toolbar() {
           {/* Dark brown divider centered in 20px inter-group gap */}
           <div
             aria-hidden="true"
-            className="hidden min-[800px]:block mx-[9px] h-[28px] w-[2px] shrink-0 rounded-[1px] bg-[var(--hud-paper-stitch)]"
+            className="hidden min-[960px]:block mx-[9px] h-[28px] w-[2px] shrink-0 rounded-[1px] bg-[var(--hud-paper-stitch)]"
           />
 
           {/* Group 2: Board History */}
-          <div className="contents min-[800px]:flex min-[800px]:shrink-0 min-[800px]:items-center min-[800px]:gap-[10px]">
-            <span className="hidden min-[800px]:inline font-hud-data text-[12px] font-bold uppercase tracking-[0.16em] leading-none text-[var(--hud-ink-soft)]">
+          <div className="contents min-[960px]:flex min-[960px]:shrink-0 min-[960px]:items-center min-[960px]:gap-[10px]">
+            <span className="hidden min-[960px]:inline font-hud-data text-[12px] font-bold uppercase tracking-[0.16em] leading-none text-[var(--hud-ink-soft)]">
               Board
             </span>
             <ToolbarButton
@@ -513,12 +541,12 @@ export function Toolbar() {
           {/* Dark brown divider centered in 20px inter-group gap */}
           <div
             aria-hidden="true"
-            className="hidden min-[800px]:block mx-[9px] h-[28px] w-[2px] shrink-0 rounded-[1px] bg-[var(--hud-paper-stitch)]"
+            className="hidden min-[960px]:block mx-[9px] h-[28px] w-[2px] shrink-0 rounded-[1px] bg-[var(--hud-paper-stitch)]"
           />
 
           {/* Group 3: Tools */}
-          <div className="contents min-[800px]:flex min-[800px]:shrink-0 min-[800px]:items-center min-[800px]:gap-[10px]">
-            <span className="hidden min-[800px]:inline font-hud-data text-[12px] font-bold uppercase tracking-[0.16em] leading-none text-[var(--hud-ink-soft)]">
+          <div className="contents min-[960px]:flex min-[960px]:shrink-0 min-[960px]:items-center min-[960px]:gap-[10px]">
+            <span className="hidden min-[960px]:inline font-hud-data text-[12px] font-bold uppercase tracking-[0.16em] leading-none text-[var(--hud-ink-soft)]">
               Tools
             </span>
             <ToolbarButton
@@ -608,6 +636,20 @@ export function Toolbar() {
               onHideTooltip={hideTooltip}
             >
               <Link2 className="h-[20px] w-[20px]" />
+            </ToolbarButton>
+
+            <ToolbarButton
+              isDocButton
+              onClick={handleOpenDocuments}
+              isToggle
+              active={isDocsDialogOpen || isPickerOpen}
+              tooltip="PDF Documents Library"
+              shortcut="D"
+              label="Doc"
+              onShowTooltip={showTooltip}
+              onHideTooltip={hideTooltip}
+            >
+              <FileText className="h-[20px] w-[20px]" />
             </ToolbarButton>
 
             <ToolbarButton

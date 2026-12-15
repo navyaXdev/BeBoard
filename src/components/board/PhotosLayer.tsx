@@ -1,13 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useThree } from '@react-three/fiber';
 import { useBoardStore } from '../../store/useBoardStore';
+import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { BOARD_FRONT_Z } from '../../types/note';
 import { getPhotoDimensions } from '../../types/photo';
 import { compareBoardItemsByZ, computeCombinedStackRanks } from '../../utils/zOrder';
 import { PinnedPhoto } from './PinnedPhoto';
+
+const MemoPinnedPhoto = memo(PinnedPhoto);
 
 const BOARD_FRONT_PLANE = new THREE.Plane(
   new THREE.Vector3(0, 0, 1),
@@ -17,6 +20,10 @@ const BOARD_FRONT_PLANE = new THREE.Plane(
 export function PhotosLayer() {
   const photos = usePhotosStore((s) => s.photos);
   const notes = useNotesStore((s) => s.notes);
+  // Subscribe only to document stack ids + zIndex so moving, resizing, or flipping never triggers photo re-renders
+  const docsRankKey = useDocumentsStore((s) =>
+    s.pinnedDocs.map((d) => `${d.id}:${d.zIndex}`).join('|')
+  );
   const selectedPhotoId = usePhotosStore((s) => s.selectedPhotoId);
   const draggingPhotoId = usePhotosStore((s) => s.draggingPhotoId);
   const resizingPhotoId = usePhotosStore((s) => s.resizingPhotoId);
@@ -47,8 +54,13 @@ export function PhotosLayer() {
   );
 
   const { ranks: globalRanks } = useMemo(
-    () => computeCombinedStackRanks(notes, photos),
-    [notes, photos]
+    () =>
+      computeCombinedStackRanks(
+        notes,
+        photos,
+        useDocumentsStore.getState().pinnedDocs
+      ),
+    [notes, photos, docsRankKey]
   );
 
   // Cursor state during photo move drag
@@ -171,7 +183,7 @@ export function PhotosLayer() {
   return (
     <group name="pinned-photos-layer">
       {orderedPhotos.map((photo) => (
-        <PinnedPhoto
+        <MemoPinnedPhoto
           key={photo.id}
           photo={photo}
           stackRank={globalRanks.get(photo.id) ?? 0}

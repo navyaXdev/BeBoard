@@ -2,11 +2,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, Link2, Tag, Trash2, X } from 'lucide-react';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
+import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { countRopesForItem, useRopesStore } from '../../store/useRopesStore';
 import { getNoteDimensions } from '../../types/note';
 import { getPhotoDimensions } from '../../types/photo';
+import { getDocumentStackDimensions } from '../../utils/documentBounds';
 import {
   MAX_ROPE_LABEL_CHARS,
   ROPE_COLORS,
@@ -296,6 +298,8 @@ export function SelectedItemRopeBadge() {
   const selectedPhotoId = usePhotosStore((s) => s.selectedPhotoId);
   const editingCaptionPhotoId = usePhotosStore((s) => s.editingCaptionPhotoId);
   const photos = usePhotosStore((s) => s.photos);
+  const selectedDocumentId = useDocumentsStore((s) => s.selectedDocumentId);
+  const pinnedDocs = useDocumentsStore((s) => s.pinnedDocs);
   const projectWorldToScreen = useCameraStore((s) => s.projectWorldToScreen);
 
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
@@ -307,6 +311,10 @@ export function SelectedItemRopeBadge() {
   const selectedPhoto =
     !ropeMode && !selectedNote && selectedPhotoId && editingCaptionPhotoId === null
       ? photos.find((p) => p.id === selectedPhotoId) ?? null
+      : null;
+  const selectedDoc =
+    !ropeMode && !selectedNote && !selectedPhoto && selectedDocumentId
+      ? pinnedDocs.find((d) => d.id === selectedDocumentId) ?? null
       : null;
 
   const targetItem = selectedNote
@@ -327,7 +335,22 @@ export function SelectedItemRopeBadge() {
           width: getPhotoDimensions(selectedPhoto.width, selectedPhoto.aspect).width,
           height: getPhotoDimensions(selectedPhoto.width, selectedPhoto.aspect).height,
         }
-      : null;
+      : selectedDoc
+        ? {
+            kind: 'document' as const,
+            id: selectedDoc.id,
+            x: selectedDoc.x,
+            y: selectedDoc.y,
+            width: getDocumentStackDimensions(
+              selectedDoc.width,
+              selectedDoc.firstPageAspect
+            ).width,
+            height: getDocumentStackDimensions(
+              selectedDoc.width,
+              selectedDoc.firstPageAspect
+            ).height,
+          }
+        : null;
 
   const count = targetItem
     ? countRopesForItem(ropes, targetItem.kind, targetItem.id)

@@ -13,8 +13,16 @@ import {
   RopeStatusToast,
   SelectedItemRopeBadge,
 } from './components/ui/RopeOverlays';
+import { DocumentsDialog } from './components/ui/DocumentsDialog';
+import { PagePickerDialog } from './components/ui/PagePickerDialog';
+import {
+  DocumentDeleteDialog,
+  DocumentStatusToast,
+} from './components/ui/DocumentOverlays';
 import { useBoardStore } from './store/useBoardStore';
 import { useCameraStore } from './store/useCameraStore';
+import { useDocumentFlipStore } from './store/useDocumentFlipStore';
+import { useDocumentsStore } from './store/useDocumentsStore';
 import { useNotesStore } from './store/useNotesStore';
 import { usePhotosStore } from './store/usePhotosStore';
 import {
@@ -23,6 +31,8 @@ import {
 } from './store/useRopesStore';
 import { getNoteDimensions } from './types/note';
 import { getPhotoDimensions } from './types/photo';
+import { getDocumentStackDimensions } from './utils/documentBounds';
+import { isPdfFilenameOrMime, preparePdfImport } from './utils/pdfLoader';
 import type { CameraPresetId } from './types/camera';
 import { shouldTriggerNoteZoomShortcut } from './utils/shortcutGuard';
 import { handlePhotoFileBatch } from './utils/uploadPhotos';
@@ -57,28 +67,36 @@ export function App() {
   const createNoteAt = useNotesStore((s) => s.createNoteAt);
   const deleteNote = useNotesStore((s) => s.deleteNote);
 
-  // Startup z-order renormalization, photo orphan cleanup & dangling rope cleanup (after stores load)
+  // Startup z-order renormalization, photo & document orphan cleanup, and 3-store dangling rope cleanup
   useEffect(() => {
     const unsubscribeCascade = ensureRopesCascadeSubscription();
     const notesState = useNotesStore.getState();
     const photosState = usePhotosStore.getState();
+    const docsState = useDocumentsStore.getState();
     const notes = notesState.notes;
     const photos = photosState.photos;
-    if (shouldRenormalizeZ([...notes, ...photos])) {
-      const map = computeRenormalizedZMap(notes, photos);
+    const docs = docsState.pinnedDocs;
+    if (shouldRenormalizeZ([...notes, ...photos, ...docs])) {
+      const map = computeRenormalizedZMap(notes, photos, docs);
       useNotesStore.getState().renormalizeZIndices(map);
       usePhotosStore.getState().renormalizeZIndices(map);
+      useDocumentsStore.getState().renormalizeZIndices(map);
     }
     void photosState.runStartupOrphanCleanup();
+    void docsState.runStartupOrphanCleanup();
     useRopesStore
       .getState()
-      .runStartupDanglingCleanup(notesState.metadataParsedOk, photosState.metadataParsedOk);
+      .runStartupDanglingCleanup(
+        notesState.metadataParsedOk,
+        photosState.metadataParsedOk,
+        docsState.metadataParsedOk
+      );
     return () => {
       unsubscribeCascade();
     };
   }, []);
 
-  // Window-level image drag-and-drop & clipboard image paste
+  // Window-level PDF & image drag-and-drop + clipboard image paste
   useEffect(() => {
     const onDragOver = (e: DragEvent) => {
       e.preventDefault();
@@ -87,9 +105,33 @@ export function App() {
     const onDrop = (e: DragEvent) => {
       e.preventDefault();
       if (!e.dataTransfer?.files?.length) return;
-      const imageFiles = Array.from(e.dataTransfer.files).filter((f) =>
-        f.type.startsWith('image/')
-      );
+      const dropped = Array.from(e.dataTransfer.files);
+      const pdfFile = dropped.find((f) => isPdfFilenameOrMime(f));
+      if (pdfFile) {
+        void (async () => {
+          const docsState = useDocumentsStore.getState();
+          try {
+            const prepared = await preparePdfImport(pdfFile, pdfFile.name);
+            docsState.closeDocumentsDialog();
+            docsState.openPickerSession({
+              mode: 'import',
+              documentId: prepared.documentId,
+              file: prepared.file,
+              title: prepared.title,
+              pageCount: prepared.pageCount,
+              firstPageAspectHW: prepared.firstPageAspectHW,
+              thumbBlob: prepared.thumbBlob,
+            });
+          } catch (err) {
+            docsState.setStatusMessage(
+              err instanceof Error ? err.message : 'Could not open PDF file.'
+            );
+          }
+        })();
+        return;
+      }
+
+      const imageFiles = dropped.filter((f) => f.type.startsWith('image/'));
       if (imageFiles.length > 0) {
         void handlePhotoFileBatch(imageFiles);
       }
@@ -140,12 +182,19 @@ export function App() {
       const photosState = usePhotosStore.getState();
 
       const ropesState = useRopesStore.getState();
+      const docsState = useDocumentsStore.getState();
+      const isDocumentDialogOpen =
+        docsState.isDocumentsDialogOpen ||
+        docsState.pickerSession !== null ||
+        docsState.confirmDeleteStackId !== null ||
+        docsState.confirmDeleteFileId !== null;
 
       if (
         notesState.editingNoteId !== null ||
         photosState.editingCaptionPhotoId !== null ||
         photosState.confirmDeletePhotoId !== null ||
         ropesState.editingLabelRopeId !== null ||
+        isDocumentDialogOpen ||
         isTypingInInput
       ) {
         return;
@@ -164,17 +213,19 @@ export function App() {
         notesState.draggingNoteId !== null ||
         photosState.draggingPhotoId !== null ||
         photosState.resizingPhotoId !== null ||
+        docsState.draggingDocumentId !== null ||
+        docsState.resizingDocumentId !== null ||
         ropesState.isRopeDragging;
 
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key;
 
-      // Arrow keys move selected photo cleanly without moving the camera
+      // Arrow keys move selected photo or document stack cleanly without moving the camera
       if (
         !mod &&
         !e.altKey &&
         !isDragging &&
-        photosState.selectedPhotoId &&
+        (photosState.selectedPhotoId || docsState.selectedDocumentId) &&
         (key === 'ArrowUp' ||
           key === 'ArrowDown' ||
           key === 'ArrowLeft' ||
@@ -185,7 +236,11 @@ export function App() {
         const step = e.shiftKey ? 0.5 : 0.1;
         const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0;
         const dy = key === 'ArrowUp' ? step : key === 'ArrowDown' ? -step : 0;
-        photosState.nudgeSelectedPhoto(dx, dy, useBoardStore.getState().bounds);
+        if (docsState.selectedDocumentId) {
+          docsState.nudgeSelectedDocument(dx, dy, useBoardStore.getState().bounds);
+        } else {
+          photosState.nudgeSelectedPhoto(dx, dy, useBoardStore.getState().bounds);
+        }
         return;
       }
 
@@ -219,10 +274,36 @@ export function App() {
         e.preventDefault();
         notesState.selectNote(null);
         photosState.selectPhoto(null);
+        docsState.selectDocument(null);
         ropesState.toggleRopeMode();
+      } else if (key.toLowerCase() === 'd' && !mod && !e.altKey && !isDragging) {
+        e.preventDefault();
+        ropesState.setRopeMode(false);
+        docsState.openDocumentsDialog();
+      } else if (
+        (key === ']' || key === 'PageDown' || key === '[' || key === 'PageUp') &&
+        !mod &&
+        !e.altKey &&
+        !isDragging &&
+        docsState.selectedDocumentId
+      ) {
+        const targetDoc = docsState.pinnedDocs.find(
+          (d) => d.id === docsState.selectedDocumentId
+        );
+        if (targetDoc) {
+          e.preventDefault();
+          if (key === ']' || key === 'PageDown') {
+            useDocumentFlipStore.getState().flipNext(targetDoc.id, targetDoc.pages.length);
+          } else {
+            useDocumentFlipStore.getState().flipPrev(targetDoc.id, targetDoc.pages.length);
+          }
+        }
       } else if (key.toLowerCase() === 'z' && !mod && !e.altKey) {
         const camState = useCameraStore.getState();
-        const selectedTargetId = notesState.selectedNoteId ?? photosState.selectedPhotoId;
+        const selectedTargetId =
+          notesState.selectedNoteId ??
+          photosState.selectedPhotoId ??
+          docsState.selectedDocumentId;
         if (
           shouldTriggerNoteZoomShortcut({
             editingNoteId: notesState.editingNoteId,
@@ -230,6 +311,7 @@ export function App() {
             isTypingInInput,
             isColorPopoverOpen: notesState.isColorPopoverOpen,
             isViewsOpen: camState.isViewsOpen,
+            isDialogOpen: isDocumentDialogOpen,
             isDragging,
             hasModifier: mod || e.altKey,
           })
@@ -264,12 +346,34 @@ export function App() {
                 targetPhoto.rotation
               );
             }
+          } else if (docsState.selectedDocumentId) {
+            const targetDoc = docsState.pinnedDocs.find(
+              (d) => d.id === docsState.selectedDocumentId
+            );
+            if (targetDoc) {
+              e.preventDefault();
+              const dims = getDocumentStackDimensions(
+                targetDoc.width,
+                targetDoc.firstPageAspect
+              );
+              camState.zoomToNote(
+                targetDoc.x,
+                targetDoc.y,
+                dims.width,
+                dims.height,
+                targetDoc.rotation,
+                0.7
+              );
+            }
           }
         }
       } else if (key === 'Delete' && !mod && !e.altKey && !isDragging) {
         if (ropesState.selectedRopeId) {
           e.preventDefault();
           ropesState.deleteRope(ropesState.selectedRopeId);
+        } else if (docsState.selectedDocumentId) {
+          e.preventDefault();
+          docsState.requestDeleteStackConfirm(docsState.selectedDocumentId);
         } else if (photosState.selectedPhotoId) {
           e.preventDefault();
           photosState.requestDeleteConfirm(photosState.selectedPhotoId);
@@ -298,6 +402,10 @@ export function App() {
       <RopeSelectionControls />
       <SelectedItemRopeBadge />
       <RopeStatusToast />
+      <DocumentsDialog />
+      <PagePickerDialog />
+      <DocumentDeleteDialog />
+      <DocumentStatusToast />
     </main>
   );
 }

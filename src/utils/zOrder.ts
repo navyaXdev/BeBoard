@@ -53,9 +53,10 @@ export function compareBoardItemsByZ(a: ZOrderedItem, b: ZOrderedItem): number {
  */
 export function computeCombinedStackRanks(
   notes: ReadonlyArray<ZOrderedItem>,
-  photos: ReadonlyArray<ZOrderedItem>
+  photos: ReadonlyArray<ZOrderedItem>,
+  docs: ReadonlyArray<ZOrderedItem> = []
 ): { ranks: Map<string, number>; totalCount: number } {
-  const combined = [...notes, ...photos].sort(compareBoardItemsByZ);
+  const combined = [...notes, ...photos, ...docs].sort(compareBoardItemsByZ);
   const ranks = new Map<string, number>();
   for (let i = 0; i < combined.length; i++) {
     ranks.set(combined[i].id, i);
@@ -78,9 +79,10 @@ export function shouldRenormalizeZ(items: ReadonlyArray<{ zIndex: number }>): bo
  */
 export function computeRenormalizedZMap(
   notes: ReadonlyArray<ZOrderedItem>,
-  photos: ReadonlyArray<ZOrderedItem>
+  photos: ReadonlyArray<ZOrderedItem>,
+  docs: ReadonlyArray<ZOrderedItem> = []
 ): Map<string, number> {
-  const sorted = [...notes, ...photos].sort(compareBoardItemsByZ);
+  const sorted = [...notes, ...photos, ...docs].sort(compareBoardItemsByZ);
   const map = new Map<string, number>();
   for (let i = 0; i < sorted.length; i++) {
     map.set(sorted[i].id, i + 1);
@@ -89,7 +91,7 @@ export function computeRenormalizedZMap(
   return map;
 }
 
-export type ItemDeletedListener = (kind: 'note' | 'photo', id: string) => void;
+export type ItemDeletedListener = (kind: 'note' | 'photo' | 'document', id: string) => void;
 
 const itemDeletedListeners = new Set<ItemDeletedListener>();
 
@@ -100,7 +102,7 @@ export function subscribeItemDeleted(listener: ItemDeletedListener): () => void 
   };
 }
 
-export function notifyItemDeleted(kind: 'note' | 'photo', id: string): void {
+export function notifyItemDeleted(kind: 'note' | 'photo' | 'document', id: string): void {
   for (const listener of Array.from(itemDeletedListeners)) {
     listener(kind, id);
   }

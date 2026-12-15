@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useThree } from '@react-three/fiber';
 import { useBoardStore } from '../../store/useBoardStore';
+import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { BOARD_FRONT_Z } from '../../types/note';
 import { compareBoardItemsByZ, computeCombinedStackRanks } from '../../utils/zOrder';
 import { StickyNote } from './StickyNote';
+
+const MemoStickyNote = memo(StickyNote);
 
 const BOARD_FRONT_PLANE = new THREE.Plane(
   new THREE.Vector3(0, 0, 1),
@@ -16,6 +19,10 @@ const BOARD_FRONT_PLANE = new THREE.Plane(
 export function StickyNotesLayer() {
   const notes = useNotesStore((s) => s.notes);
   const photos = usePhotosStore((s) => s.photos);
+  // Subscribe only to document stack ids + zIndex so moving, resizing, or flipping never triggers note re-renders
+  const docsRankKey = useDocumentsStore((s) =>
+    s.pinnedDocs.map((d) => `${d.id}:${d.zIndex}`).join('|')
+  );
   const selectPhoto = usePhotosStore((s) => s.selectPhoto);
   const selectedNoteId = useNotesStore((s) => s.selectedNoteId);
   const editingNoteId = useNotesStore((s) => s.editingNoteId);
@@ -42,8 +49,13 @@ export function StickyNotesLayer() {
   );
 
   const { ranks: globalRanks } = useMemo(
-    () => computeCombinedStackRanks(notes, photos),
-    [notes, photos]
+    () =>
+      computeCombinedStackRanks(
+        notes,
+        photos,
+        useDocumentsStore.getState().pinnedDocs
+      ),
+    [notes, photos, docsRankKey]
   );
 
   // Manage cursor while dragging a note
@@ -113,7 +125,7 @@ export function StickyNotesLayer() {
   return (
     <group name="sticky-notes-layer">
       {orderedNotes.map((note) => (
-        <StickyNote
+        <MemoStickyNote
           key={note.id}
           note={note}
           stackRank={globalRanks.get(note.id) ?? 0}
