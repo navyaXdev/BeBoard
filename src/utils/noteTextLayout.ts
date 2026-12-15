@@ -20,7 +20,7 @@ import { DEFAULT_TEXT_COLOR, sanitizeNoteTextColor } from './noteColors';
 import { buildColoredSegments, normalizeRuns, type ColoredSegment } from './noteRuns';
 
 export const NOTE_CANVAS_SIZE = 1024;
-export const NOTE_LOW_RES_CANVAS_SIZE = 512;
+export const NOTE_LOW_RES_CANVAS_SIZE = 384;
 
 // Base pixel sizes defined on a 512px reference coordinate system, scaled by canvasSize / 512
 const BASE_FIXED_FONT_PX: Record<Exclude<NoteTextSize, 'auto'>, number> = {

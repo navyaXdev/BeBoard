@@ -3,6 +3,7 @@ import {
   Camera,
   Expand,
   Grid3x3,
+  ImagePlus,
   Maximize,
   Minimize,
   Redo2,
@@ -16,7 +17,9 @@ import {
 import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
 import { useNotesStore } from '../../store/useNotesStore';
+import { usePhotosStore } from '../../store/usePhotosStore';
 import { getBoardDimensions } from '../../types/board';
+import { handlePhotoFileBatch } from '../../utils/uploadPhotos';
 import { ViewsPopover } from './ViewsPopover';
 
 interface TooltipState {
@@ -185,6 +188,9 @@ export function Toolbar() {
   const toggleViewsOpen = useCameraStore((s) => s.toggleViewsOpen);
   const mouseMode = useCameraStore((s) => s.mouseMode);
   const createNoteAt = useNotesStore((s) => s.createNoteAt);
+  const isUploadingPhoto = usePhotosStore((s) => s.isUploading);
+  const uploadProgress = usePhotosStore((s) => s.uploadProgress);
+  const photoInputRef = useRef<HTMLInputElement>(null);
 
   const handleAddNote = () => {
     const getCenter = useCameraStore.getState().getBoardCenterPoint;
@@ -192,6 +198,14 @@ export function Toolbar() {
     const currentBounds = useBoardStore.getState().bounds;
     createNoteAt(center?.x ?? 0, center?.y ?? 0, currentBounds);
   };
+
+  useEffect(() => {
+    const onOpenPicker = () => {
+      photoInputRef.current?.click();
+    };
+    window.addEventListener('beboard:open-photo-picker', onOpenPicker);
+    return () => window.removeEventListener('beboard:open-photo-picker', onOpenPicker);
+  }, []);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [activeTooltip, setActiveTooltip] = useState<TooltipState | null>(null);
@@ -338,6 +352,20 @@ export function Toolbar() {
             </kbd>
             <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
               New note
+            </span>
+
+            <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+              P
+            </kbd>
+            <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
+              Add photo
+            </span>
+
+            <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+              Drop image
+            </kbd>
+            <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
+              Drop an image to add
             </span>
           </div>
         </div>
@@ -504,6 +532,43 @@ export function Toolbar() {
               onHideTooltip={hideTooltip}
             >
               <StickyNote className="h-[20px] w-[20px]" />
+            </ToolbarButton>
+
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              multiple
+              aria-hidden="true"
+              tabIndex={-1}
+              className="hidden"
+              onChange={(e) => {
+                const list = e.target.files ? Array.from(e.target.files) : [];
+                e.target.value = '';
+                if (list.length > 0) {
+                  void handlePhotoFileBatch(list);
+                }
+              }}
+            />
+
+            <ToolbarButton
+              onClick={() => photoInputRef.current?.click()}
+              disabled={isUploadingPhoto}
+              tooltip={
+                isUploadingPhoto && uploadProgress
+                  ? `Processing Photo (${uploadProgress})`
+                  : 'Add Pinned Photo'
+              }
+              shortcut="P"
+              label={
+                isUploadingPhoto && uploadProgress
+                  ? uploadProgress
+                  : 'Photo'
+              }
+              onShowTooltip={showTooltip}
+              onHideTooltip={hideTooltip}
+            >
+              <ImagePlus className="h-[20px] w-[20px]" />
             </ToolbarButton>
 
             <ToolbarButton

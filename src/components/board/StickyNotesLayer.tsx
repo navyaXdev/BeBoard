@@ -3,7 +3,9 @@ import * as THREE from 'three';
 import { useThree } from '@react-three/fiber';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useNotesStore } from '../../store/useNotesStore';
+import { usePhotosStore } from '../../store/usePhotosStore';
 import { BOARD_FRONT_Z } from '../../types/note';
+import { compareBoardItemsByZ, computeCombinedStackRanks } from '../../utils/zOrder';
 import { StickyNote } from './StickyNote';
 
 const BOARD_FRONT_PLANE = new THREE.Plane(
@@ -13,6 +15,8 @@ const BOARD_FRONT_PLANE = new THREE.Plane(
 
 export function StickyNotesLayer() {
   const notes = useNotesStore((s) => s.notes);
+  const photos = usePhotosStore((s) => s.photos);
+  const selectPhoto = usePhotosStore((s) => s.selectPhoto);
   const selectedNoteId = useNotesStore((s) => s.selectedNoteId);
   const editingNoteId = useNotesStore((s) => s.editingNoteId);
   const draggingNoteId = useNotesStore((s) => s.draggingNoteId);
@@ -31,10 +35,15 @@ export function StickyNotesLayer() {
   const intersectPoint = useMemo(() => new THREE.Vector3(), []);
   const grabOffsetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
-  // Sort notes ascending by zIndex so higher zIndex renders cleanly in front
+  // Sort notes ascending by combined (zIndex, createdAt, id) so notes & photos interleave accurately
   const orderedNotes = useMemo(
-    () => [...notes].sort((a, b) => a.zIndex - b.zIndex),
+    () => [...notes].sort(compareBoardItemsByZ),
     [notes]
+  );
+
+  const { ranks: globalRanks } = useMemo(
+    () => computeCombinedStackRanks(notes, photos),
+    [notes, photos]
   );
 
   // Manage cursor while dragging a note
@@ -95,18 +104,19 @@ export function StickyNotesLayer() {
   const handleStartDrag = useCallback(
     (noteId: string, grabOffsetX: number, grabOffsetY: number) => {
       grabOffsetRef.current = { x: grabOffsetX, y: grabOffsetY };
+      selectPhoto(null);
       startNoteDrag(noteId);
     },
-    [startNoteDrag]
+    [selectPhoto, startNoteDrag]
   );
 
   return (
     <group name="sticky-notes-layer">
-      {orderedNotes.map((note, idx) => (
+      {orderedNotes.map((note) => (
         <StickyNote
           key={note.id}
           note={note}
-          stackRank={idx}
+          stackRank={globalRanks.get(note.id) ?? 0}
           isSelected={selectedNoteId === note.id}
           isEditing={editingNoteId === note.id}
           onStartDrag={handleStartDrag}

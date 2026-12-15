@@ -146,7 +146,7 @@ export interface NoteRenderDescriptor {
   hideText?: boolean;
 }
 
-export const NOTE_TEXTURE_MEMORY_BUDGET_BYTES = 128 * 1024 * 1024; // 128 MiB (~134.2 MB)
+export const NOTE_TEXTURE_MEMORY_BUDGET_BYTES = 96 * 1024 * 1024; // 96 MiB (~100.7 MB) so 100 notes + 60 photos stay under 220 MiB
 const MAX_CACHE_ENTRIES = 140;
 
 export function estimateNoteTextureBytes(canvasSize: number): number {

@@ -51,7 +51,26 @@ export function clampNoteToBoard(
   return { x: clampedX, y: clampedY };
 }
 
-export function getNotesRequiredEnvelope(notes: StickyNote[]) {
+export interface RequiredBoardEnvelope {
+  minLeft: number;
+  maxRight: number;
+  minBottom: number;
+  maxTop: number;
+}
+
+export function mergeBoardEnvelopes(
+  a: RequiredBoardEnvelope,
+  b: RequiredBoardEnvelope
+): RequiredBoardEnvelope {
+  return {
+    minLeft: Math.min(a.minLeft, b.minLeft),
+    maxRight: Math.max(a.maxRight, b.maxRight),
+    minBottom: Math.min(a.minBottom, b.minBottom),
+    maxTop: Math.max(a.maxTop, b.maxTop),
+  };
+}
+
+export function getNotesRequiredEnvelope(notes: StickyNote[]): RequiredBoardEnvelope {
   let minLeft = Infinity;
   let maxRight = -Infinity;
   let minBottom = Infinity;
@@ -71,18 +90,16 @@ export function getNotesRequiredEnvelope(notes: StickyNote[]) {
 }
 
 /**
- * Clamps candidate board bounds so the board never shrinks past any existing note,
- * using each note's real size (small, medium, or large).
- * When `handle` is provided, only the dragged edge(s) are adjusted, leaving the opposite edge fixed.
+ * Clamps candidate board bounds against a combined required world-space envelope
+ * so the board never shrinks past any pinned item. Opposite edge stays fixed when `handle` is set.
  */
-export function clampBoundsForNotes(
+export function clampBoundsAgainstEnvelope(
   candidate: BoardBounds,
-  notes: StickyNote[],
+  env: RequiredBoardEnvelope,
   handle?: HandleId
 ): BoardBounds {
-  if (notes.length === 0) return candidate;
+  if (!Number.isFinite(env.minLeft)) return candidate;
 
-  const env = getNotesRequiredEnvelope(notes);
   let { left, right, top, bottom } = candidate;
 
   if (handle) {
@@ -129,7 +146,6 @@ export function clampBoundsForNotes(
     return { left, right, top, bottom };
   }
 
-  // Symmetric resize (SizePanel inputs / presets): ensure all notes remain inside bounds
   if (left > env.minLeft) {
     const reqW = Math.ceil((right - env.minLeft) / SNAP_UNIT) * SNAP_UNIT;
     const clampedW = clampNumber(reqW, MIN_BOARD_WIDTH, MAX_BOARD_WIDTH);
@@ -152,6 +168,20 @@ export function clampBoundsForNotes(
   }
 
   return { left, right, top, bottom };
+}
+
+/**
+ * Clamps candidate board bounds so the board never shrinks past any existing note,
+ * using each note's real size (small, medium, or large).
+ * When `handle` is provided, only the dragged edge(s) are adjusted, leaving the opposite edge fixed.
+ */
+export function clampBoundsForNotes(
+  candidate: BoardBounds,
+  notes: StickyNote[],
+  handle?: HandleId
+): BoardBounds {
+  if (notes.length === 0) return candidate;
+  return clampBoundsAgainstEnvelope(candidate, getNotesRequiredEnvelope(notes), handle);
 }
 
 /**

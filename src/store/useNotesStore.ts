@@ -38,6 +38,11 @@ import {
   clampNoteToBoard,
   findNoteSpawnPosition,
 } from '../utils/noteBounds';
+import {
+  allocateNextZIndex,
+  peekZOrderWatermark,
+  syncZOrderWatermark,
+} from '../utils/zOrder';
 
 export const NOTES_STORAGE_KEY = 'beboard.notes.v1';
 
@@ -133,6 +138,7 @@ export function loadNotesFromStorage(): StickyNote[] {
         });
       }
     }
+    syncZOrderWatermark(valid);
     return valid;
   } catch {
     return [];
@@ -161,11 +167,7 @@ function randomTiltRad(): number {
 }
 
 function nextMaxZ(notes: StickyNote[]): number {
-  let max = 0;
-  for (const n of notes) {
-    if (n.zIndex > max) max = n.zIndex;
-  }
-  return max + 1;
+  return allocateNextZIndex(notes);
 }
 
 interface NotesStoreState {
@@ -215,6 +217,7 @@ interface NotesStoreState {
   deleteNote: (id: string) => void;
   clearSelection: () => void;
   hydrateNotes: () => void;
+  renormalizeZIndices: (map: Map<string, number>) => void;
 }
 
 export const useNotesStore = create<NotesStoreState>((set, get) => ({
@@ -277,11 +280,13 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
     const target = notes.find((n) => n.id === id);
     if (!target) return;
 
-    const topZ = nextMaxZ(notes);
     const nextNotes =
-      target.zIndex === topZ - 1
+      target.zIndex >= peekZOrderWatermark()
         ? notes
-        : notes.map((n) => (n.id === id ? { ...n, zIndex: topZ } : n));
+        : (() => {
+            const topZ = nextMaxZ(notes);
+            return notes.map((n) => (n.id === id ? { ...n, zIndex: topZ } : n));
+          })();
     if (nextNotes !== notes) {
       saveNotesToStorage(nextNotes);
     }
@@ -295,8 +300,8 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
     const { notes } = get();
     const target = notes.find((n) => n.id === id);
     if (!target) return;
+    if (target.zIndex >= peekZOrderWatermark()) return;
     const topZ = nextMaxZ(notes);
-    if (target.zIndex === topZ - 1) return;
     const nextNotes = notes.map((n) => (n.id === id ? { ...n, zIndex: topZ } : n));
     saveNotesToStorage(nextNotes);
     set({ notes: nextNotes });
@@ -311,9 +316,9 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
     const target = working.find((n) => n.id === id);
     if (!target) return;
 
-    const topZ = nextMaxZ(working);
+    const topZ = target.zIndex >= peekZOrderWatermark() ? target.zIndex : nextMaxZ(working);
     const nextNotes = working.map((n) =>
-      n.id === id ? { ...n, zIndex: Math.max(n.zIndex, topZ) } : n
+      n.id === id ? { ...n, zIndex: topZ } : n
     );
     saveNotesToStorage(nextNotes);
     set({
@@ -606,11 +611,13 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
     const target = notes.find((n) => n.id === id);
     if (!target) return;
 
-    const topZ = nextMaxZ(notes);
     const nextNotes =
-      target.zIndex === topZ - 1
+      target.zIndex >= peekZOrderWatermark()
         ? notes
-        : notes.map((n) => (n.id === id ? { ...n, zIndex: topZ } : n));
+        : (() => {
+            const topZ = nextMaxZ(notes);
+            return notes.map((n) => (n.id === id ? { ...n, zIndex: topZ } : n));
+          })();
     set({
       notes: nextNotes,
       selectedNoteId: id,
@@ -661,5 +668,22 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
       notes: loadNotesFromStorage(),
       recentColors: loadRecentColors(),
     });
+  },
+
+  renormalizeZIndices: (map) => {
+    const { notes } = get();
+    let changed = false;
+    const nextNotes = notes.map((n) => {
+      const nextZ = map.get(n.id);
+      if (nextZ !== undefined && nextZ !== n.zIndex) {
+        changed = true;
+        return { ...n, zIndex: nextZ };
+      }
+      return n;
+    });
+    if (changed) {
+      saveNotesToStorage(nextNotes);
+      set({ notes: nextNotes });
+    }
   },
 }));

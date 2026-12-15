@@ -169,7 +169,7 @@ describe('Note texture cache keys, memory budget & default ink contrast', () => 
     expect(key1024).not.toBe(key512);
     expect(estimateNoteTextureBytes(512)).toBeLessThan(1_500_000);
     expect(estimateNoteTextureBytes(1024)).toBeLessThan(5_700_000);
-    expect(NOTE_TEXTURE_MEMORY_BUDGET_BYTES).toBe(128 * 1024 * 1024);
+    expect(NOTE_TEXTURE_MEMORY_BUDGET_BYTES).toBe(96 * 1024 * 1024);
   });
 
   it('maintains strong contrast (> 7:1) for #2B2118 on all 5 real sticky paper colours', () => {

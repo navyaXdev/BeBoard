@@ -6,6 +6,7 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
 import { useNotesStore } from '../../store/useNotesStore';
+import { usePhotosStore } from '../../store/usePhotosStore';
 import { getBoardDimensions } from '../../types/board';
 import { BOARD_FRONT_Z } from '../../types/note';
 import type { CameraPresetId } from '../../types/camera';
@@ -153,6 +154,8 @@ export function CameraRig() {
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const draggingHandle = useBoardStore((s) => s.draggingHandle);
   const draggingNoteId = useNotesStore((s) => s.draggingNoteId);
+  const draggingPhotoId = usePhotosStore((s) => s.draggingPhotoId);
+  const resizingPhotoId = usePhotosStore((s) => s.resizingPhotoId);
   const bounds = useBoardStore((s) => s.bounds);
   const cameraCommand = useBoardStore((s) => s.cameraCommand);
   const cameraCommandNonce = useBoardStore((s) => s.cameraCommandNonce);
@@ -516,7 +519,7 @@ export function CameraRig() {
     <OrbitControls
       ref={controlsRef}
       makeDefault
-      enabled={!draggingHandle && !draggingNoteId}
+      enabled={!draggingHandle && !draggingNoteId && !draggingPhotoId && !resizingPhotoId}
       enableDamping
       dampingFactor={0.085}
       enablePan

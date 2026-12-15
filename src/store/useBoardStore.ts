@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { useNotesStore } from './useNotesStore';
-import { clampBoundsForNotes } from '../utils/noteBounds';
+import { usePhotosStore } from './usePhotosStore';
+import { clampBoundsForItems } from '../utils/photoBounds';
 import {
   BOARD_PRESETS,
   type BoardBounds,
@@ -195,9 +196,10 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       bottom = top - snappedHeight;
     }
 
-    const nextBounds = clampBoundsForNotes(
+    const nextBounds = clampBoundsForItems(
       { left, right, top, bottom },
       useNotesStore.getState().notes,
+      usePhotosStore.getState().photos,
       draggingHandle
     );
     if (!boundsEqual(get().bounds, nextBounds)) {
@@ -241,14 +243,15 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       MAX_BOARD_HEIGHT
     );
 
-    const nextBounds = clampBoundsForNotes(
+    const nextBounds = clampBoundsForItems(
       {
         left: centerX - width / 2,
         right: centerX + width / 2,
         top: centerY + height / 2,
         bottom: centerY - height / 2,
       },
-      useNotesStore.getState().notes
+      useNotesStore.getState().notes,
+      usePhotosStore.getState().photos
     );
 
     if (boundsEqual(bounds, nextBounds)) return;
@@ -272,9 +275,10 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
 
   resetBoardSize: () => {
     const { bounds, past, showGrid } = get();
-    const nextBounds = clampBoundsForNotes(
+    const nextBounds = clampBoundsForItems(
       { ...DEFAULT_BOUNDS },
-      useNotesStore.getState().notes
+      useNotesStore.getState().notes,
+      usePhotosStore.getState().photos
     );
     if (boundsEqual(bounds, nextBounds)) {
       get().triggerCamera('fit');

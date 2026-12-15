@@ -3,12 +3,21 @@ import { InvestigationBoard } from './components/board/InvestigationBoard';
 import { Toolbar } from './components/ui/Toolbar';
 import { SizePanel } from './components/ui/SizePanel';
 import { NoteEditorOverlay } from './components/ui/NoteEditorOverlay';
+import {
+  PhotoCaptionOverlay,
+  PhotoDeleteDialog,
+  PhotoStatusToast,
+} from './components/ui/PhotoOverlays';
 import { useBoardStore } from './store/useBoardStore';
 import { useCameraStore } from './store/useCameraStore';
 import { useNotesStore } from './store/useNotesStore';
+import { usePhotosStore } from './store/usePhotosStore';
 import { getNoteDimensions } from './types/note';
+import { getPhotoDimensions } from './types/photo';
 import type { CameraPresetId } from './types/camera';
 import { shouldTriggerNoteZoomShortcut } from './utils/shortcutGuard';
+import { handlePhotoFileBatch } from './utils/uploadPhotos';
+import { computeRenormalizedZMap, shouldRenormalizeZ } from './utils/zOrder';
 
 const PRESET_SHORTCUTS: Record<string, CameraPresetId> = {
   '1': 'front',
@@ -19,6 +28,18 @@ const PRESET_SHORTCUTS: Record<string, CameraPresetId> = {
   '6': 'closeUp',
 };
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el) return false;
+  return Boolean(
+    el.tagName === 'INPUT' ||
+      el.tagName === 'TEXTAREA' ||
+      el.tagName === 'SELECT' ||
+      el.isContentEditable ||
+      el.closest?.('[contenteditable="true"]')
+  );
+}
+
 export function App() {
   const undo = useBoardStore((s) => s.undo);
   const redo = useBoardStore((s) => s.redo);
@@ -27,53 +48,146 @@ export function App() {
   const createNoteAt = useNotesStore((s) => s.createNoteAt);
   const deleteNote = useNotesStore((s) => s.deleteNote);
 
-  // Global keyboard shortcuts (strictly guarded while typing or dragging)
+  // Startup orphan cleanup & shared z-order renormalization if needed
+  useEffect(() => {
+    const notes = useNotesStore.getState().notes;
+    const photos = usePhotosStore.getState().photos;
+    if (shouldRenormalizeZ([...notes, ...photos])) {
+      const map = computeRenormalizedZMap(notes, photos);
+      useNotesStore.getState().renormalizeZIndices(map);
+      usePhotosStore.getState().renormalizeZIndices(map);
+    }
+    void usePhotosStore.getState().runStartupOrphanCleanup();
+  }, []);
+
+  // Window-level image drag-and-drop & clipboard image paste
+  useEffect(() => {
+    const onDragOver = (e: DragEvent) => {
+      e.preventDefault();
+    };
+
+    const onDrop = (e: DragEvent) => {
+      e.preventDefault();
+      if (!e.dataTransfer?.files?.length) return;
+      const imageFiles = Array.from(e.dataTransfer.files).filter((f) =>
+        f.type.startsWith('image/')
+      );
+      if (imageFiles.length > 0) {
+        void handlePhotoFileBatch(imageFiles);
+      }
+    };
+
+    const onPaste = (e: ClipboardEvent) => {
+      const notesState = useNotesStore.getState();
+      const photosState = usePhotosStore.getState();
+      if (
+        notesState.editingNoteId !== null ||
+        photosState.editingCaptionPhotoId !== null ||
+        isEditableTarget(e.target)
+      ) {
+        return;
+      }
+
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      const pastedImages: File[] = [];
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (item.kind === 'file' && item.type.startsWith('image/')) {
+          const f = item.getAsFile();
+          if (f) pastedImages.push(f);
+        }
+      }
+      if (pastedImages.length > 0) {
+        e.preventDefault();
+        void handlePhotoFileBatch(pastedImages);
+      }
+    };
+
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('drop', onDrop);
+    window.addEventListener('paste', onPaste);
+    return () => {
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('drop', onDrop);
+      window.removeEventListener('paste', onPaste);
+    };
+  }, []);
+
+  // Global keyboard shortcuts (strictly guarded while typing, editing, confirming, or dragging)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const isTypingInInput = Boolean(
-        target &&
-          (target.tagName === 'INPUT' ||
-            target.tagName === 'TEXTAREA' ||
-            target.tagName === 'SELECT' ||
-            target.isContentEditable ||
-            Boolean(target.closest('[contenteditable="true"]')))
-      );
+      const isTypingInInput = isEditableTarget(e.target);
+      const notesState = useNotesStore.getState();
+      const photosState = usePhotosStore.getState();
 
-      if (useNotesStore.getState().editingNoteId !== null || isTypingInInput) {
+      if (
+        notesState.editingNoteId !== null ||
+        photosState.editingCaptionPhotoId !== null ||
+        photosState.confirmDeletePhotoId !== null ||
+        isTypingInInput
+      ) {
         return;
       }
 
       const isDragging =
         useBoardStore.getState().draggingHandle !== null ||
-        useNotesStore.getState().draggingNoteId !== null;
+        notesState.draggingNoteId !== null ||
+        photosState.draggingPhotoId !== null ||
+        photosState.resizingPhotoId !== null;
 
       const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.key.toLowerCase() === 'z') {
+      const key = e.key;
+
+      // Arrow keys move selected photo cleanly without moving the camera
+      if (
+        !mod &&
+        !e.altKey &&
+        !isDragging &&
+        photosState.selectedPhotoId &&
+        (key === 'ArrowUp' ||
+          key === 'ArrowDown' ||
+          key === 'ArrowLeft' ||
+          key === 'ArrowRight')
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        const step = e.shiftKey ? 0.5 : 0.1;
+        const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0;
+        const dy = key === 'ArrowUp' ? step : key === 'ArrowDown' ? -step : 0;
+        photosState.nudgeSelectedPhoto(dx, dy, useBoardStore.getState().bounds);
+        return;
+      }
+
+      if (mod && key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) {
           redo();
         } else {
           undo();
         }
-      } else if (mod && e.key.toLowerCase() === 'y') {
+      } else if (mod && key.toLowerCase() === 'y') {
         e.preventDefault();
         redo();
-      } else if (e.key.toLowerCase() === 'g' && !mod && !e.altKey) {
+      } else if (key.toLowerCase() === 'g' && !mod && !e.altKey) {
         toggleGrid();
-      } else if (e.key.toLowerCase() === 'n' && !mod && !e.altKey && !isDragging) {
+      } else if (key.toLowerCase() === 'n' && !mod && !e.altKey && !isDragging) {
         e.preventDefault();
+        photosState.selectPhoto(null);
         const getCenter = useCameraStore.getState().getBoardCenterPoint;
         const center = getCenter ? getCenter() : { x: 0, y: 0 };
         const currentBounds = useBoardStore.getState().bounds;
         createNoteAt(center?.x ?? 0, center?.y ?? 0, currentBounds);
-      } else if (e.key.toLowerCase() === 'z' && !mod && !e.altKey) {
-        const notesState = useNotesStore.getState();
+      } else if (key.toLowerCase() === 'p' && !mod && !e.altKey && !isDragging) {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent('beboard:open-photo-picker'));
+      } else if (key.toLowerCase() === 'z' && !mod && !e.altKey) {
         const camState = useCameraStore.getState();
+        const selectedTargetId = notesState.selectedNoteId ?? photosState.selectedPhotoId;
         if (
           shouldTriggerNoteZoomShortcut({
             editingNoteId: notesState.editingNoteId,
-            selectedNoteId: notesState.selectedNoteId,
+            selectedNoteId: selectedTargetId,
             isTypingInInput,
             isColorPopoverOpen: notesState.isColorPopoverOpen,
             isViewsOpen: camState.isViewsOpen,
@@ -81,29 +195,48 @@ export function App() {
             hasModifier: mod || e.altKey,
           })
         ) {
-          const targetNote = notesState.notes.find(
-            (n) => n.id === notesState.selectedNoteId
-          );
-          if (targetNote) {
-            e.preventDefault();
-            const dims = getNoteDimensions(targetNote.noteSize);
-            camState.zoomToNote(
-              targetNote.x,
-              targetNote.y,
-              dims.width,
-              dims.height,
-              targetNote.rotation
+          if (notesState.selectedNoteId) {
+            const targetNote = notesState.notes.find(
+              (n) => n.id === notesState.selectedNoteId
             );
+            if (targetNote) {
+              e.preventDefault();
+              const dims = getNoteDimensions(targetNote.noteSize);
+              camState.zoomToNote(
+                targetNote.x,
+                targetNote.y,
+                dims.width,
+                dims.height,
+                targetNote.rotation
+              );
+            }
+          } else if (photosState.selectedPhotoId) {
+            const targetPhoto = photosState.photos.find(
+              (p) => p.id === photosState.selectedPhotoId
+            );
+            if (targetPhoto) {
+              e.preventDefault();
+              const dims = getPhotoDimensions(targetPhoto.width, targetPhoto.aspect);
+              camState.zoomToNote(
+                targetPhoto.x,
+                targetPhoto.y,
+                dims.width,
+                dims.height,
+                targetPhoto.rotation
+              );
+            }
           }
         }
-      } else if (e.key === 'Delete' && !mod && !e.altKey && !isDragging) {
-        const selectedId = useNotesStore.getState().selectedNoteId;
-        if (selectedId) {
+      } else if (key === 'Delete' && !mod && !e.altKey && !isDragging) {
+        if (photosState.selectedPhotoId) {
           e.preventDefault();
-          deleteNote(selectedId);
+          photosState.requestDeleteConfirm(photosState.selectedPhotoId);
+        } else if (notesState.selectedNoteId) {
+          e.preventDefault();
+          deleteNote(notesState.selectedNoteId);
         }
-      } else if (!mod && !e.altKey && PRESET_SHORTCUTS[e.key] && !isDragging) {
-        selectPreset(PRESET_SHORTCUTS[e.key]);
+      } else if (!mod && !e.altKey && PRESET_SHORTCUTS[key] && !isDragging) {
+        selectPreset(PRESET_SHORTCUTS[key]);
       }
     };
 
@@ -117,6 +250,9 @@ export function App() {
       <Toolbar />
       <SizePanel />
       <NoteEditorOverlay />
+      <PhotoCaptionOverlay />
+      <PhotoDeleteDialog />
+      <PhotoStatusToast />
     </main>
   );
 }
