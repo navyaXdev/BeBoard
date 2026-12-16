@@ -4,6 +4,7 @@ import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useDrawingsStore } from '../../store/useDrawingsStore';
+import { isBoardItemInertForDrawTool } from '../../types/drawing';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
@@ -417,8 +418,8 @@ export function ConnectedRope({
 
   const handleHitPointerDown = (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
-    if (useDrawingsStore.getState().activeTool !== null) {
-      e.stopPropagation();
+    const drawState = useDrawingsStore.getState();
+    if (isBoardItemInertForDrawTool(drawState.activeTool, drawState.spacePanActive)) {
       return;
     }
 
@@ -448,6 +449,7 @@ export function ConnectedRope({
     }
 
     e.stopPropagation();
+    drawState.selectAnnotation(null);
     selectNote(null);
     selectPhoto(null);
     selectDocument(null);

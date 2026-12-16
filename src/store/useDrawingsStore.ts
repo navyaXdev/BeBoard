@@ -44,6 +44,24 @@ import {
 } from '../types/drawing';
 import { moveAnnotationsGroupWithinBounds } from '../utils/annotationGeometry';
 import {
+  addDrawRecentColor,
+  loadDrawRecentColors,
+  saveDrawRecentColors,
+} from '../utils/drawColors';
+import {
+  type CopiedAnnotationStyle,
+  DEFAULT_DRAW_UI_PERSISTED,
+  type DrawUiPersistedDefaults,
+  applyStyleToAnnotation,
+  computeEscapeInDockResult,
+  computeNextToggleToolState,
+  extractAnnotationPrimaryColor,
+  extractStyleFromAnnotation,
+  loadDrawUiFromStorage,
+  resolveDrawToolSelectionState,
+  saveDrawUiToStorage,
+} from '../utils/drawToolState';
+import {
   type BoardAttachableTarget,
   syncBoundArrows,
 } from '../utils/snapEngine';
@@ -501,10 +519,21 @@ interface DrawingsStoreState {
   future: BoardAnnotation[][];
   parsedOk: boolean;
 
+  isDockOpen: boolean;
   activeTool: DrawingTool | null;
+  previousTool: DrawingTool | null;
+  activeBrush: FreehandTool;
+  panelOpen: boolean;
+  mobileSheetOpen: boolean;
+  spacePanActive: boolean;
+  isShortcutsDialogOpen: boolean;
+  copiedStyle: CopiedAnnotationStyle | null;
+  recentDrawColors: string[];
+
   activeColor: string;
   activeFillColor: string | null;
   activeSize: number;
+  activeOpacity: number;
   eraserSizePreset: EraserSizePreset;
   arrowHeadStyle: ArrowHeadStyle;
   arrowStartHead: ArrowEndpointCap;
@@ -527,10 +556,31 @@ interface DrawingsStoreState {
   annotationContextMenu: AnnotationContextMenuState | null;
   statusMessage: string | null;
 
+  openDock: (initialTool?: DrawingTool) => void;
+  closeDock: () => void;
+  toggleDock: () => void;
+  setPanelOpen: (open: boolean) => void;
+  setMobileSheetOpen: (open: boolean) => void;
+  setActiveBrush: (brush: FreehandTool) => void;
+  setSpacePanActive: (active: boolean) => void;
+  setShortcutsDialogOpen: (open: boolean) => void;
+
   setActiveTool: (tool: DrawingTool | null) => void;
+  toggleHandTool: () => void;
+  toggleEraserTool: () => void;
+  applySampledColor: (hex: string) => void;
+  pickColorFromAnnotation: (id: string) => boolean;
+  recordDrawCustomColor: (hex: string) => void;
+  setStatusMessage: (msg: string | null) => void;
+
+  copySelectedStyle: () => boolean;
+  pasteStyleToSelected: () => boolean;
+  handleDockEscape: (hasOpenDockMenu: boolean) => string;
+
   setActiveColor: (color: string) => void;
   setActiveFillColor: (color: string | null) => void;
   setActiveSize: (size: number) => void;
+  setActiveOpacity: (opacity: number) => void;
   setEraserSizePreset: (preset: EraserSizePreset) => void;
   setArrowHeadStyle: (style: ArrowHeadStyle) => void;
   setArrowStyleConfig: (patch: {
@@ -597,6 +647,33 @@ interface DrawingsStoreState {
 }
 
 const initialLoad = loadDrawingsFromStorage();
+const initialUi = loadDrawUiFromStorage();
+const initialRecentColors = loadDrawRecentColors();
+
+function persistDrawUiSnapshot(state: DrawingsStoreState): void {
+  const payload: DrawUiPersistedDefaults = {
+    panelOpen: state.panelOpen,
+    activeBrush: state.activeBrush,
+    activeColor: state.activeColor,
+    activeFillColor: state.activeFillColor,
+    activeSize: state.activeSize,
+    activeOpacity: state.activeOpacity,
+    eraserSizePreset: state.eraserSizePreset,
+    arrowStartHead: state.arrowStartHead,
+    arrowEndHead: state.arrowEndHead,
+    arrowRouteStyle: state.arrowRouteStyle,
+    arrowLineStyle: state.arrowLineStyle,
+    textFontFamily: state.textFontFamily,
+    textSizePreset: state.textSizePreset,
+    textBold: state.textBold,
+    textItalic: state.textItalic,
+    textAlign: state.textAlign,
+    textBgStyle: state.textBgStyle,
+    gridSnapEnabled: state.gridSnapEnabled,
+    toolLocked: state.toolLocked,
+  };
+  saveDrawUiToStorage(payload);
+}
 
 export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
   annotations: initialLoad.annotations,
@@ -604,24 +681,36 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
   future: [],
   parsedOk: initialLoad.parsedOk,
 
+  // dockOpen is NEVER persisted; reload always starts closed
+  isDockOpen: false,
   activeTool: null,
-  activeColor: DRAWING_TOOL_CONFIG.chalk.defaultColor,
-  activeFillColor: null,
-  activeSize: DRAWING_THICKNESS_PRESETS[1].size,
-  eraserSizePreset: 'medium',
-  arrowHeadStyle: 'filled',
-  arrowStartHead: 'none',
-  arrowEndHead: 'filled',
-  arrowRouteStyle: 'straight',
-  arrowLineStyle: 'solid',
-  textFontFamily: 'caveat',
-  textSizePreset: 'm',
-  textBold: false,
-  textItalic: false,
-  textAlign: 'left',
-  textBgStyle: 'paper',
-  gridSnapEnabled: false,
-  toolLocked: false,
+  previousTool: null,
+  activeBrush: initialUi.activeBrush,
+  panelOpen: initialUi.panelOpen,
+  mobileSheetOpen: false,
+  spacePanActive: false,
+  isShortcutsDialogOpen: false,
+  copiedStyle: null,
+  recentDrawColors: initialRecentColors,
+
+  activeColor: initialUi.activeColor,
+  activeFillColor: initialUi.activeFillColor,
+  activeSize: initialUi.activeSize,
+  activeOpacity: initialUi.activeOpacity,
+  eraserSizePreset: initialUi.eraserSizePreset,
+  arrowHeadStyle: initialUi.arrowEndHead === 'open' ? 'open' : 'filled',
+  arrowStartHead: initialUi.arrowStartHead,
+  arrowEndHead: initialUi.arrowEndHead,
+  arrowRouteStyle: initialUi.arrowRouteStyle,
+  arrowLineStyle: initialUi.arrowLineStyle,
+  textFontFamily: initialUi.textFontFamily,
+  textSizePreset: initialUi.textSizePreset,
+  textBold: initialUi.textBold,
+  textItalic: initialUi.textItalic,
+  textAlign: initialUi.textAlign,
+  textBgStyle: initialUi.textBgStyle,
+  gridSnapEnabled: initialUi.gridSnapEnabled,
+  toolLocked: initialUi.toolLocked,
 
   isDrawing: false,
   selectedAnnotationIds: [],
@@ -630,30 +719,259 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
   annotationContextMenu: null,
   statusMessage: null,
 
-  setActiveTool: (tool) =>
-    set((s) => ({
-      activeTool: tool,
+  openDock: (initialTool) => {
+    const s = get();
+    const targetTool = initialTool ?? 'select';
+    const nextBrush =
+      targetTool === 'pen' || targetTool === 'pencil' || targetTool === 'chalk'
+        ? targetTool
+        : s.activeBrush;
+    set({
+      isDockOpen: true,
+      activeTool: targetTool,
+      previousTool: null,
+      activeBrush: nextBrush,
+      spacePanActive: false,
       isDrawing: false,
       annotationContextMenu: null,
-      selectedAnnotationIds: tool === 'select' ? s.selectedAnnotationIds : [],
-      editingTextBoxId: tool === null ? null : s.editingTextBoxId,
-    })),
+      selectedAnnotationIds:
+        targetTool === 'select' || targetTool === 'eyedropper' || targetTool === 'hand'
+          ? s.selectedAnnotationIds
+          : [],
+    });
+    if (nextBrush !== s.activeBrush) {
+      persistDrawUiSnapshot(get());
+    }
+  },
 
-  setActiveColor: (color) =>
-    set({ activeColor: normalizeDrawingColor(color) }),
+  closeDock: () => {
+    const s = get();
+    if (s.editingTextBoxId !== null) {
+      s.finishEditingTextBox(s.editingTextBoxId);
+    }
+    set({
+      isDockOpen: false,
+      activeTool: null,
+      previousTool: null,
+      isDrawing: false,
+      spacePanActive: false,
+      mobileSheetOpen: false,
+      isShortcutsDialogOpen: false,
+      annotationContextMenu: null,
+      editingTextBoxId: null,
+      editingTextSnapshotBefore: null,
+    });
+  },
 
-  setActiveFillColor: (color) =>
-    set({ activeFillColor: normalizeOptionalColor(color) }),
+  toggleDock: () => {
+    const s = get();
+    if (s.isDockOpen) {
+      s.closeDock();
+    } else {
+      s.openDock('select');
+    }
+  },
 
-  setActiveSize: (size) =>
-    set({ activeSize: clampStrokeSize(size) }),
+  setPanelOpen: (open) => {
+    set({ panelOpen: open });
+    persistDrawUiSnapshot(get());
+  },
 
-  setEraserSizePreset: (preset) => set({ eraserSizePreset: preset }),
+  setMobileSheetOpen: (open) => set({ mobileSheetOpen: open }),
 
-  setArrowHeadStyle: (style) =>
-    set({ arrowHeadStyle: style, arrowEndHead: style }),
+  setActiveBrush: (brush) => {
+    set((s) => ({
+      activeBrush: brush,
+      activeTool:
+        s.activeTool === 'pen' || s.activeTool === 'pencil' || s.activeTool === 'chalk'
+          ? brush
+          : s.activeTool,
+    }));
+    persistDrawUiSnapshot(get());
+  },
 
-  setArrowStyleConfig: (patch) =>
+  setSpacePanActive: (active) => set({ spacePanActive: active }),
+
+  setShortcutsDialogOpen: (open) => set({ isShortcutsDialogOpen: open }),
+
+  setActiveTool: (tool) => {
+    const s = get();
+    if (tool === null) {
+      s.closeDock();
+      return;
+    }
+    const resolved = resolveDrawToolSelectionState({
+      requestedTool: tool,
+      currentTool: s.activeTool,
+      previousTool: s.previousTool,
+      activeBrush: s.activeBrush,
+    });
+    const keepSelection =
+      resolved.nextTool === 'select' ||
+      resolved.nextTool === 'eyedropper' ||
+      resolved.nextTool === 'hand';
+    set({
+      isDockOpen: true,
+      activeTool: resolved.nextTool,
+      previousTool: resolved.nextPrevious,
+      activeBrush: resolved.nextBrush,
+      isDrawing: false,
+      annotationContextMenu: null,
+      selectedAnnotationIds: keepSelection ? s.selectedAnnotationIds : [],
+    });
+    if (resolved.nextBrush !== s.activeBrush) {
+      persistDrawUiSnapshot(get());
+    }
+  },
+
+  toggleHandTool: () => {
+    const s = get();
+    const res = computeNextToggleToolState({
+      currentTool: s.activeTool,
+      previousTool: s.previousTool,
+      targetToggle: 'hand',
+    });
+    set({
+      isDockOpen: true,
+      activeTool: res.nextTool,
+      previousTool: res.nextPrevious,
+      isDrawing: false,
+      annotationContextMenu: null,
+    });
+  },
+
+  toggleEraserTool: () => {
+    const s = get();
+    const res = computeNextToggleToolState({
+      currentTool: s.activeTool,
+      previousTool: s.previousTool,
+      targetToggle: 'eraser',
+    });
+    set({
+      isDockOpen: true,
+      activeTool: res.nextTool,
+      previousTool: res.nextPrevious,
+      isDrawing: false,
+      annotationContextMenu: null,
+    });
+  },
+
+  applySampledColor: (hex) => {
+    const norm = normalizeDrawingColor(hex);
+    const s = get();
+    if (s.selectedAnnotationIds.length > 0) {
+      s.updateSelectedAnnotations((prev) =>
+        prev.kind === 'shape' ? { ...prev, strokeColor: norm } : { ...prev, color: norm }
+      );
+    }
+    const restored =
+      s.previousTool && s.previousTool !== 'eyedropper' ? s.previousTool : 'select';
+    set({
+      activeColor: norm,
+      activeTool: restored,
+      previousTool: null,
+      statusMessage: null,
+    });
+    persistDrawUiSnapshot(get());
+  },
+
+  pickColorFromAnnotation: (id) => {
+    const s = get();
+    const target = s.annotations.find((a) => a.id === id);
+    if (!target) return false;
+    s.applySampledColor(extractAnnotationPrimaryColor(target));
+    return true;
+  },
+
+  recordDrawCustomColor: (hex) => {
+    const next = addDrawRecentColor(get().recentDrawColors, hex);
+    saveDrawRecentColors(next);
+    set({ recentDrawColors: next });
+  },
+
+  setStatusMessage: (msg) => set({ statusMessage: msg }),
+
+  copySelectedStyle: () => {
+    const s = get();
+    const primaryId = selectPrimaryAnnotationId(s);
+    const primary = primaryId
+      ? s.annotations.find((a) => a.id === primaryId) ?? null
+      : null;
+    if (!primary) return false;
+    set({ copiedStyle: extractStyleFromAnnotation(primary) });
+    return true;
+  },
+
+  pasteStyleToSelected: () => {
+    const s = get();
+    if (!s.copiedStyle || s.selectedAnnotationIds.length === 0) return false;
+    const style = s.copiedStyle;
+    return s.updateSelectedAnnotations((prev) => applyStyleToAnnotation(prev, style));
+  },
+
+  handleDockEscape: (hasOpenDockMenu) => {
+    const s = get();
+    const res = computeEscapeInDockResult({
+      dockOpen: s.isDockOpen,
+      isDrawing: s.isDrawing,
+      isShortcutsDialogOpen: s.isShortcutsDialogOpen,
+      hasOpenContextMenu: s.annotationContextMenu !== null,
+      hasOpenDockMenu,
+      mobileSheetOpen: s.mobileSheetOpen,
+      activeTool: s.activeTool,
+      previousTool: s.previousTool,
+      selectedCount: s.selectedAnnotationIds.length,
+    });
+    if (res.action === 'closeShortcuts') {
+      set({ isShortcutsDialogOpen: false });
+    } else if (res.action === 'cancelGesture') {
+      set({ isDrawing: false });
+    } else if (res.action === 'closeContextMenu') {
+      set({ annotationContextMenu: null });
+    } else if (res.action === 'closeMobileSheet') {
+      set({ mobileSheetOpen: false });
+    } else if (res.action === 'restoreTool' || res.action === 'returnToSelect') {
+      set({ activeTool: res.nextTool, previousTool: res.nextPreviousTool });
+    } else if (res.action === 'deselect') {
+      set({ selectedAnnotationIds: [] });
+    }
+    return res.action;
+  },
+
+  setActiveColor: (color) => {
+    set({ activeColor: normalizeDrawingColor(color) });
+    persistDrawUiSnapshot(get());
+  },
+
+  setActiveFillColor: (color) => {
+    set({ activeFillColor: normalizeOptionalColor(color) });
+    persistDrawUiSnapshot(get());
+  },
+
+  setActiveSize: (size) => {
+    set({ activeSize: clampStrokeSize(size) });
+    persistDrawUiSnapshot(get());
+  },
+
+  setActiveOpacity: (opacity) => {
+    const clamped = Number.isFinite(opacity)
+      ? Math.max(0.1, Math.min(1, opacity))
+      : DEFAULT_DRAW_UI_PERSISTED.activeOpacity;
+    set({ activeOpacity: clamped });
+    persistDrawUiSnapshot(get());
+  },
+
+  setEraserSizePreset: (preset) => {
+    set({ eraserSizePreset: preset });
+    persistDrawUiSnapshot(get());
+  },
+
+  setArrowHeadStyle: (style) => {
+    set({ arrowHeadStyle: style, arrowEndHead: style });
+    persistDrawUiSnapshot(get());
+  },
+
+  setArrowStyleConfig: (patch) => {
     set((s) => {
       const nextEnd = patch.endHead ?? s.arrowEndHead;
       return {
@@ -663,16 +981,42 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
         arrowEndHead: nextEnd,
         arrowHeadStyle: nextEnd === 'open' ? 'open' : 'filled',
       };
-    }),
+    });
+    persistDrawUiSnapshot(get());
+  },
 
-  setTextFontFamily: (family) => set({ textFontFamily: family }),
-  setTextSizePreset: (size) => set({ textSizePreset: size }),
-  setTextBold: (bold) => set({ textBold: bold }),
-  setTextItalic: (italic) => set({ textItalic: italic }),
-  setTextAlign: (align) => set({ textAlign: align }),
-  setTextBgStyle: (style) => set({ textBgStyle: style }),
-  setGridSnapEnabled: (enabled) => set({ gridSnapEnabled: enabled }),
-  setToolLocked: (locked) => set({ toolLocked: locked }),
+  setTextFontFamily: (family) => {
+    set({ textFontFamily: family });
+    persistDrawUiSnapshot(get());
+  },
+  setTextSizePreset: (size) => {
+    set({ textSizePreset: size });
+    persistDrawUiSnapshot(get());
+  },
+  setTextBold: (bold) => {
+    set({ textBold: bold });
+    persistDrawUiSnapshot(get());
+  },
+  setTextItalic: (italic) => {
+    set({ textItalic: italic });
+    persistDrawUiSnapshot(get());
+  },
+  setTextAlign: (align) => {
+    set({ textAlign: align });
+    persistDrawUiSnapshot(get());
+  },
+  setTextBgStyle: (style) => {
+    set({ textBgStyle: style });
+    persistDrawUiSnapshot(get());
+  },
+  setGridSnapEnabled: (enabled) => {
+    set({ gridSnapEnabled: enabled });
+    persistDrawUiSnapshot(get());
+  },
+  setToolLocked: (locked) => {
+    set({ toolLocked: locked });
+    persistDrawUiSnapshot(get());
+  },
 
   setIsDrawing: (drawing) => set({ isDrawing: drawing }),
 

@@ -6,6 +6,7 @@ import { Copy, Eye, MessageSquare, Trash2, ZoomIn } from 'lucide-react';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
 import { useDrawingsStore } from '../../store/useDrawingsStore';
+import { isBoardItemInertForDrawTool } from '../../types/drawing';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
 import { useViewerStore } from '../../store/useViewerStore';
@@ -238,8 +239,8 @@ export function PinnedPhoto({
   const handleBodyPointerDown = (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     if (useViewerStore.getState().activeViewer !== null) return;
-    if (useDrawingsStore.getState().activeTool !== null) {
-      e.stopPropagation();
+    const drawState = useDrawingsStore.getState();
+    if (isBoardItemInertForDrawTool(drawState.activeTool, drawState.spacePanActive)) {
       return;
     }
     const boardDragging = useBoardStore.getState().draggingHandle;
@@ -254,6 +255,9 @@ export function PinnedPhoto({
     }
 
     e.stopPropagation();
+    if (drawState.selectedAnnotationIds.length > 0) {
+      drawState.selectAnnotation(null);
+    }
     downPosRef.current = { x: e.clientX, y: e.clientY };
 
     let offsetX = 0;
@@ -267,10 +271,11 @@ export function PinnedPhoto({
   };
 
   const openPhotoViewer = () => {
+    const drawState = useDrawingsStore.getState();
     if (
       isEditingCaption ||
       useViewerStore.getState().activeViewer !== null ||
-      useDrawingsStore.getState().activeTool !== null ||
+      isBoardItemInertForDrawTool(drawState.activeTool, drawState.spacePanActive) ||
       useRopesStore.getState().ropeMode ||
       useBoardStore.getState().draggingHandle !== null ||
       usePhotosStore.getState().draggingPhotoId !== null ||
@@ -291,6 +296,10 @@ export function PinnedPhoto({
   };
 
   const handleBodyPointerUp = (e: ThreeEvent<PointerEvent>) => {
+    const drawState = useDrawingsStore.getState();
+    if (isBoardItemInertForDrawTool(drawState.activeTool, drawState.spacePanActive)) {
+      return;
+    }
     e.stopPropagation();
     const down = downPosRef.current;
     downPosRef.current = null;
@@ -314,6 +323,10 @@ export function PinnedPhoto({
   };
 
   const handleDoubleClick = (e: ThreeEvent<MouseEvent>) => {
+    const drawState = useDrawingsStore.getState();
+    if (isBoardItemInertForDrawTool(drawState.activeTool, drawState.spacePanActive)) {
+      return;
+    }
     e.stopPropagation();
     openPhotoViewer();
   };
@@ -321,6 +334,10 @@ export function PinnedPhoto({
   const handleCornerDown = (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     if (useViewerStore.getState().activeViewer !== null) return;
+    const drawState = useDrawingsStore.getState();
+    if (isBoardItemInertForDrawTool(drawState.activeTool, drawState.spacePanActive)) {
+      return;
+    }
     if (
       !canInteractWithPhotoCornerHandle({
         isSelected,

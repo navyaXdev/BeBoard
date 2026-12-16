@@ -30,12 +30,20 @@ export function InvestigationBoard() {
   const selectedDocumentId = useDocumentsStore((s) => s.selectedDocumentId);
   const selectDocument = useDocumentsStore((s) => s.selectDocument);
   const activeDrawTool = useDrawingsStore((s) => s.activeTool);
+  const spacePanActive = useDrawingsStore((s) => s.spacePanActive);
+
+  const boardCursorClass =
+    spacePanActive || activeDrawTool === 'hand'
+      ? 'cursor-grab active:cursor-grabbing'
+      : activeDrawTool !== null && activeDrawTool !== 'select'
+        ? 'cursor-crosshair'
+        : '';
 
   return (
     <div
       className={[
         'relative h-full w-full',
-        activeDrawTool !== null ? 'cursor-crosshair' : '',
+        boardCursorClass,
       ].join(' ')}
     >
       <Canvas
@@ -52,6 +60,7 @@ export function InvestigationBoard() {
           clearSelection();
           clearPhotoSelection();
           clearDocumentSelection();
+          useDrawingsStore.getState().selectAnnotation(null);
           const ropesState = useRopesStore.getState();
           ropesState.selectRope(null);
           if (ropesState.ropeMode && ropesState.pendingFrom) {

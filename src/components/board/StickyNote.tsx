@@ -6,6 +6,7 @@ import { Eye, Pencil, Trash2, ZoomIn } from 'lucide-react';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
 import { useDrawingsStore } from '../../store/useDrawingsStore';
+import { isBoardItemInertForDrawTool } from '../../types/drawing';
 import { useNotesStore } from '../../store/useNotesStore';
 import { useRopesStore } from '../../store/useRopesStore';
 import { useViewerStore } from '../../store/useViewerStore';
@@ -266,10 +267,11 @@ export function StickyNote({
 
   const openNoteViewerRef = useRef<() => void>(() => {});
   openNoteViewerRef.current = () => {
+    const drawState = useDrawingsStore.getState();
     if (
       isEditing ||
       useViewerStore.getState().activeViewer !== null ||
-      useDrawingsStore.getState().activeTool !== null ||
+      isBoardItemInertForDrawTool(drawState.activeTool, drawState.spacePanActive) ||
       useNotesStore.getState().editingNoteId !== null ||
       useRopesStore.getState().ropeMode ||
       useBoardStore.getState().draggingHandle !== null ||
@@ -315,13 +317,16 @@ export function StickyNote({
   const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     if (useViewerStore.getState().activeViewer !== null) return;
-    if (useDrawingsStore.getState().activeTool !== null) {
-      e.stopPropagation();
+    const drawState = useDrawingsStore.getState();
+    if (isBoardItemInertForDrawTool(drawState.activeTool, drawState.spacePanActive)) {
       return;
     }
     if (useBoardStore.getState().draggingHandle !== null) return;
 
     e.stopPropagation();
+    if (drawState.selectedAnnotationIds.length > 0) {
+      drawState.selectAnnotation(null);
+    }
 
     // Mark clicks landing on the note being edited so outside-click detection treats the note itself as INSIDE
     if (isEditing) {
@@ -424,6 +429,10 @@ export function StickyNote({
   };
 
   const handlePointerUp = (e: ThreeEvent<PointerEvent>) => {
+    const drawState = useDrawingsStore.getState();
+    if (isBoardItemInertForDrawTool(drawState.activeTool, drawState.spacePanActive)) {
+      return;
+    }
     e.stopPropagation();
     const down = downPosRef.current;
     downPosRef.current = null;
@@ -447,6 +456,10 @@ export function StickyNote({
   };
 
   const handleDoubleClick = (e: ThreeEvent<MouseEvent>) => {
+    const drawState = useDrawingsStore.getState();
+    if (isBoardItemInertForDrawTool(drawState.activeTool, drawState.spacePanActive)) {
+      return;
+    }
     e.stopPropagation();
     checkboxTapController.cancelAndEdit();
   };

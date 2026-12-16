@@ -19,6 +19,7 @@ import {
 } from '../../store/useDocumentFlipStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useDrawingsStore } from '../../store/useDrawingsStore';
+import { isBoardItemInertForDrawTool } from '../../types/drawing';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
@@ -766,9 +767,10 @@ export function PinnedDocument({
   const hitScale = Math.max(1.85, Math.min(3.4, 2.3 / Math.max(0.45, doc.width * 0.35)));
 
   const openDocumentViewer = () => {
+    const drawState = useDrawingsStore.getState();
     if (
       useViewerStore.getState().activeViewer !== null ||
-      useDrawingsStore.getState().activeTool !== null ||
+      isBoardItemInertForDrawTool(drawState.activeTool, drawState.spacePanActive) ||
       useRopesStore.getState().ropeMode ||
       useBoardStore.getState().draggingHandle !== null ||
       useDocumentsStore.getState().draggingDocumentId !== null ||
@@ -818,8 +820,8 @@ export function PinnedDocument({
   const handleBodyPointerDown = (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     if (useViewerStore.getState().activeViewer !== null) return;
-    if (useDrawingsStore.getState().activeTool !== null) {
-      e.stopPropagation();
+    const drawState = useDrawingsStore.getState();
+    if (isBoardItemInertForDrawTool(drawState.activeTool, drawState.spacePanActive)) {
       return;
     }
     if (
@@ -833,6 +835,9 @@ export function PinnedDocument({
     }
 
     e.stopPropagation();
+    if (drawState.selectedAnnotationIds.length > 0) {
+      drawState.selectAnnotation(null);
+    }
     clickController.handlePointerDown(isSelected);
     downPosRef.current = { x: e.clientX, y: e.clientY };
     let offsetX = 0;
@@ -845,6 +850,10 @@ export function PinnedDocument({
   };
 
   const handleBodyPointerUp = (e: ThreeEvent<PointerEvent>) => {
+    const drawState = useDrawingsStore.getState();
+    if (isBoardItemInertForDrawTool(drawState.activeTool, drawState.spacePanActive)) {
+      return;
+    }
     e.stopPropagation();
     if (useViewerStore.getState().activeViewer !== null) return;
     const down = downPosRef.current;
@@ -855,6 +864,10 @@ export function PinnedDocument({
   };
 
   const handleBodyDoubleClick = (e: ThreeEvent<MouseEvent>) => {
+    const drawState = useDrawingsStore.getState();
+    if (isBoardItemInertForDrawTool(drawState.activeTool, drawState.spacePanActive)) {
+      return;
+    }
     e.stopPropagation();
     clickController.handleNativeDoubleClick();
   };
@@ -862,6 +875,10 @@ export function PinnedDocument({
   const handleCornerDown = (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     if (useViewerStore.getState().activeViewer !== null) return;
+    const drawState = useDrawingsStore.getState();
+    if (isBoardItemInertForDrawTool(drawState.activeTool, drawState.spacePanActive)) {
+      return;
+    }
     if (
       !canInteractWithDocumentCornerHandle({
         isSelected,

@@ -7,12 +7,7 @@ import { useDrawingsStore } from '../../store/useDrawingsStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
-import {
-  BOARD_DEPTH,
-  WALL_GAP,
-  getBoardDimensions,
-} from '../../types/board';
-import { pickTopAnnotation } from '../../utils/annotationHitTest';
+import { BOARD_DEPTH, WALL_GAP, getBoardDimensions } from '../../types/board';
 import { getBoardTextures } from '../../utils/textures';
 
 const TILE_WORLD_SIZE = 4.0;
@@ -65,7 +60,7 @@ export function Board() {
   const focusCameraOnPoint = useBoardStore((s) => s.focusCameraOnPoint);
   const clearNoteSelection = useNotesStore((s) => s.clearSelection);
   const clearDocumentSelection = useDocumentsStore((s) => s.clearDocumentSelection);
-  const { camera, gl } = useThree();
+  const { gl } = useThree();
 
   const { width, height, centerX, centerY } = getBoardDimensions(bounds);
 
@@ -120,24 +115,7 @@ export function Board() {
     clearDocumentSelection();
     usePhotosStore.getState().selectPhoto(null);
     useRopesStore.getState().selectRope(null);
-
-    const drawState = useDrawingsStore.getState();
-    if (drawState.activeTool === null && !useRopesStore.getState().ropeMode) {
-      const dist = camera.position.distanceTo(e.point);
-      const hitTol = Math.max(0.14, Math.min(0.65, dist * 0.016));
-      const hitAnn = pickTopAnnotation(
-        drawState.annotations,
-        e.point.x,
-        e.point.y,
-        hitTol
-      );
-      if (hitAnn) {
-        drawState.setActiveTool('select');
-        drawState.selectAnnotation(hitAnn.id);
-        return;
-      }
-    }
-    drawState.selectAnnotation(null);
+    useDrawingsStore.getState().selectAnnotation(null);
   };
 
   // Mounting cleat bars on the back of the board so deep angles reveal realistic wall attachment

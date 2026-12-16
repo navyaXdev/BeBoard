@@ -163,6 +163,7 @@ export function CameraRig() {
   const resizingDocumentId = useDocumentsStore((s) => s.resizingDocumentId);
   const isRopeDragging = useRopesStore((s) => s.isRopeDragging);
   const activeDrawTool = useDrawingsStore((s) => s.activeTool);
+  const spacePanActive = useDrawingsStore((s) => s.spacePanActive);
   const isDrawingStroke = useDrawingsStore((s) => s.isDrawing);
   const bounds = useBoardStore((s) => s.bounds);
   const cameraCommand = useBoardStore((s) => s.cameraCommand);
@@ -501,7 +502,8 @@ export function CameraRig() {
     }
   });
 
-  const isDrawActive = activeDrawTool !== null;
+  const isDrawActive =
+    activeDrawTool !== null && activeDrawTool !== 'hand' && !spacePanActive;
 
   const mouseButtons = useMemo(() => {
     if (isDrawActive) {

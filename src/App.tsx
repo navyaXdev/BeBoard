@@ -20,7 +20,10 @@ import {
   DocumentStatusToast,
 } from './components/ui/DocumentOverlays';
 import { AnnotationContextMenu } from './components/ui/AnnotationContextMenu';
-import { DrawingStatusToast } from './components/ui/DrawingToolbarPopover';
+import { DrawDock, DrawingStatusToast } from './components/ui/DrawDock';
+import { DrawPropertiesPanel } from './components/ui/DrawPropertiesPanel';
+import { DrawSelectionMiniBar } from './components/ui/DrawSelectionMiniBar';
+import { DrawShortcutsDialog } from './components/ui/DrawShortcutsDialog';
 import { TextBoxEditorOverlay } from './components/ui/TextBoxEditorOverlay';
 import { DocumentViewer } from './components/ui/DocumentViewer';
 import { NoteViewer } from './components/ui/NoteViewer';
@@ -44,24 +47,20 @@ import { getNoteDimensions } from './types/note';
 import { getPhotoDimensions } from './types/photo';
 import { getDocumentStackDimensions } from './utils/documentBounds';
 import { isPdfFilenameOrMime, preparePdfImport } from './utils/pdfLoader';
-import type { CameraPresetId } from './types/camera';
 import {
-  resolveAnnotationShortcutAction,
+  attachTempHandReleaseListeners,
+  isInteractiveFocusElement,
+  isSuspendedBoardKeyWhileDockOpen,
+  resolveDrawShortcut,
+  shouldActivateTempHandOnSpace,
+} from './utils/drawShortcuts';
+import {
   shouldTriggerNoteZoomShortcut,
   shouldTriggerViewShortcut,
 } from './utils/shortcutGuard';
 import { projectItemScreenRect } from './utils/viewerMath';
 import { handlePhotoFileBatch } from './utils/uploadPhotos';
 import { computeRenormalizedZMap, shouldRenormalizeZ } from './utils/zOrder';
-
-const PRESET_SHORTCUTS: Record<string, CameraPresetId> = {
-  '1': 'front',
-  '2': 'angled',
-  '3': 'topDown',
-  '4': 'left',
-  '5': 'right',
-  '6': 'closeUp',
-};
 
 function isEditableTarget(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
@@ -204,6 +203,77 @@ export function App() {
     };
   }, []);
 
+  // Temporary Space -> Hand navigation (never gets stuck across keyup, blur, or tab switch)
+  useEffect(() => {
+    const releaseSpaceHand = () => {
+      if (useDrawingsStore.getState().spacePanActive) {
+        useDrawingsStore.getState().setSpacePanActive(false);
+      }
+    };
+
+    const onSpaceKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== ' ' && e.key !== 'Spacebar') return;
+      const drawingsState = useDrawingsStore.getState();
+      const notesState = useNotesStore.getState();
+      const photosState = usePhotosStore.getState();
+      const docsState = useDocumentsStore.getState();
+      const ropesState = useRopesStore.getState();
+      const viewerState = useViewerStore.getState();
+      const camState = useCameraStore.getState();
+
+      const isDocumentDialogOpen =
+        docsState.isDocumentsDialogOpen ||
+        docsState.pickerSession !== null ||
+        docsState.confirmDeleteStackId !== null ||
+        docsState.confirmDeleteFileId !== null;
+
+      const isDragging =
+        useBoardStore.getState().draggingHandle !== null ||
+        notesState.draggingNoteId !== null ||
+        photosState.draggingPhotoId !== null ||
+        photosState.resizingPhotoId !== null ||
+        docsState.draggingDocumentId !== null ||
+        docsState.resizingDocumentId !== null ||
+        ropesState.isRopeDragging ||
+        drawingsState.isDrawing;
+
+      const shouldActivate = shouldActivateTempHandOnSpace({
+        dockOpen: drawingsState.isDockOpen,
+        key: e.key,
+        repeat: e.repeat,
+        ctrlOrMeta: e.ctrlKey || e.metaKey,
+        altKey: e.altKey,
+        shiftKey: e.shiftKey,
+        isAltGraph: Boolean(e.getModifierState?.('AltGraph')),
+        isViewerOpen: viewerState.activeViewer !== null,
+        isDialogOpen: isDocumentDialogOpen || photosState.confirmDeletePhotoId !== null,
+        isShortcutsDialogOpen: drawingsState.isShortcutsDialogOpen,
+        isTypingInInput: isEditableTarget(e.target),
+        hasOpenEditor:
+          notesState.editingNoteId !== null ||
+          photosState.editingCaptionPhotoId !== null ||
+          ropesState.editingLabelRopeId !== null ||
+          drawingsState.editingTextBoxId !== null,
+        isDragging,
+        isInteractiveFocused: isInteractiveFocusElement(document.activeElement),
+        isMenuOrPopoverOpen:
+          camState.isViewsOpen || drawingsState.annotationContextMenu !== null,
+      });
+
+      if (shouldActivate) {
+        e.preventDefault();
+        drawingsState.setSpacePanActive(true);
+      }
+    };
+
+    window.addEventListener('keydown', onSpaceKeyDown, true);
+    const detachRelease = attachTempHandReleaseListeners(window, document, releaseSpaceHand);
+    return () => {
+      window.removeEventListener('keydown', onSpaceKeyDown, true);
+      detachRelease();
+    };
+  }, []);
+
   // Global keyboard shortcuts (strictly guarded while typing, editing, confirming, or dragging)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -238,6 +308,12 @@ export function App() {
         return;
       }
 
+      if (e.key === 'Escape' && drawingsState.isShortcutsDialogOpen) {
+        e.preventDefault();
+        drawingsState.setShortcutsDialogOpen(false);
+        return;
+      }
+
       if (e.key === 'Escape' && ropesState.ropeMode) {
         e.preventDefault();
         e.stopPropagation();
@@ -246,32 +322,16 @@ export function App() {
         return;
       }
 
-      if (
-        e.key === 'Escape' &&
-        drawingsState.annotationContextMenu !== null
-      ) {
-        e.preventDefault();
-        drawingsState.closeAnnotationContextMenu();
-        return;
-      }
-
+      // Draw Dock Escape chain: cancel gesture -> close context menu -> close mobile sheet -> restore/select -> deselect (NEVER closes Dock)
       if (
         e.key === 'Escape' &&
         !useCameraStore.getState().isViewsOpen &&
-        drawingsState.selectedAnnotationIds.length > 0
+        drawingsState.isDockOpen
       ) {
-        e.preventDefault();
-        drawingsState.selectAnnotation(null);
-        return;
-      }
-
-      if (
-        e.key === 'Escape' &&
-        !useCameraStore.getState().isViewsOpen &&
-        drawingsState.activeTool !== null
-      ) {
-        e.preventDefault();
-        drawingsState.setActiveTool(null);
+        const action = drawingsState.handleDockEscape(false);
+        if (action !== 'none') {
+          e.preventDefault();
+        }
         return;
       }
 
@@ -297,38 +357,106 @@ export function App() {
 
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key;
+      const isAltGraph = Boolean(e.getModifierState?.('AltGraph'));
 
-      const annotationShortcut = resolveAnnotationShortcutAction({
+      const dockAction = resolveDrawShortcut({
+        dockOpen: drawingsState.isDockOpen,
         key,
+        code: e.code,
         ctrlOrMeta: mod,
         altKey: e.altKey,
+        shiftKey: e.shiftKey,
+        isAltGraph,
         isDragging,
         isViewerOpen: viewerState.activeViewer !== null,
-        isDialogOpen: isDocumentDialogOpen,
+        isDialogOpen: isDocumentDialogOpen || photosState.confirmDeletePhotoId !== null,
+        isShortcutsDialogOpen: drawingsState.isShortcutsDialogOpen,
         isTypingInInput,
         hasOpenEditor:
           notesState.editingNoteId !== null ||
           photosState.editingCaptionPhotoId !== null ||
           ropesState.editingLabelRopeId !== null ||
           drawingsState.editingTextBoxId !== null,
-        activeTool: drawingsState.activeTool,
         selectedAnnotationCount: drawingsState.selectedAnnotationIds.length,
-        hasHigherPriorityBoardItemSelection: Boolean(ropesState.selectedRopeId),
+        hasCopiedStyle: drawingsState.copiedStyle !== null,
+        hasHigherPriorityBoardItemSelection: Boolean(
+          ropesState.selectedRopeId ||
+            docsState.selectedDocumentId ||
+            photosState.selectedPhotoId ||
+            notesState.selectedNoteId
+        ),
       });
 
-      if (annotationShortcut === 'duplicateAnnotations') {
+      if (dockAction) {
         e.preventDefault();
-        drawingsState.duplicateSelectedAnnotations(useBoardStore.getState().bounds);
+        switch (dockAction.type) {
+          case 'closeShortcutsDialog':
+            drawingsState.setShortcutsDialogOpen(false);
+            break;
+          case 'toggleShortcutsDialog':
+            drawingsState.setShortcutsDialogOpen(!drawingsState.isShortcutsDialogOpen);
+            break;
+          case 'undoDrawing':
+            drawingsState.undoStroke();
+            break;
+          case 'redoDrawing':
+            drawingsState.redoStroke();
+            break;
+          case 'undoBoardSize':
+            undo();
+            break;
+          case 'redoBoardSize':
+            redo();
+            break;
+          case 'toggleLock':
+            drawingsState.setToolLocked(!drawingsState.toolLocked);
+            break;
+          case 'toggleHand':
+            drawingsState.toggleHandTool();
+            break;
+          case 'toggleEraser':
+            drawingsState.toggleEraserTool();
+            break;
+          case 'selectDockTool': {
+            ropesState.setRopeMode(false);
+            notesState.selectNote(null);
+            photosState.selectPhoto(null);
+            docsState.clearDocumentSelection();
+            ropesState.selectRope(null);
+            if (dockAction.tool === 'draw') {
+              drawingsState.setActiveTool(drawingsState.activeBrush);
+            } else {
+              drawingsState.setActiveTool(dockAction.tool);
+            }
+            break;
+          }
+          case 'openImagePicker':
+            useBoardStore.getState().setSizePanelOpen(false);
+            window.dispatchEvent(new CustomEvent('beboard:open-photo-picker'));
+            break;
+          case 'copyStyle':
+            drawingsState.copySelectedStyle();
+            break;
+          case 'pasteStyle':
+            drawingsState.pasteStyleToSelected();
+            break;
+          case 'duplicateAnnotations':
+            drawingsState.duplicateSelectedAnnotations(useBoardStore.getState().bounds);
+            break;
+          case 'selectAllAnnotations':
+            drawingsState.selectAllAnnotations();
+            break;
+          case 'deleteAnnotations':
+            drawingsState.deleteSelectedAnnotations();
+            break;
+          case 'cameraPreset':
+            selectPreset(dockAction.preset);
+            break;
+        }
         return;
       }
-      if (annotationShortcut === 'selectAllAnnotations') {
-        e.preventDefault();
-        drawingsState.selectAllAnnotations();
-        return;
-      }
-      if (annotationShortcut === 'deleteAnnotations') {
-        e.preventDefault();
-        drawingsState.deleteSelectedAnnotations();
+
+      if (isAltGraph || drawingsState.isShortcutsDialogOpen) {
         return;
       }
 
@@ -356,21 +484,16 @@ export function App() {
         return;
       }
 
-      if (mod && key.toLowerCase() === 'z') {
-        e.preventDefault();
-        if (e.shiftKey) {
-          redo();
-        } else {
-          undo();
-        }
-      } else if (mod && key.toLowerCase() === 'y') {
-        e.preventDefault();
-        redo();
-      } else if (key.toLowerCase() === 'g' && !mod && !e.altKey) {
+      // Suspend conflicting board shortcuts (`R`, `D`, `P`, `1`–`6`) while Draw Dock is open
+      if (isSuspendedBoardKeyWhileDockOpen(key, drawingsState.isDockOpen)) {
+        return;
+      }
+
+      if (key.toLowerCase() === 'g' && !mod && !e.altKey) {
         toggleGrid();
       } else if (key.toLowerCase() === 'n' && !mod && !e.altKey && !isDragging) {
         e.preventDefault();
-        drawingsState.setActiveTool(null);
+        drawingsState.closeDock();
         ropesState.setRopeMode(false);
         ropesState.selectRope(null);
         photosState.selectPhoto(null);
@@ -380,20 +503,20 @@ export function App() {
         createNoteAt(center?.x ?? 0, center?.y ?? 0, currentBounds);
       } else if (key.toLowerCase() === 'p' && !mod && !e.altKey && !isDragging) {
         e.preventDefault();
-        drawingsState.setActiveTool(null);
+        drawingsState.closeDock();
         ropesState.setRopeMode(false);
         ropesState.selectRope(null);
         window.dispatchEvent(new CustomEvent('beboard:open-photo-picker'));
       } else if (key.toLowerCase() === 'r' && !mod && !e.altKey && !isDragging) {
         e.preventDefault();
-        drawingsState.setActiveTool(null);
+        drawingsState.closeDock();
         notesState.selectNote(null);
         photosState.selectPhoto(null);
         docsState.selectDocument(null);
         ropesState.toggleRopeMode();
       } else if (key.toLowerCase() === 'd' && !mod && !e.altKey && !isDragging) {
         e.preventDefault();
-        drawingsState.setActiveTool(null);
+        drawingsState.closeDock();
         ropesState.setRopeMode(false);
         docsState.openDocumentsDialog();
       } else if (
@@ -582,8 +705,6 @@ export function App() {
             }
           }
         }
-      } else if (!mod && !e.altKey && PRESET_SHORTCUTS[key] && !isDragging) {
-        selectPreset(PRESET_SHORTCUTS[key]);
       }
     };
 
@@ -603,6 +724,9 @@ export function App() {
       >
         <InvestigationBoard />
         <Toolbar />
+        <DrawDock />
+        <DrawPropertiesPanel />
+        <DrawSelectionMiniBar />
         <SizePanel />
         <NoteEditorOverlay />
         <PhotoCaptionOverlay />
@@ -617,6 +741,7 @@ export function App() {
         <DocumentStatusToast />
         <TextBoxEditorOverlay />
         <AnnotationContextMenu />
+        <DrawShortcutsDialog />
         <DrawingStatusToast />
       </div>
       {activeViewer?.kind === 'note' && <NoteViewer />}

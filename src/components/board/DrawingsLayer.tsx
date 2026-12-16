@@ -561,6 +561,7 @@ export function DrawingsLayer() {
   );
 
   const activeTool = useDrawingsStore((s) => s.activeTool);
+  const spacePanActive = useDrawingsStore((s) => s.spacePanActive);
   const activeColor = useDrawingsStore((s) => s.activeColor);
   const selectedIds = useDrawingsStore((s) => s.selectedAnnotationIds);
   const editingTextBoxId = useDrawingsStore((s) => s.editingTextBoxId);
@@ -819,7 +820,7 @@ export function DrawingsLayer() {
     return () => {
       cancelLiveInteraction();
     };
-  }, [activeTool, cancelLiveInteraction]);
+  }, [activeTool, spacePanActive, cancelLiveInteraction]);
 
   const projectClientToBoard = useCallback(
     (clientX: number, clientY: number) => {
@@ -1049,7 +1050,7 @@ export function DrawingsLayer() {
       return;
     }
 
-    if (state.activeTool === 'select') {
+    if (state.activeTool === 'select' || state.activeTool === 'eyedropper') {
       const dist = camera.position.distanceTo(new THREE.Vector3(pt.x, pt.y, BOARD_FRONT_Z));
       const hitTol = Math.max(0.14, Math.min(0.65, dist * 0.016));
       const top = pickTopAnnotation(state.annotations, pt.x, pt.y, hitTol);
@@ -1098,7 +1099,7 @@ export function DrawingsLayer() {
   const handleCatchPointerDown = (e: ThreeEvent<PointerEvent>) => {
     const drawState = useDrawingsStore.getState();
     const currentTool = drawState.activeTool;
-    if (!currentTool) return;
+    if (!currentTool || currentTool === 'hand' || drawState.spacePanActive) return;
 
     // Record right-click press origin to distinguish right-drag orbit from stationary context menu tap
     if (e.pointerType === 'mouse' && e.button === 2) {
@@ -1208,6 +1209,25 @@ export function DrawingsLayer() {
       domEl.addEventListener('lostpointercapture', onLostCapture);
     };
 
+    // 0. EYEDROPPER (sample annotation colour only; no pixel reading)
+    if (currentTool === 'eyedropper') {
+      const distToHit = camera.position.distanceTo(
+        new THREE.Vector3(pt.x, pt.y, BOARD_FRONT_Z)
+      );
+      const hitTol = Math.max(0.14, Math.min(0.65, distToHit * 0.016));
+      const hitAnn = pickTopAnnotation(drawState.annotations, pt.x, pt.y, hitTol);
+      if (hitAnn) {
+        drawState.pickColorFromAnnotation(hitAnn.id);
+      } else {
+        drawState.setStatusMessage('Click a drawing to pick its colour');
+      }
+      return;
+    }
+
+    if (drawState.statusMessage) {
+      drawState.clearStatusMessage();
+    }
+
     // 1. FREEHAND (Pen | Pencil | Chalk)
     if (
       currentTool === 'pen' ||
@@ -1216,7 +1236,7 @@ export function DrawingsLayer() {
     ) {
       const strokeWidth = drawState.activeSize;
       const strokeColor = drawState.activeColor;
-      const strokeOpacity = DRAWING_TOOL_CONFIG[currentTool].defaultOpacity;
+      const strokeOpacity = drawState.activeOpacity;
 
       const started = sessionRef.current.start({
         pointerId: activePid,
@@ -1346,6 +1366,7 @@ export function DrawingsLayer() {
     if (isShapeTool(currentTool)) {
       const strokeColor = drawState.activeColor;
       const strokeWidth = drawState.activeSize;
+      const shapeOpacity = drawState.activeOpacity;
       const fillColor = shapeSupportsFill(currentTool)
         ? drawState.activeFillColor
         : null;
@@ -1383,12 +1404,12 @@ export function DrawingsLayer() {
               strokeColor,
               strokeWidth,
               fillColor,
-              opacity: 0.96,
+              opacity: shapeOpacity,
               createdAt: 0,
             },
             strokeColor,
             fillColor,
-            0.92
+            shapeOpacity
           );
         },
         onUp: (_ev, hit) => {
@@ -1412,7 +1433,7 @@ export function DrawingsLayer() {
             strokeColor,
             strokeWidth,
             fillColor,
-            opacity: 0.96,
+            opacity: shapeOpacity,
           });
         },
         onCancel: () => {
@@ -1427,6 +1448,7 @@ export function DrawingsLayer() {
     if (currentTool === 'arrow') {
       const color = drawState.activeColor;
       const strokeWidth = drawState.activeSize;
+      const arrowOpacity = drawState.activeOpacity;
       const headStyle = drawState.arrowHeadStyle;
       const startHead = drawState.arrowStartHead;
       const endHead = drawState.arrowEndHead;
@@ -1489,7 +1511,7 @@ export function DrawingsLayer() {
             endHead,
             routeStyle,
             lineStyle,
-            opacity: 0.94,
+            opacity: arrowOpacity,
             createdAt: 0,
           });
         },
@@ -1530,7 +1552,7 @@ export function DrawingsLayer() {
             endHead,
             routeStyle,
             lineStyle,
-            opacity: 0.96,
+            opacity: arrowOpacity,
             startBinding: startSnap.binding,
             endBinding,
           });
@@ -1606,7 +1628,7 @@ export function DrawingsLayer() {
                 b
               );
 
-          commitTextBox(clamped);
+          commitTextBox({ ...clamped, opacity: drawState.activeOpacity });
         },
         onCancel: () => {
           clearAllPreviews();
@@ -1778,6 +1800,10 @@ export function DrawingsLayer() {
 
       // Empty space -> Shift or plain drag starts Marquee Selection Rectangle (plain click clears selection)
       if (!hitAnn) {
+        useNotesStore.getState().clearSelection();
+        usePhotosStore.getState().clearPhotoSelection();
+        useDocumentsStore.getState().clearDocumentSelection();
+        useRopesStore.getState().selectRope(null);
         lastSelectTapRef.current = null;
         if (!e.shiftKey) {
           useDrawingsStore.getState().selectAnnotation(null);
@@ -1839,10 +1865,19 @@ export function DrawingsLayer() {
 
       // Shift + Click toggles multi-selection cleanly without starting accidental drag
       if (e.shiftKey) {
+        useNotesStore.getState().clearSelection();
+        usePhotosStore.getState().clearPhotoSelection();
+        useDocumentsStore.getState().clearDocumentSelection();
+        useRopesStore.getState().selectRope(null);
         useDrawingsStore.getState().toggleAnnotationSelection(hitAnn.id);
         lastSelectTapRef.current = null;
         return;
       }
+
+      useNotesStore.getState().clearSelection();
+      usePhotosStore.getState().clearPhotoSelection();
+      useDocumentsStore.getState().clearDocumentSelection();
+      useRopesStore.getState().selectRope(null);
 
       // Double-click/tap on a TextBox opens compact inline editor
       const now = performance.now();
@@ -1994,8 +2029,8 @@ export function DrawingsLayer() {
 
   return (
     <group name="board-drawings-layer">
-      {/* Invisible drawing/interaction catch plane active ONLY while a drawing/annotation tool is active */}
-      {activeTool !== null && (
+      {/* Invisible drawing/interaction catch plane active ONLY while a drawing/annotation tool is active (excluded during Hand/Space) */}
+      {activeTool !== null && activeTool !== 'hand' && !spacePanActive && (
         <mesh
           name="drawing-catch-plane"
           position={[centerX, centerY, BOARD_FRONT_Z + 0.0045]}
@@ -2040,8 +2075,8 @@ export function DrawingsLayer() {
           <CommittedTextBoxMesh key={tb.id} textbox={tb} maxAniso={maxAniso} />
         ))}
 
-      {/* Subtle hover indicator in Select mode */}
-      {activeTool === 'select' && hoveredOutlineGeom && (
+      {/* Subtle hover indicator in Select or Eyedropper mode */}
+      {(activeTool === 'select' || activeTool === 'eyedropper') && hoveredOutlineGeom && (
         <lineLoop
           position={[0, 0, SELECTION_OVERLAY_Z - 0.0005]}
           geometry={hoveredOutlineGeom}

@@ -28,7 +28,6 @@ import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
 import { getBoardDimensions } from '../../types/board';
 import { handlePhotoFileBatch } from '../../utils/uploadPhotos';
-import { DrawingToolbarPopover } from './DrawingToolbarPopover';
 import { ViewsPopover } from './ViewsPopover';
 
 interface TooltipState {
@@ -211,13 +210,14 @@ export function Toolbar() {
   const pendingFrom = useRopesStore((s) => s.pendingFrom);
   const toggleRopeMode = useRopesStore((s) => s.toggleRopeMode);
   const setRopeMode = useRopesStore((s) => s.setRopeMode);
-  const activeDrawTool = useDrawingsStore((s) => s.activeTool);
-  const setActiveDrawTool = useDrawingsStore((s) => s.setActiveTool);
+  const isDockOpen = useDrawingsStore((s) => s.isDockOpen);
+  const toggleDrawDock = useDrawingsStore((s) => s.toggleDock);
+  const closeDrawDock = useDrawingsStore((s) => s.closeDock);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const [controlsCollapsed, setControlsCollapsed] = useState(false);
 
   const handleOpenDocuments = () => {
-    setActiveDrawTool(null);
+    closeDrawDock();
     setRopeMode(false);
     selectNote(null);
     selectPhoto(null);
@@ -225,7 +225,7 @@ export function Toolbar() {
   };
 
   const handleAddNote = () => {
-    setActiveDrawTool(null);
+    closeDrawDock();
     setRopeMode(false);
     selectPhoto(null);
     const getCenter = useCameraStore.getState().getBoardCenterPoint;
@@ -235,7 +235,7 @@ export function Toolbar() {
   };
 
   const handleToggleRopeMode = () => {
-    setActiveDrawTool(null);
+    closeDrawDock();
     selectNote(null);
     selectPhoto(null);
     useDocumentsStore.getState().clearDocumentSelection();
@@ -249,7 +249,7 @@ export function Toolbar() {
     selectPhoto(null);
     useDocumentsStore.getState().clearDocumentSelection();
     useRopesStore.getState().selectRope(null);
-    setActiveDrawTool(activeDrawTool ? null : 'chalk');
+    toggleDrawDock();
   };
 
   useEffect(() => {
@@ -418,32 +418,66 @@ export function Toolbar() {
               </span>
 
               <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
-                N / P
+                {isDockOpen ? 'N / 9' : 'N / P'}
               </kbd>
               <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
                 Note / Photo
               </span>
 
-              <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
-                R
-              </kbd>
-              <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
-                Connect items
-              </span>
+              {isDockOpen ? (
+                <>
+                  <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+                    H / Space
+                  </kbd>
+                  <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
+                    Hand move
+                  </span>
 
-              <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
-                D
-              </kbd>
-              <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
-                Documents
-              </span>
+                  <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+                    V..I / 1..0
+                  </kbd>
+                  <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
+                    Draw tools
+                  </span>
 
-              <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
-                [ ]
-              </kbd>
-              <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
-                Flip page
-              </span>
+                  <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+                    Alt+1..6
+                  </kbd>
+                  <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
+                    Camera views
+                  </span>
+
+                  <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+                    ?
+                  </kbd>
+                  <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
+                    Shortcuts list
+                  </span>
+                </>
+              ) : (
+                <>
+                  <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+                    R
+                  </kbd>
+                  <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
+                    Connect items
+                  </span>
+
+                  <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+                    D
+                  </kbd>
+                  <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
+                    Documents
+                  </span>
+
+                  <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+                    [ ]
+                  </kbd>
+                  <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
+                    Flip page
+                  </span>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -454,9 +488,6 @@ export function Toolbar() {
 
       {/* Camera Views & Mouse Mode Paper Popover above the toolbar */}
       <ViewsPopover anchorRef={viewsBtnRef} deckRef={deckRef} />
-
-      {/* Drawing Tools Paper Popover (Pen, Pencil, Chalk) above the toolbar */}
-      <DrawingToolbarPopover anchorRef={drawBtnRef} deckRef={deckRef} />
 
       {/* Bottom aged manila paper control deck (no scrollbars anywhere; wraps below 960px, one row >= 960px) */}
       <div className="pointer-events-none fixed bottom-[12px] min-[960px]:bottom-[20px] left-1/2 z-20 flex w-max max-w-[calc(100vw-24px)] -translate-x-1/2 flex-col items-center gap-1.5">
@@ -548,8 +579,8 @@ export function Toolbar() {
             <ToolbarButton
               onClick={undo}
               disabled={pastCount === 0}
-              tooltip="Undo Size Change"
-              shortcut="Ctrl+Z"
+              tooltip="Undo board size"
+              shortcut={isDockOpen ? undefined : 'Ctrl+Z'}
               onShowTooltip={showTooltip}
               onHideTooltip={hideTooltip}
             >
@@ -559,8 +590,8 @@ export function Toolbar() {
             <ToolbarButton
               onClick={redo}
               disabled={futureCount === 0}
-              tooltip="Redo Size Change"
-              shortcut="Ctrl+Y"
+              tooltip="Redo board size"
+              shortcut={isDockOpen ? undefined : 'Ctrl+Y'}
               onShowTooltip={showTooltip}
               onHideTooltip={hideTooltip}
             >
@@ -634,7 +665,7 @@ export function Toolbar() {
 
             <ToolbarButton
               onClick={() => {
-                setActiveDrawTool(null);
+                closeDrawDock();
                 setRopeMode(false);
                 photoInputRef.current?.click();
               }}
@@ -687,10 +718,9 @@ export function Toolbar() {
               buttonRef={drawBtnRef}
               onClick={handleToggleDrawMode}
               isToggle
-              active={activeDrawTool !== null}
-              expanded={activeDrawTool !== null}
-              hasPopup="dialog"
-              tooltip="Draw on Board (Pen, Pencil, Chalk)"
+              active={isDockOpen}
+              expanded={isDockOpen}
+              tooltip={isDockOpen ? 'Close Draw Dock' : 'Open Draw Dock'}
               label="Draw"
               onShowTooltip={showTooltip}
               onHideTooltip={hideTooltip}

@@ -9,12 +9,14 @@ export type ShapeKind =
   | 'diamond';
 
 export type DrawingTool =
+  | 'hand'
   | 'select'
   | FreehandTool
   | 'eraser'
   | ShapeKind
   | 'arrow'
-  | 'textbox';
+  | 'textbox'
+  | 'eyedropper';
 
 export type AnnotationHandleId =
   | 'nw'
@@ -160,6 +162,9 @@ export type BoardAnnotation =
   | TextAnnotation;
 
 export const DRAWINGS_STORAGE_KEY = 'beboard.drawings.v1';
+export const DRAW_UI_STORAGE_KEY = 'beboard.drawui.v1';
+export const DRAW_RECENT_COLORS_STORAGE_KEY = 'beboard.drawcolors.v1';
+export const BOARD_SURFACE_HEX = '#153125';
 export const MAX_DRAWING_STROKES = 400; // Legacy export preserved for Phase 1 callers
 export const MAX_ANNOTATIONS = 600;
 export const MAX_POINTS_PER_STROKE = 1500;
@@ -244,7 +249,7 @@ export const DRAWING_TOOL_CONFIG: Record<
     id: 'pen',
     label: 'Pen',
     defaultOpacity: 0.96,
-    defaultColor: '#F4F1EA',
+    defaultColor: '#F2F0E6',
   },
   pencil: {
     id: 'pencil',
@@ -256,7 +261,7 @@ export const DRAWING_TOOL_CONFIG: Record<
     id: 'chalk',
     label: 'Chalk',
     defaultOpacity: 0.92,
-    defaultColor: '#F4F1EA',
+    defaultColor: '#F2F0E6',
   },
 };
 
@@ -309,13 +314,27 @@ export const TEXTBOX_SIZE_WORLD_HEIGHT: Record<TextBoxSizePreset, number> = {
 };
 
 export const DRAWING_COLORS: ReadonlyArray<{ id: string; hex: string; label: string }> = [
-  { id: 'chalk-white', hex: '#F4F1EA', label: 'Chalk White' },
-  { id: 'case-yellow', hex: '#E6B84C', label: 'Brass Yellow' },
-  { id: 'stamp-red', hex: '#D95B4E', label: 'Crimson Ink' },
-  { id: 'cobalt-blue', hex: '#5A94CC', label: 'Cobalt Blue' },
-  { id: 'mint-green', hex: '#7CB98C', label: 'Board Mint' },
-  { id: 'charcoal-ink', hex: '#231C16', label: 'Dark Ink' },
+  { id: 'chalk-white', hex: '#F2F0E6', label: 'Chalk White' },
+  { id: 'chalk-yellow', hex: '#F6D860', label: 'Yellow' },
+  { id: 'chalk-pink', hex: '#F29DB8', label: 'Pink' },
+  { id: 'chalk-sky', hex: '#8EC9F2', label: 'Sky' },
+  { id: 'chalk-orange', hex: '#F2A65A', label: 'Orange' },
+  { id: 'chalk-mint', hex: '#A8E0B0', label: 'Mint' },
 ];
+
+/**
+ * Returns true when pinned board items (Notes, Photos, PDFs, Ropes) must stay inert so drawing
+ * creation, erasing, or color-sampling gestures never select or drag them.
+ * Keeps `Select` (and `null`) interactive with items as before.
+ */
+export function isBoardItemInertForDrawTool(
+  tool: DrawingTool | null,
+  spacePanActive = false
+): boolean {
+  if (spacePanActive) return true;
+  if (tool === null || tool === 'select') return false;
+  return true;
+}
 
 export const DRAWING_THICKNESS_PRESETS: ReadonlyArray<{
   id: 'fine' | 'medium' | 'bold';
