@@ -1,6 +1,6 @@
 # Dependencies
 node_modules/
-
+temp/
 # Build output
 dist/
 build/
