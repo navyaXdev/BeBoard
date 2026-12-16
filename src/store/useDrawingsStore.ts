@@ -3,7 +3,11 @@ import { type BoardBounds, DEFAULT_BOUNDS } from '../types/board';
 import {
   type ArrowAnnotation,
   type ArrowBinding,
+  type ArrowEndpointCap,
   type ArrowHeadStyle,
+  type ArrowLineStyle,
+  type ArrowRouteStyle,
+  type ArrowTargetKind,
   type AttachmentAnchorKind,
   type BoardAnnotation,
   DRAWINGS_STORAGE_KEY,
@@ -35,10 +39,18 @@ import {
   isFreehandStroke,
   normalizeDrawingColor,
   normalizeOptionalColor,
+  resolveArrowCaps,
   shapeSupportsFill,
 } from '../types/drawing';
 import { moveAnnotationsGroupWithinBounds } from '../utils/annotationGeometry';
-import { syncBoundArrows } from '../utils/snapEngine';
+import {
+  type BoardAttachableTarget,
+  syncBoundArrows,
+} from '../utils/snapEngine';
+import { subscribeItemDeleted } from '../utils/zOrder';
+import { useDocumentsStore } from './useDocumentsStore';
+import { useNotesStore } from './useNotesStore';
+import { usePhotosStore } from './usePhotosStore';
 
 function isValidFreehandTool(val: unknown): val is FreehandTool {
   return val === 'pen' || val === 'pencil' || val === 'chalk';
@@ -58,6 +70,27 @@ function isValidShapeKind(val: unknown): val is ShapeKind {
 
 function isValidArrowHeadStyle(val: unknown): val is ArrowHeadStyle {
   return val === 'filled' || val === 'open';
+}
+
+function isValidArrowCap(val: unknown): val is ArrowEndpointCap {
+  return val === 'none' || val === 'filled' || val === 'open';
+}
+
+function isValidArrowRouteStyle(val: unknown): val is ArrowRouteStyle {
+  return val === 'straight' || val === 'curved' || val === 'elbow';
+}
+
+function isValidArrowLineStyle(val: unknown): val is ArrowLineStyle {
+  return val === 'solid' || val === 'dashed' || val === 'dotted';
+}
+
+function isValidArrowTargetKind(val: unknown): val is ArrowTargetKind {
+  return (
+    val === 'annotation' ||
+    val === 'note' ||
+    val === 'photo' ||
+    val === 'document'
+  );
 }
 
 function isValidAnchorKind(val: unknown): val is AttachmentAnchorKind {
@@ -88,6 +121,9 @@ function sanitizeBinding(raw: unknown): ArrowBinding | null {
     return null;
   }
   return {
+    targetKind: isValidArrowTargetKind(obj.targetKind)
+      ? obj.targetKind
+      : 'annotation',
     targetId: obj.targetId,
     localX: Math.max(-0.5, Math.min(0.5, obj.localX)),
     localY: Math.max(-0.5, Math.min(0.5, obj.localY)),
@@ -239,6 +275,22 @@ function sanitizeAnnotationEntry(
       return null;
     }
     seenIds.add(obj.id);
+    const headStyle: ArrowHeadStyle = isValidArrowHeadStyle(obj.headStyle)
+      ? obj.headStyle
+      : 'filled';
+    const startHead: ArrowEndpointCap = isValidArrowCap(obj.startHead)
+      ? obj.startHead
+      : 'none';
+    const endHead: ArrowEndpointCap = isValidArrowCap(obj.endHead)
+      ? obj.endHead
+      : headStyle;
+    const routeStyle: ArrowRouteStyle = isValidArrowRouteStyle(obj.routeStyle)
+      ? obj.routeStyle
+      : 'straight';
+    const lineStyle: ArrowLineStyle = isValidArrowLineStyle(obj.lineStyle)
+      ? obj.lineStyle
+      : 'solid';
+
     return {
       id: obj.id,
       kind: 'arrow',
@@ -251,7 +303,11 @@ function sanitizeAnnotationEntry(
         typeof obj.strokeWidth === 'number'
           ? clampStrokeSize(obj.strokeWidth)
           : DRAWING_THICKNESS_PRESETS[1].size,
-      headStyle: isValidArrowHeadStyle(obj.headStyle) ? obj.headStyle : 'filled',
+      headStyle,
+      startHead,
+      endHead,
+      routeStyle,
+      lineStyle,
       opacity:
         typeof obj.opacity === 'number' && Number.isFinite(obj.opacity)
           ? Math.max(0.1, Math.min(1, obj.opacity))
@@ -309,9 +365,10 @@ function sanitizeAnnotationEntry(
 
 /**
  * Safely loads and migrates saved Phase 1/2/3 entries without writing back during load.
- * Cleans up any broken arrow attachment IDs in memory safely.
  */
-export function loadDrawingsFromStorage(): {
+export function loadDrawingsFromStorage(
+  extraBoardTargets?: ReadonlyArray<BoardAttachableTarget>
+): {
   annotations: BoardAnnotation[];
   parsedOk: boolean;
 } {
@@ -338,7 +395,7 @@ export function loadDrawingsFromStorage(): {
       if (valid.length >= MAX_ANNOTATIONS) break;
     }
 
-    const synced = syncBoundArrows(valid);
+    const synced = syncBoundArrows(valid, extraBoardTargets);
     return { annotations: synced.annotations, parsedOk: true };
   } catch {
     return { annotations: [], parsedOk: false };
@@ -362,14 +419,12 @@ function createAnnotationId(prefix = 'ann'): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** Derived selector for Phase 1 consumers and tests expecting freehand strokes only. */
 export function selectFreehandStrokes(state: {
   annotations: ReadonlyArray<BoardAnnotation>;
 }): FreehandStroke[] {
   return state.annotations.filter(isFreehandStroke);
 }
 
-/** Derived selector returning the primary/last selected annotation ID (or null). */
 export function selectPrimaryAnnotationId(state: {
   selectedAnnotationIds: ReadonlyArray<string>;
 }): string | null {
@@ -412,6 +467,10 @@ export interface CommitArrowInput {
   color: string;
   strokeWidth: number;
   headStyle?: ArrowHeadStyle;
+  startHead?: ArrowEndpointCap;
+  endHead?: ArrowEndpointCap;
+  routeStyle?: ArrowRouteStyle;
+  lineStyle?: ArrowLineStyle;
   opacity?: number;
   startBinding?: ArrowBinding | null;
   endBinding?: ArrowBinding | null;
@@ -437,7 +496,6 @@ export interface CommitTextBoxInput {
 export type LayerOrderDirection = 'front' | 'back' | 'forward' | 'backward';
 
 interface DrawingsStoreState {
-  /** Single canonical source of truth for all strokes, shapes, arrows, and text boxes */
   annotations: BoardAnnotation[];
   past: BoardAnnotation[][];
   future: BoardAnnotation[][];
@@ -449,6 +507,10 @@ interface DrawingsStoreState {
   activeSize: number;
   eraserSizePreset: EraserSizePreset;
   arrowHeadStyle: ArrowHeadStyle;
+  arrowStartHead: ArrowEndpointCap;
+  arrowEndHead: ArrowEndpointCap;
+  arrowRouteStyle: ArrowRouteStyle;
+  arrowLineStyle: ArrowLineStyle;
   textFontFamily: TextBoxFontFamily;
   textSizePreset: TextBoxSizePreset;
   textBold: boolean;
@@ -459,9 +521,9 @@ interface DrawingsStoreState {
   toolLocked: boolean;
 
   isDrawing: boolean;
-  /** Canonical multi-selection ID list */
   selectedAnnotationIds: string[];
   editingTextBoxId: string | null;
+  editingTextSnapshotBefore: BoardAnnotation[] | null;
   annotationContextMenu: AnnotationContextMenuState | null;
   statusMessage: string | null;
 
@@ -471,6 +533,12 @@ interface DrawingsStoreState {
   setActiveSize: (size: number) => void;
   setEraserSizePreset: (preset: EraserSizePreset) => void;
   setArrowHeadStyle: (style: ArrowHeadStyle) => void;
+  setArrowStyleConfig: (patch: {
+    routeStyle?: ArrowRouteStyle;
+    lineStyle?: ArrowLineStyle;
+    startHead?: ArrowEndpointCap;
+    endHead?: ArrowEndpointCap;
+  }) => void;
   setTextFontFamily: (family: TextBoxFontFamily) => void;
   setTextSizePreset: (size: TextBoxSizePreset) => void;
   setTextBold: (bold: boolean) => void;
@@ -486,6 +554,8 @@ interface DrawingsStoreState {
   setSelectedAnnotationIds: (ids: string[]) => void;
   selectAllAnnotations: () => void;
   startEditingTextBox: (id: string | null) => void;
+  updateTextBoxDraftLive: (id: string, text: string, height?: number) => void;
+  finishEditingTextBox: (id: string, finalText?: string) => void;
   openAnnotationContextMenu: (x: number, y: number) => void;
   closeAnnotationContextMenu: () => void;
   clearStatusMessage: () => void;
@@ -513,9 +583,17 @@ interface DrawingsStoreState {
   duplicateSelectedAnnotations: (bounds?: BoardBounds) => BoardAnnotation[];
   reorderSelectedAnnotations: (direction: LayerOrderDirection) => boolean;
 
+  syncExternalBoundArrows: (
+    extraBoardTargets?: ReadonlyArray<BoardAttachableTarget>
+  ) => void;
+  detachBindingsForBoardItem: (
+    targetKind: Exclude<ArrowTargetKind, 'annotation'>,
+    targetId: string
+  ) => void;
+
   undoStroke: () => boolean;
   redoStroke: () => boolean;
-  hydrateDrawings: () => void;
+  hydrateDrawings: (extraBoardTargets?: ReadonlyArray<BoardAttachableTarget>) => void;
 }
 
 const initialLoad = loadDrawingsFromStorage();
@@ -532,6 +610,10 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
   activeSize: DRAWING_THICKNESS_PRESETS[1].size,
   eraserSizePreset: 'medium',
   arrowHeadStyle: 'filled',
+  arrowStartHead: 'none',
+  arrowEndHead: 'filled',
+  arrowRouteStyle: 'straight',
+  arrowLineStyle: 'solid',
   textFontFamily: 'caveat',
   textSizePreset: 'm',
   textBold: false,
@@ -544,6 +626,7 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
   isDrawing: false,
   selectedAnnotationIds: [],
   editingTextBoxId: null,
+  editingTextSnapshotBefore: null,
   annotationContextMenu: null,
   statusMessage: null,
 
@@ -566,7 +649,22 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
     set({ activeSize: clampStrokeSize(size) }),
 
   setEraserSizePreset: (preset) => set({ eraserSizePreset: preset }),
-  setArrowHeadStyle: (style) => set({ arrowHeadStyle: style }),
+
+  setArrowHeadStyle: (style) =>
+    set({ arrowHeadStyle: style, arrowEndHead: style }),
+
+  setArrowStyleConfig: (patch) =>
+    set((s) => {
+      const nextEnd = patch.endHead ?? s.arrowEndHead;
+      return {
+        arrowRouteStyle: patch.routeStyle ?? s.arrowRouteStyle,
+        arrowLineStyle: patch.lineStyle ?? s.arrowLineStyle,
+        arrowStartHead: patch.startHead ?? s.arrowStartHead,
+        arrowEndHead: nextEnd,
+        arrowHeadStyle: nextEnd === 'open' ? 'open' : 'filled',
+      };
+    }),
+
   setTextFontFamily: (family) => set({ textFontFamily: family }),
   setTextSizePreset: (size) => set({ textSizePreset: size }),
   setTextBold: (bold) => set({ textBold: bold }),
@@ -608,12 +706,92 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
       annotationContextMenu: null,
     })),
 
-  startEditingTextBox: (id) =>
-    set((s) => ({
+  startEditingTextBox: (id) => {
+    const s = get();
+    if (id === null) {
+      if (s.editingTextBoxId !== null) {
+        get().finishEditingTextBox(s.editingTextBoxId);
+      } else {
+        set({ editingTextBoxId: null, editingTextSnapshotBefore: null });
+      }
+      return;
+    }
+    set({
       editingTextBoxId: id,
+      editingTextSnapshotBefore: s.annotations,
       annotationContextMenu: null,
-      selectedAnnotationIds: id ? [id] : s.selectedAnnotationIds,
-    })),
+      selectedAnnotationIds: [id],
+    });
+  },
+
+  updateTextBoxDraftLive: (id, text, height) =>
+    set((s) => {
+      const nextText = clampTextBoxText(text);
+      const next = s.annotations.map((a) => {
+        if (a.id !== id || a.kind !== 'textbox') return a;
+        return {
+          ...a,
+          text: nextText,
+          height:
+            typeof height === 'number'
+              ? Math.max(MIN_TEXTBOX_HEIGHT, Math.min(MAX_TEXTBOX_HEIGHT, height))
+              : a.height,
+        };
+      });
+      return { annotations: syncBoundArrows(next).annotations };
+    }),
+
+  finishEditingTextBox: (id, finalText) => {
+    const s = get();
+    const snapshot = s.editingTextSnapshotBefore;
+    let nextAnnotations = s.annotations;
+
+    if (finalText !== undefined) {
+      const clamped = clampTextBoxText(finalText);
+      nextAnnotations = nextAnnotations.map((a) =>
+        a.id === id && a.kind === 'textbox' ? { ...a, text: clamped } : a
+      );
+    }
+
+    const synced = syncBoundArrows(nextAnnotations).annotations;
+    const targetAfter = synced.find((a) => a.id === id);
+    const targetBefore = snapshot?.find((a) => a.id === id);
+
+    // If user created an empty box and closed without typing anything, cleanly remove empty shell or keep?
+    // Keeping only if non-empty or already had text before; actually keeping empty box or removing? Wait:
+    // Excalidraw removes brand-new empty text only if untouched, OR keeping a newly clicked box if user clicked formatting?
+    // Only push undo step if text/props actually changed relative to pre-edit snapshot!
+    const changed =
+      snapshot !== null &&
+      targetAfter &&
+      targetBefore &&
+      targetAfter !== targetBefore;
+
+    if (changed && snapshot) {
+      const nextPast = [...s.past, snapshot].slice(-MAX_DRAWING_HISTORY);
+      const saved = saveDrawingsToStorage(synced);
+      set({
+        annotations: synced,
+        past: nextPast,
+        future: [],
+        editingTextBoxId: null,
+        editingTextSnapshotBefore: null,
+        statusMessage: saved
+          ? null
+          : 'Could not save drawing: browser storage is full.',
+      });
+    } else {
+      const saved = saveDrawingsToStorage(synced);
+      set({
+        annotations: synced,
+        editingTextBoxId: null,
+        editingTextSnapshotBefore: null,
+        statusMessage: saved
+          ? null
+          : 'Could not save drawing: browser storage is full.',
+      });
+    }
+  },
 
   openAnnotationContextMenu: (x, y) =>
     set({ annotationContextMenu: { x, y } }),
@@ -715,7 +893,23 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
     const len = Math.hypot(input.x2 - input.x1, input.y2 - input.y1);
     if (len < MIN_ARROW_LENGTH) return null;
 
-    const { annotations, past, toolLocked, activeTool } = get();
+    const {
+      annotations,
+      past,
+      toolLocked,
+      activeTool,
+      arrowRouteStyle,
+      arrowLineStyle,
+      arrowStartHead,
+      arrowEndHead,
+    } = get();
+
+    const caps = resolveArrowCaps({
+      headStyle: input.headStyle ?? (arrowEndHead === 'open' ? 'open' : 'filled'),
+      startHead: input.startHead ?? arrowStartHead,
+      endHead: input.endHead ?? arrowEndHead,
+    });
+
     const arrow: ArrowAnnotation = {
       id: createAnnotationId('arrow'),
       kind: 'arrow',
@@ -725,7 +919,11 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
       y2: input.y2,
       color: normalizeDrawingColor(input.color),
       strokeWidth: clampStrokeSize(input.strokeWidth),
-      headStyle: input.headStyle ?? 'filled',
+      headStyle: caps.endHead === 'open' ? 'open' : 'filled',
+      startHead: caps.startHead,
+      endHead: caps.endHead,
+      routeStyle: input.routeStyle ?? arrowRouteStyle,
+      lineStyle: input.lineStyle ?? arrowLineStyle,
       opacity:
         typeof input.opacity === 'number' && Number.isFinite(input.opacity)
           ? Math.max(0.1, Math.min(1, input.opacity))
@@ -751,13 +949,17 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
         : 'Could not save drawing: browser storage is full.',
     });
 
-    return synced.annotations.find((a) => a.id === arrow.id) as ArrowAnnotation ?? arrow;
+    return (
+      (synced.annotations.find((a) => a.id === arrow.id) as ArrowAnnotation) ?? arrow
+    );
   },
 
   commitTextBox: (input) => {
     const {
       annotations,
       past,
+      toolLocked,
+      activeTool,
       textFontFamily,
       textSizePreset,
       textBold,
@@ -803,8 +1005,10 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
       past: nextPast,
       future: [],
       isDrawing: false,
+      activeTool: !toolLocked && activeTool !== null ? 'select' : activeTool,
       selectedAnnotationIds: [textbox.id],
       editingTextBoxId: textbox.id,
+      editingTextSnapshotBefore: nextAnnotations,
       statusMessage: saved
         ? null
         : 'Could not save drawing: browser storage is full.',
@@ -908,6 +1112,8 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
       annotationContextMenu: null,
       selectedAnnotationIds: selectedAnnotationIds.filter((x) => x !== id),
       editingTextBoxId: editingTextBoxId === id ? null : editingTextBoxId,
+      editingTextSnapshotBefore:
+        editingTextBoxId === id ? null : get().editingTextSnapshotBefore,
       statusMessage: saved
         ? null
         : 'Could not save drawing: browser storage is full.',
@@ -934,6 +1140,10 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
       selectedAnnotationIds: [],
       editingTextBoxId:
         editingTextBoxId && delSet.has(editingTextBoxId) ? null : editingTextBoxId,
+      editingTextSnapshotBefore:
+        editingTextBoxId && delSet.has(editingTextBoxId)
+          ? null
+          : get().editingTextSnapshotBefore,
       statusMessage: saved
         ? null
         : 'Could not save drawing: browser storage is full.',
@@ -964,14 +1174,23 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
         };
       }
       if (item.kind === 'arrow') {
-        // Preserve binding ONLY if the connected target was duplicated alongside this arrow
         const mappedStart =
-          item.startBinding && idMap.has(item.startBinding.targetId)
-            ? { ...item.startBinding, targetId: idMap.get(item.startBinding.targetId)! }
+          item.startBinding &&
+          (item.startBinding.targetKind ?? 'annotation') === 'annotation' &&
+          idMap.has(item.startBinding.targetId)
+            ? {
+                ...item.startBinding,
+                targetId: idMap.get(item.startBinding.targetId)!,
+              }
             : null;
         const mappedEnd =
-          item.endBinding && idMap.has(item.endBinding.targetId)
-            ? { ...item.endBinding, targetId: idMap.get(item.endBinding.targetId)! }
+          item.endBinding &&
+          (item.endBinding.targetKind ?? 'annotation') === 'annotation' &&
+          idMap.has(item.endBinding.targetId)
+            ? {
+                ...item.endBinding,
+                targetId: idMap.get(item.endBinding.targetId)!,
+              }
             : null;
         return {
           ...item,
@@ -1009,6 +1228,7 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
       annotationContextMenu: null,
       selectedAnnotationIds: movedGroup.map((a) => a.id),
       editingTextBoxId: null,
+      editingTextSnapshotBefore: null,
       statusMessage: saved
         ? null
         : 'Could not save drawing: browser storage is full.',
@@ -1067,16 +1287,58 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
     return true;
   },
 
+  syncExternalBoundArrows: (extraBoardTargets) => {
+    const { annotations } = get();
+    const hasExternalBinding = annotations.some(
+      (a) =>
+        a.kind === 'arrow' &&
+        ((a.startBinding && (a.startBinding.targetKind ?? 'annotation') !== 'annotation') ||
+          (a.endBinding && (a.endBinding.targetKind ?? 'annotation') !== 'annotation'))
+    );
+    if (!hasExternalBinding) return;
+    const synced = syncBoundArrows(annotations, extraBoardTargets);
+    if (synced.changed) {
+      saveDrawingsToStorage(synced.annotations);
+      set({ annotations: synced.annotations });
+    }
+  },
+
+  detachBindingsForBoardItem: (targetKind, targetId) => {
+    const { annotations } = get();
+    let changed = false;
+    const next = annotations.map((ann) => {
+      if (ann.kind !== 'arrow') return ann;
+      const matchStart =
+        ann.startBinding?.targetKind === targetKind &&
+        ann.startBinding?.targetId === targetId;
+      const matchEnd =
+        ann.endBinding?.targetKind === targetKind &&
+        ann.endBinding?.targetId === targetId;
+      if (!matchStart && !matchEnd) return ann;
+      changed = true;
+      return {
+        ...ann,
+        startBinding: matchStart ? null : ann.startBinding ?? null,
+        endBinding: matchEnd ? null : ann.endBinding ?? null,
+      };
+    });
+    if (changed) {
+      saveDrawingsToStorage(next);
+      set({ annotations: next });
+    }
+  },
+
   undoStroke: () => {
     const { past, annotations, future, selectedAnnotationIds, editingTextBoxId } = get();
     if (past.length === 0) return false;
     const prev = past[past.length - 1];
     const nextPast = past.slice(0, -1);
     const nextFuture = [annotations, ...future].slice(0, MAX_DRAWING_HISTORY);
-    const saved = saveDrawingsToStorage(prev);
-    const idSet = new Set(prev.map((a) => a.id));
+    const synced = syncBoundArrows(prev).annotations;
+    const saved = saveDrawingsToStorage(synced);
+    const idSet = new Set(synced.map((a) => a.id));
     set({
-      annotations: prev,
+      annotations: synced,
       past: nextPast,
       future: nextFuture,
       isDrawing: false,
@@ -1084,6 +1346,7 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
       selectedAnnotationIds: selectedAnnotationIds.filter((id) => idSet.has(id)),
       editingTextBoxId:
         editingTextBoxId && idSet.has(editingTextBoxId) ? editingTextBoxId : null,
+      editingTextSnapshotBefore: null,
       statusMessage: saved
         ? null
         : 'Could not save drawing: browser storage is full.',
@@ -1097,10 +1360,11 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
     const next = future[0];
     const nextFuture = future.slice(1);
     const nextPast = [...past, annotations].slice(-MAX_DRAWING_HISTORY);
-    const saved = saveDrawingsToStorage(next);
-    const idSet = new Set(next.map((a) => a.id));
+    const synced = syncBoundArrows(next).annotations;
+    const saved = saveDrawingsToStorage(synced);
+    const idSet = new Set(synced.map((a) => a.id));
     set({
-      annotations: next,
+      annotations: synced,
       past: nextPast,
       future: nextFuture,
       isDrawing: false,
@@ -1108,6 +1372,7 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
       selectedAnnotationIds: selectedAnnotationIds.filter((id) => idSet.has(id)),
       editingTextBoxId:
         editingTextBoxId && idSet.has(editingTextBoxId) ? editingTextBoxId : null,
+      editingTextSnapshotBefore: null,
       statusMessage: saved
         ? null
         : 'Could not save drawing: browser storage is full.',
@@ -1115,8 +1380,8 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
     return true;
   },
 
-  hydrateDrawings: () => {
-    const loaded = loadDrawingsFromStorage();
+  hydrateDrawings: (extraBoardTargets) => {
+    const loaded = loadDrawingsFromStorage(extraBoardTargets);
     set({
       annotations: loaded.annotations,
       past: [],
@@ -1126,6 +1391,44 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
       annotationContextMenu: null,
       selectedAnnotationIds: [],
       editingTextBoxId: null,
+      editingTextSnapshotBefore: null,
     });
   },
 }));
+
+// Singleton synchronization with Notes, Photos & Documents moves/resizes/deletions
+let unsubSyncCleanups: Array<() => void> | null = null;
+
+export function ensureDrawingsBoardItemSyncSubscription(): () => void {
+  if (!unsubSyncCleanups) {
+    const onItemChanged = () => {
+      useDrawingsStore.getState().syncExternalBoundArrows();
+    };
+    const u1 = useNotesStore.subscribe((state, prev) => {
+      if (state.notes !== prev.notes) onItemChanged();
+    });
+    const u2 = usePhotosStore.subscribe((state, prev) => {
+      if (state.photos !== prev.photos) onItemChanged();
+    });
+    const u3 = useDocumentsStore.subscribe((state, prev) => {
+      if (state.pinnedDocs !== prev.pinnedDocs) onItemChanged();
+    });
+    const u4 = subscribeItemDeleted((kind, id) => {
+      useDrawingsStore.getState().detachBindingsForBoardItem(kind, id);
+    });
+    unsubSyncCleanups = [u1, u2, u3, u4];
+  }
+  return () => {
+    unsubSyncCleanups?.forEach((fn) => fn());
+    unsubSyncCleanups = null;
+  };
+}
+
+ensureDrawingsBoardItemSyncSubscription();
+
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => {
+    unsubSyncCleanups?.forEach((fn) => fn());
+    unsubSyncCleanups = null;
+  });
+}

@@ -26,6 +26,7 @@ import {
   SELECTION_OVERLAY_Z,
   SHAPES_SURFACE_Z,
   type ShapeAnnotation,
+  TEXTBOX_SIZE_WORLD_HEIGHT,
   TEXTBOX_SURFACE_Z,
   type TextAnnotation,
   isShapeTool,
@@ -62,7 +63,7 @@ import {
 } from '../../utils/eraserEngine';
 import {
   type AlignmentGuide,
-  type AttachableAnnotation,
+  type BoardAttachableTarget,
   computeDragSnap,
   findHoverAttachableTarget,
   findMagneticAttachment,
@@ -217,7 +218,18 @@ const CommittedArrowMesh = memo(function CommittedArrowMesh({
 }) {
   const geom = useMemo(
     () => buildArrowGeometry(arrow),
-    [arrow.x1, arrow.y1, arrow.x2, arrow.y2, arrow.strokeWidth, arrow.headStyle]
+    [
+      arrow.x1,
+      arrow.y1,
+      arrow.x2,
+      arrow.y2,
+      arrow.strokeWidth,
+      arrow.headStyle,
+      arrow.startHead,
+      arrow.endHead,
+      arrow.routeStyle,
+      arrow.lineStyle,
+    ]
   );
 
   useEffect(() => {
@@ -446,33 +458,84 @@ function AnnotationSelectionOverlay({
 }
 
 /**
- * Zero-idle camera anchor tracker mounted ONLY while editing a board TextBox inline.
+ * Zero-idle camera projection tracker mounted ONLY while editing a board TextBox directly inline.
  */
 function TextBoxAnchorTracker({ textbox }: { textbox: TextAnnotation }) {
   const { camera, gl } = useThree();
-  const vec = useMemo(() => new THREE.Vector3(), []);
-  const lastRef = useRef<{ x: number; y: number } | null>(null);
+  const cVec = useMemo(() => new THREE.Vector3(), []);
+  const rVec = useMemo(() => new THREE.Vector3(), []);
+  const tVec = useMemo(() => new THREE.Vector3(), []);
+  const lastRef = useRef<{
+    cx: number;
+    cy: number;
+    w: number;
+    h: number;
+    f: number;
+    r: number;
+  } | null>(null);
 
   useEffect(() => {
     lastRef.current = null;
-  }, [textbox.id, textbox.x, textbox.y, textbox.height]);
+  }, [textbox.id, textbox.x, textbox.y, textbox.width, textbox.height, textbox.fontSize, textbox.rotation]);
 
   useFrame(() => {
     const rect = gl.domElement.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
 
-    vec.set(textbox.x, textbox.y + textbox.height * 0.5, TEXTBOX_SURFACE_Z);
-    vec.project(camera);
+    const rot = textbox.rotation ?? 0;
+    const cos = Math.cos(rot);
+    const sin = Math.sin(rot);
+    const hw = textbox.width * 0.5;
+    const hh = textbox.height * 0.5;
 
-    const sx = rect.left + (vec.x * 0.5 + 0.5) * rect.width;
-    const sy = rect.top + (-vec.y * 0.5 + 0.5) * rect.height;
+    const projectToScreen = (wx: number, wy: number, out: THREE.Vector3) => {
+      out.set(wx, wy, TEXTBOX_SURFACE_Z).project(camera);
+      return {
+        x: rect.left + (out.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-out.y * 0.5 + 0.5) * rect.height,
+      };
+    };
+
+    const cPt = projectToScreen(textbox.x, textbox.y, cVec);
+    const rPt = projectToScreen(textbox.x + cos * hw, textbox.y + sin * hw, rVec);
+    const tPt = projectToScreen(textbox.x - sin * hh, textbox.y + cos * hh, tVec);
+
+    const widthPx = Math.max(84, Math.hypot(rPt.x - cPt.x, rPt.y - cPt.y) * 2);
+    const heightPx = Math.max(36, Math.hypot(tPt.x - cPt.x, tPt.y - cPt.y) * 2);
+    const pxPerUnit = heightPx / Math.max(0.2, textbox.height);
+    const fontPx = TEXTBOX_SIZE_WORLD_HEIGHT[textbox.fontSize] * pxPerUnit;
+    const rotationRad = Math.atan2(rPt.y - cPt.y, rPt.x - cPt.x);
 
     const prev = lastRef.current;
-    if (prev && Math.abs(prev.x - sx) < 0.5 && Math.abs(prev.y - sy) < 0.5) {
+    if (
+      prev &&
+      Math.abs(prev.cx - cPt.x) < 0.5 &&
+      Math.abs(prev.cy - cPt.y) < 0.5 &&
+      Math.abs(prev.w - widthPx) < 0.5 &&
+      Math.abs(prev.h - heightPx) < 0.5 &&
+      Math.abs(prev.f - fontPx) < 0.4 &&
+      Math.abs(prev.r - rotationRad) < 0.005
+    ) {
       return;
     }
-    lastRef.current = { x: sx, y: sy };
-    publishTextBoxProjectedAnchor(textbox.id, sx, sy);
+
+    lastRef.current = {
+      cx: cPt.x,
+      cy: cPt.y,
+      w: widthPx,
+      h: heightPx,
+      f: fontPx,
+      r: rotationRad,
+    };
+    publishTextBoxProjectedAnchor({
+      id: textbox.id,
+      centerX: cPt.x,
+      centerY: cPt.y,
+      widthPx,
+      heightPx,
+      fontPx,
+      rotationRad,
+    });
   });
 
   return null;
@@ -518,7 +581,7 @@ export function DrawingsLayer() {
   );
   const [hoveredAnnotationId, setHoveredAnnotationId] = useState<string | null>(null);
   const [hoverAttachTarget, setHoverAttachTarget] =
-    useState<AttachableAnnotation | null>(null);
+    useState<BoardAttachableTarget | null>(null);
 
   const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const selectedItems = useMemo(
@@ -911,7 +974,10 @@ export function DrawingsLayer() {
       excludeSet
     );
     setHoverAttachTarget((prev) =>
-      prev?.id === hoverTarget?.id ? prev : hoverTarget
+      prev?.targetKind === hoverTarget?.targetKind &&
+      prev?.targetId === hoverTarget?.targetId
+        ? prev
+        : hoverTarget
     );
 
     if (snapDisabled) {
@@ -975,7 +1041,11 @@ export function DrawingsLayer() {
         state.annotations,
         Math.max(0.32, dist * 0.03)
       );
-      setHoverAttachTarget((prev) => (prev?.id === hoverT?.id ? prev : hoverT));
+      setHoverAttachTarget((prev) =>
+        prev?.targetKind === hoverT?.targetKind && prev?.targetId === hoverT?.targetId
+          ? prev
+          : hoverT
+      );
       return;
     }
 
@@ -1358,6 +1428,10 @@ export function DrawingsLayer() {
       const color = drawState.activeColor;
       const strokeWidth = drawState.activeSize;
       const headStyle = drawState.arrowHeadStyle;
+      const startHead = drawState.arrowStartHead;
+      const endHead = drawState.arrowEndHead;
+      const routeStyle = drawState.arrowRouteStyle;
+      const lineStyle = drawState.arrowLineStyle;
 
       const startSnap = updateMagnetVisuals(
         pt.x,
@@ -1411,6 +1485,10 @@ export function DrawingsLayer() {
             color,
             strokeWidth,
             headStyle,
+            startHead,
+            endHead,
+            routeStyle,
+            lineStyle,
             opacity: 0.94,
             createdAt: 0,
           });
@@ -1448,6 +1526,10 @@ export function DrawingsLayer() {
             color,
             strokeWidth,
             headStyle,
+            startHead,
+            endHead,
+            routeStyle,
+            lineStyle,
             opacity: 0.96,
             startBinding: startSnap.binding,
             endBinding,
@@ -1776,6 +1858,11 @@ export function DrawingsLayer() {
       }
       lastSelectTapRef.current = { id: hitAnn.id, time: now };
 
+      const wasAlreadySingleTextBox =
+        hitAnn.kind === 'textbox' &&
+        drawState.selectedAnnotationIds.length === 1 &&
+        drawState.selectedAnnotationIds[0] === hitAnn.id;
+
       // Preserve existing multi-selection when dragging one of its members; otherwise select clicked item
       const currentSelectedIds = drawState.selectedAnnotationIds.includes(hitAnn.id)
         ? drawState.selectedAnnotationIds
@@ -1887,6 +1974,8 @@ export function DrawingsLayer() {
             useDrawingsStore
               .getState()
               .commitAnnotationReplacement(snapshotBeforeList, nextList);
+          } else if (!moveActive && wasAlreadySingleTextBox) {
+            useDrawingsStore.getState().startEditingTextBox(hitAnn.id);
           }
         },
         onCancel: () => {
@@ -1941,7 +2030,12 @@ export function DrawingsLayer() {
         ))}
 
       {textboxes
-        .filter((t) => !selectedIdSet.has(t.id) && !hiddenDuringResizeIds.has(t.id))
+        .filter(
+          (t) =>
+            t.id !== editingTextBoxId &&
+            !selectedIdSet.has(t.id) &&
+            !hiddenDuringResizeIds.has(t.id)
+        )
         .map((tb) => (
           <CommittedTextBoxMesh key={tb.id} textbox={tb} maxAniso={maxAniso} />
         ))}
@@ -1971,6 +2065,9 @@ export function DrawingsLayer() {
             }
             if (item.kind === 'arrow') {
               return <CommittedArrowMesh key={item.id} arrow={item} />;
+            }
+            if (item.id === editingTextBoxId) {
+              return null;
             }
             return (
               <CommittedTextBoxMesh key={item.id} textbox={item} maxAniso={maxAniso} />

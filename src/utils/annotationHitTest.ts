@@ -5,6 +5,7 @@ import {
 } from '../types/drawing';
 import {
   buildShapeOutlinePoints,
+  computeArrowPathPoints,
   getAnnotationBounds,
   getAnnotationHandles,
 } from './annotationGeometry';
@@ -103,10 +104,15 @@ export function hitTestAnnotation(
   if (ann.kind === 'arrow') {
     const effR = Math.max(tolerance, ann.strokeWidth * 0.75 + tolerance * 0.6);
     const effSq = effR * effR;
-    return (
-      pointToSegmentDistanceSq(worldX, worldY, ann.x1, ann.y1, ann.x2, ann.y2).distSq <=
-      effSq
-    );
+    const pts = computeArrowPathPoints(ann);
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const bPt = pts[i + 1];
+      if (pointToSegmentDistanceSq(worldX, worldY, a.x, a.y, bPt.x, bPt.y).distSq <= effSq) {
+        return true;
+      }
+    }
+    return false;
   }
 
   // Shape

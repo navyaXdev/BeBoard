@@ -1,11 +1,15 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   ArrowDown,
   ArrowDownToLine,
   ArrowUp,
   ArrowUpRight,
   ArrowUpToLine,
   Ban,
+  Bold,
   Check,
   Circle,
   Copy,
@@ -14,6 +18,7 @@ import {
   Grid3x3,
   HelpCircle,
   Highlighter,
+  Italic,
   Lock,
   Minus,
   MousePointer,
@@ -36,16 +41,25 @@ import {
   useDrawingsStore,
 } from '../../store/useDrawingsStore';
 import {
+  ARROW_STYLE_PRESETS,
+  type ArrowEndpointCap,
+  type ArrowLineStyle,
+  type ArrowRouteStyle,
   DRAWING_COLORS,
   DRAWING_THICKNESS_PRESETS,
   type DrawingTool,
   ERASER_SIZE_PRESETS,
   SHAPE_TOOL_LIST,
   type ShapeKind,
+  TEXTBOX_FONT_OPTIONS,
   TEXTBOX_SIZE_WORLD_HEIGHT,
+  type TextBoxAlign,
+  type TextBoxBgStyle,
+  type TextBoxFontFamily,
   type TextBoxSizePreset,
   isFreehandTool,
   isShapeTool,
+  resolveArrowCaps,
   shapeSupportsFill,
 } from '../../types/drawing';
 
@@ -257,9 +271,17 @@ export function DrawingToolbarPopover({ anchorRef, deckRef }: DrawingToolbarPopo
   const activeFillColor = useDrawingsStore((s) => s.activeFillColor);
   const activeSize = useDrawingsStore((s) => s.activeSize);
   const eraserSizePreset = useDrawingsStore((s) => s.eraserSizePreset);
-  const arrowHeadStyle = useDrawingsStore((s) => s.arrowHeadStyle);
+  const arrowStartHead = useDrawingsStore((s) => s.arrowStartHead);
+  const arrowEndHead = useDrawingsStore((s) => s.arrowEndHead);
+  const arrowRouteStyle = useDrawingsStore((s) => s.arrowRouteStyle);
+  const arrowLineStyle = useDrawingsStore((s) => s.arrowLineStyle);
+  const textFontFamily = useDrawingsStore((s) => s.textFontFamily);
   const textSizePreset = useDrawingsStore((s) => s.textSizePreset);
+  const textBold = useDrawingsStore((s) => s.textBold);
+  const textItalic = useDrawingsStore((s) => s.textItalic);
+  const textAlign = useDrawingsStore((s) => s.textAlign);
   const textBgStyle = useDrawingsStore((s) => s.textBgStyle);
+  const editingTextBoxId = useDrawingsStore((s) => s.editingTextBoxId);
   const gridSnapEnabled = useDrawingsStore((s) => s.gridSnapEnabled);
   const toolLocked = useDrawingsStore((s) => s.toolLocked);
   const selectedIds = useDrawingsStore((s) => s.selectedAnnotationIds);
@@ -271,8 +293,12 @@ export function DrawingToolbarPopover({ anchorRef, deckRef }: DrawingToolbarPopo
   const setActiveFillColor = useDrawingsStore((s) => s.setActiveFillColor);
   const setActiveSize = useDrawingsStore((s) => s.setActiveSize);
   const setEraserSizePreset = useDrawingsStore((s) => s.setEraserSizePreset);
-  const setArrowHeadStyle = useDrawingsStore((s) => s.setArrowHeadStyle);
+  const setArrowStyleConfig = useDrawingsStore((s) => s.setArrowStyleConfig);
+  const setTextFontFamily = useDrawingsStore((s) => s.setTextFontFamily);
   const setTextSizePreset = useDrawingsStore((s) => s.setTextSizePreset);
+  const setTextBold = useDrawingsStore((s) => s.setTextBold);
+  const setTextItalic = useDrawingsStore((s) => s.setTextItalic);
+  const setTextAlign = useDrawingsStore((s) => s.setTextAlign);
   const setTextBgStyle = useDrawingsStore((s) => s.setTextBgStyle);
   const setGridSnapEnabled = useDrawingsStore((s) => s.setGridSnapEnabled);
   const setToolLocked = useDrawingsStore((s) => s.setToolLocked);
@@ -440,6 +466,7 @@ export function DrawingToolbarPopover({ anchorRef, deckRef }: DrawingToolbarPopo
   return (
     <div
       ref={popoverRef}
+      data-drawing-popover="true"
       role="region"
       aria-label="Drawing tools and options"
       style={{
@@ -456,6 +483,11 @@ export function DrawingToolbarPopover({ anchorRef, deckRef }: DrawingToolbarPopo
         visibility: layout ? 'visible' : 'hidden',
       }}
       onPointerDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => {
+        if ((e.target as HTMLElement | null)?.closest('button')) {
+          e.preventDefault();
+        }
+      }}
       className="hud-paper-sheet hud-paper-curl fixed z-40 flex w-[min(25rem,calc(100vw-24px))] flex-col overflow-hidden rounded-[4px] p-3.5"
     >
       <span
@@ -951,86 +983,304 @@ export function DrawingToolbarPopover({ anchorRef, deckRef }: DrawingToolbarPopo
           </div>
         )}
 
-        {/* Contextual: Arrowhead Style */}
+        {/* Contextual: Rich Arrow Styles (Straight, Double, Open, Dashed, Dotted, Curved, Elbow, Plain Line + Independent Caps) */}
         {(activeTool === 'arrow' ||
-          (activeTool === 'select' && primaryAnn?.kind === 'arrow')) && (
-          <div>
-            <div className="mb-1 font-hud-data text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--hud-ink-soft)]">
-              Arrowhead
-            </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              {(['filled', 'open'] as const).map((styleId) => {
-                const cur =
-                  activeTool === 'select' && primaryAnn?.kind === 'arrow'
-                    ? primaryAnn.headStyle
-                    : arrowHeadStyle;
-                const active = cur === styleId;
-                return (
-                  <button
-                    key={styleId}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => {
-                      if (activeTool === 'select' && hasSelection) {
-                        updateSelectedAnnotations((prev) =>
-                          prev.kind === 'arrow' ? { ...prev, headStyle: styleId } : prev
-                        );
-                      } else {
-                        setArrowHeadStyle(styleId);
-                      }
-                    }}
-                    className="hud-key flex min-h-[34px] items-center justify-center rounded-[3px] px-2 font-hud-heading text-[12px]"
-                  >
-                    {styleId === 'filled' ? 'Solid Head' : 'Open Chevron'}
-                  </button>
+          (activeTool === 'select' && primaryAnn?.kind === 'arrow')) &&
+          (() => {
+            const editingArrow =
+              activeTool === 'select' && primaryAnn?.kind === 'arrow'
+                ? primaryAnn
+                : null;
+            const curCaps = editingArrow
+              ? resolveArrowCaps(editingArrow)
+              : { startHead: arrowStartHead, endHead: arrowEndHead };
+            const curRoute: ArrowRouteStyle = editingArrow
+              ? editingArrow.routeStyle ?? 'straight'
+              : arrowRouteStyle;
+            const curLine: ArrowLineStyle = editingArrow
+              ? editingArrow.lineStyle ?? 'solid'
+              : arrowLineStyle;
+
+            const applyArrowPatch = (patch: {
+              routeStyle?: ArrowRouteStyle;
+              lineStyle?: ArrowLineStyle;
+              startHead?: ArrowEndpointCap;
+              endHead?: ArrowEndpointCap;
+            }) => {
+              if (editingArrow) {
+                updateSelectedAnnotations((prev) => {
+                  if (prev.kind !== 'arrow') return prev;
+                  const nextEnd = patch.endHead ?? resolveArrowCaps(prev).endHead;
+                  return {
+                    ...prev,
+                    routeStyle: patch.routeStyle ?? prev.routeStyle ?? 'straight',
+                    lineStyle: patch.lineStyle ?? prev.lineStyle ?? 'solid',
+                    startHead: patch.startHead ?? resolveArrowCaps(prev).startHead,
+                    endHead: nextEnd,
+                    headStyle: nextEnd === 'open' ? 'open' : 'filled',
+                  };
+                });
+              } else {
+                setArrowStyleConfig(patch);
+              }
+            };
+
+            return (
+              <div className="space-y-2">
+                <div>
+                  <div className="mb-1 font-hud-data text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--hud-ink-soft)]">
+                    Arrow Presets
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {ARROW_STYLE_PRESETS.map((preset) => {
+                      const active =
+                        curRoute === preset.routeStyle &&
+                        curLine === preset.lineStyle &&
+                        curCaps.startHead === preset.startHead &&
+                        curCaps.endHead === preset.endHead;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() =>
+                            applyArrowPatch({
+                              routeStyle: preset.routeStyle,
+                              lineStyle: preset.lineStyle,
+                              startHead: preset.startHead,
+                              endHead: preset.endHead,
+                            })
+                          }
+                          className="hud-key flex min-h-[30px] items-center justify-center rounded-[2px] px-1 font-hud-data text-[11px] font-bold"
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div>
+                    <div className="mb-1 font-hud-data text-[10px] font-bold uppercase text-[var(--hud-ink-soft)]">
+                      Start Cap
+                    </div>
+                    <div className="flex gap-1">
+                      {(['none', 'filled', 'open'] as ArrowEndpointCap[]).map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          aria-pressed={curCaps.startHead === c}
+                          onClick={() => applyArrowPatch({ startHead: c })}
+                          className="hud-key flex h-7 flex-1 items-center justify-center rounded-[2px] font-hud-data text-[10px] font-bold capitalize"
+                        >
+                          {c === 'none' ? 'None' : c === 'filled' ? 'Solid' : 'Open'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="mb-1 font-hud-data text-[10px] font-bold uppercase text-[var(--hud-ink-soft)]">
+                      End Cap
+                    </div>
+                    <div className="flex gap-1">
+                      {(['none', 'filled', 'open'] as ArrowEndpointCap[]).map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          aria-pressed={curCaps.endHead === c}
+                          onClick={() => applyArrowPatch({ endHead: c })}
+                          className="hud-key flex h-7 flex-1 items-center justify-center rounded-[2px] font-hud-data text-[10px] font-bold capitalize"
+                        >
+                          {c === 'none' ? 'None' : c === 'filled' ? 'Solid' : 'Open'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div>
+                    <div className="mb-1 font-hud-data text-[10px] font-bold uppercase text-[var(--hud-ink-soft)]">
+                      Route
+                    </div>
+                    <div className="flex gap-1">
+                      {(['straight', 'curved', 'elbow'] as ArrowRouteStyle[]).map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          aria-pressed={curRoute === r}
+                          onClick={() => applyArrowPatch({ routeStyle: r })}
+                          className="hud-key flex h-7 flex-1 items-center justify-center rounded-[2px] font-hud-data text-[10px] font-bold capitalize"
+                        >
+                          {r}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="mb-1 font-hud-data text-[10px] font-bold uppercase text-[var(--hud-ink-soft)]">
+                      Line Style
+                    </div>
+                    <div className="flex gap-1">
+                      {(['solid', 'dashed', 'dotted'] as ArrowLineStyle[]).map((ls) => (
+                        <button
+                          key={ls}
+                          type="button"
+                          aria-pressed={curLine === ls}
+                          onClick={() => applyArrowPatch({ lineStyle: ls })}
+                          className="hud-key flex h-7 flex-1 items-center justify-center rounded-[2px] font-hud-data text-[10px] font-bold capitalize"
+                        >
+                          {ls}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+        {/* Contextual: Direct Board Text Formatting (Font, Size, B/I, Align, Backdrop) */}
+        {(activeTool === 'textbox' ||
+          editingTextBoxId !== null ||
+          (activeTool === 'select' && primaryAnn?.kind === 'textbox')) &&
+          (() => {
+            const tbTarget =
+              editingTextBoxId !== null
+                ? annotations.find(
+                    (a) => a.id === editingTextBoxId && a.kind === 'textbox'
+                  )
+                : activeTool === 'select' && primaryAnn?.kind === 'textbox'
+                  ? primaryAnn
+                  : null;
+
+            const curFont: TextBoxFontFamily = tbTarget?.kind === 'textbox' ? tbTarget.fontFamily : textFontFamily;
+            const curSize: TextBoxSizePreset = tbTarget?.kind === 'textbox' ? tbTarget.fontSize : textSizePreset;
+            const curBold = tbTarget?.kind === 'textbox' ? tbTarget.bold : textBold;
+            const curItalic = tbTarget?.kind === 'textbox' ? tbTarget.italic : textItalic;
+            const curAlign: TextBoxAlign = tbTarget?.kind === 'textbox' ? tbTarget.align : textAlign;
+            const curBg: TextBoxBgStyle = tbTarget?.kind === 'textbox' ? tbTarget.bgStyle : textBgStyle;
+            const fontMeta =
+              TEXTBOX_FONT_OPTIONS.find((f) => f.id === curFont) ??
+              TEXTBOX_FONT_OPTIONS[0];
+
+            const applyTextPatch = (patch: {
+              fontFamily?: TextBoxFontFamily;
+              fontSize?: TextBoxSizePreset;
+              bold?: boolean;
+              italic?: boolean;
+              align?: TextBoxAlign;
+              bgStyle?: TextBoxBgStyle;
+            }) => {
+              if (tbTarget) {
+                updateSelectedAnnotations((prev) =>
+                  prev.kind === 'textbox' ? { ...prev, ...patch } : prev
                 );
-              })}
-            </div>
-          </div>
-        )}
+              } else {
+                if (patch.fontFamily !== undefined) setTextFontFamily(patch.fontFamily);
+                if (patch.fontSize !== undefined) setTextSizePreset(patch.fontSize);
+                if (patch.bold !== undefined) setTextBold(patch.bold);
+                if (patch.italic !== undefined) setTextItalic(patch.italic);
+                if (patch.align !== undefined) setTextAlign(patch.align);
+                if (patch.bgStyle !== undefined) setTextBgStyle(patch.bgStyle);
+              }
+            };
 
-        {/* Contextual: Default Text Box Background & Size */}
-        {activeTool === 'textbox' && (
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <div className="mb-1 font-hud-data text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--hud-ink-soft)]">
-                Backdrop
-              </div>
-              <div className="flex gap-1">
-                {(['transparent', 'paper', 'highlight'] as const).map((bg) => (
-                  <button
-                    key={bg}
-                    type="button"
-                    aria-pressed={textBgStyle === bg}
-                    onClick={() => setTextBgStyle(bg)}
-                    className="hud-key flex h-8 flex-1 items-center justify-center rounded-[2px] px-1 font-hud-data text-[11px] font-bold"
-                  >
-                    {bg === 'transparent' ? 'None' : bg === 'paper' ? 'Paper' : 'Mark'}
-                  </button>
-                ))}
-              </div>
-            </div>
+            return (
+              <div className="space-y-1.5">
+                <div className="font-hud-data text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--hud-ink-soft)]">
+                  Text Formatting
+                </div>
+                <div className="grid grid-cols-4 gap-1">
+                  {TEXTBOX_FONT_OPTIONS.map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      aria-pressed={curFont === f.id}
+                      onClick={() => applyTextPatch({ fontFamily: f.id })}
+                      className="hud-key flex h-7 items-center justify-center rounded-[2px] px-1 font-hud-data text-[11px] font-bold"
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
 
-            <div>
-              <div className="mb-1 font-hud-data text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--hud-ink-soft)]">
-                Text Size
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <div className="flex gap-1">
+                    {(Object.keys(TEXTBOX_SIZE_WORLD_HEIGHT) as TextBoxSizePreset[]).map((sz) => (
+                      <button
+                        key={sz}
+                        type="button"
+                        aria-pressed={curSize === sz}
+                        onClick={() => applyTextPatch({ fontSize: sz })}
+                        className="hud-key flex h-7 min-w-[26px] items-center justify-center rounded-[2px] px-1 font-hud-data text-[11px] font-bold uppercase"
+                      >
+                        {sz}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      aria-pressed={curBold}
+                      aria-label="Bold text"
+                      onClick={() => applyTextPatch({ bold: !curBold })}
+                      className="hud-key flex h-7 w-7 items-center justify-center rounded-[2px]"
+                    >
+                      <Bold className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!fontMeta.supportsItalic}
+                      aria-pressed={curItalic && fontMeta.supportsItalic}
+                      aria-label="Italic text"
+                      onClick={() => applyTextPatch({ italic: !curItalic })}
+                      className="hud-key flex h-7 w-7 items-center justify-center rounded-[2px]"
+                    >
+                      <Italic className="h-3.5 w-3.5" />
+                    </button>
+                    {(['left', 'center', 'right'] as TextBoxAlign[]).map((al) => (
+                      <button
+                        key={al}
+                        type="button"
+                        aria-pressed={curAlign === al}
+                        aria-label={`Align ${al}`}
+                        onClick={() => applyTextPatch({ align: al })}
+                        className="hud-key flex h-7 w-7 items-center justify-center rounded-[2px]"
+                      >
+                        {al === 'left' ? (
+                          <AlignLeft className="h-3.5 w-3.5" />
+                        ) : al === 'center' ? (
+                          <AlignCenter className="h-3.5 w-3.5" />
+                        ) : (
+                          <AlignRight className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex gap-1">
+                  {(['transparent', 'paper', 'highlight'] as TextBoxBgStyle[]).map((bg) => (
+                    <button
+                      key={bg}
+                      type="button"
+                      aria-pressed={curBg === bg}
+                      onClick={() => applyTextPatch({ bgStyle: bg })}
+                      className="hud-key flex h-7 flex-1 items-center justify-center rounded-[2px] px-1 font-hud-data text-[11px] font-bold"
+                    >
+                      {bg === 'transparent'
+                        ? 'Transparent'
+                        : bg === 'paper'
+                          ? 'Paper'
+                          : 'Highlight'}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className="flex gap-1">
-                {(Object.keys(TEXTBOX_SIZE_WORLD_HEIGHT) as TextBoxSizePreset[]).map((sz) => (
-                  <button
-                    key={sz}
-                    type="button"
-                    aria-pressed={textSizePreset === sz}
-                    onClick={() => setTextSizePreset(sz)}
-                    className="hud-key flex h-8 flex-1 items-center justify-center rounded-[2px] font-hud-data text-[11px] font-bold uppercase"
-                  >
-                    {sz}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
+            );
+          })()}
 
         {/* Contextual: Thickness */}
         {showThicknessStrip && (

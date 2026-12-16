@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BOUNDS } from '../types/board';
-import type {
-  ArrowAnnotation,
-  FreehandStroke,
-  ShapeAnnotation,
-  TextAnnotation,
+import {
+  ARROW_STYLE_PRESETS,
+  type ArrowAnnotation,
+  type FreehandStroke,
+  type ShapeAnnotation,
+  type TextAnnotation,
 } from '../types/drawing';
 import {
+  buildArrowGeometry,
+  computeArrowPathPoints,
   moveAnnotationsGroupWithinBounds,
   resizeAnnotationWithHandle,
   rotateAnnotationToWorldPoint,
@@ -17,6 +20,7 @@ import {
   pickAnnotationsInRect,
 } from './annotationHitTest';
 import {
+  type BoardAttachableTarget,
   computeDragSnap,
   findMagneticAttachment,
   getTargetAnchorsWorld,
@@ -190,5 +194,132 @@ describe('snapEngine & Phase 3 rotation/handles/marquee', () => {
     const movedTxt = groupRes.items[1] as TextAnnotation;
     const rectCenterX = (movedRect.x1 + movedRect.x2) / 2;
     expect(movedTxt.x - rectCenterX).toBeCloseTo(4 - 0, 5);
+  });
+
+  it('attaches arrows magnetically to sticky notes, pinned photos, and pinned documents, follows movement, and cleans up deletions', () => {
+    const noteTarget: BoardAttachableTarget = {
+      targetKind: 'note',
+      targetId: 'note-1',
+      cx: -3,
+      cy: 1,
+      width: 2.4,
+      height: 2.4,
+      rotation: 0,
+    };
+    const photoTarget: BoardAttachableTarget = {
+      targetKind: 'photo',
+      targetId: 'photo-1',
+      cx: 4,
+      cy: -1,
+      width: 3.2,
+      height: 2.8,
+      rotation: 0,
+    };
+    const docTarget: BoardAttachableTarget = {
+      targetKind: 'document',
+      targetId: 'doc-1',
+      cx: 0,
+      cy: -3,
+      width: 2.6,
+      height: 3.4,
+      rotation: 0,
+    };
+
+    const extraTargets = [noteTarget, photoTarget, docTarget];
+
+    // Snap start to East edge of sticky note (-3 + 1.2 = -1.8, y = 1)
+    const sSnap = findMagneticAttachment(-1.75, 1.02, [], 0.4, undefined, extraTargets);
+    expect(sSnap).not.toBeNull();
+    expect(sSnap!.targetKind).toBe('note');
+    expect(sSnap!.targetId).toBe('note-1');
+    expect(sSnap!.x).toBeCloseTo(-1.8, 5);
+
+    // Snap end to West edge of pinned photo (4 - 1.6 = 2.4, y = -1)
+    const eSnap = findMagneticAttachment(2.38, -1.0, [], 0.4, undefined, extraTargets);
+    expect(eSnap).not.toBeNull();
+    expect(eSnap!.targetKind).toBe('photo');
+    expect(eSnap!.targetId).toBe('photo-1');
+    expect(eSnap!.x).toBeCloseTo(2.4, 5);
+
+    const arrow: ArrowAnnotation = {
+      id: 'arr-board-items',
+      kind: 'arrow',
+      x1: sSnap!.x,
+      y1: sSnap!.y,
+      x2: eSnap!.x,
+      y2: eSnap!.y,
+      color: '#D95B4E',
+      strokeWidth: 0.05,
+      headStyle: 'filled',
+      opacity: 0.96,
+      startBinding: sSnap!.binding,
+      endBinding: eSnap!.binding,
+      createdAt: 1000,
+    };
+
+    // Move photo and resize doc, rotate note -> arrow follows automatically
+    const movedPhoto: BoardAttachableTarget = { ...photoTarget, cx: 5, cy: 2, width: 4.0 };
+    const rotatedNote: BoardAttachableTarget = { ...noteTarget, rotation: Math.PI / 2 };
+    const synced = syncBoundArrows([arrow], [rotatedNote, movedPhoto, docTarget]);
+    expect(synced.changed).toBe(true);
+
+    const updated = synced.annotations[0] as ArrowAnnotation;
+    // Note rotated +90deg: East local (+1.2, 0) becomes North (-3, 1 + 1.2 = 2.2)
+    expect(updated.x1).toBeCloseTo(-3, 4);
+    expect(updated.y1).toBeCloseTo(2.2, 4);
+    // Moved/widened photo West edge (5 - 2.0 = 3.0, y = 2)
+    expect(updated.x2).toBeCloseTo(3.0, 4);
+    expect(updated.y2).toBeCloseTo(2.0, 4);
+
+    // Delete sticky note -> startBinding clears safely while preserving arrow's last coordinates
+    const afterNoteDelete = syncBoundArrows([updated], [movedPhoto, docTarget]);
+    const finalArrow = afterNoteDelete.annotations[0] as ArrowAnnotation;
+    expect(finalArrow.startBinding).toBeNull();
+    expect(finalArrow.x1).toBeCloseTo(-3, 4);
+    expect(finalArrow.y1).toBeCloseTo(2.2, 4);
+    expect(finalArrow.endBinding?.targetKind).toBe('photo');
+    expect(finalArrow.endBinding?.targetId).toBe('photo-1');
+  });
+
+  it('builds geometry and hit-tests all arrow route styles, line patterns, and independent arrowheads', () => {
+    for (const preset of ARROW_STYLE_PRESETS) {
+      for (const strokeWidth of [0.028, 0.11]) {
+        const ann: ArrowAnnotation = {
+          id: `arr-${preset.id}-${strokeWidth}`,
+          kind: 'arrow',
+          x1: -2,
+          y1: -1,
+          x2: 2,
+          y2: 1,
+          color: '#F4F1EA',
+          strokeWidth,
+          headStyle: preset.endHead === 'open' ? 'open' : 'filled',
+          startHead: preset.startHead,
+          endHead: preset.endHead,
+          routeStyle: preset.routeStyle,
+          lineStyle: preset.lineStyle,
+          opacity: 0.96,
+          createdAt: 1000,
+        };
+
+        const geom = buildArrowGeometry(ann);
+        expect(geom.getAttribute('position').count).toBeGreaterThan(0);
+        expect(geom.getAttribute('normal').getZ(0)).toBe(1);
+        geom.dispose();
+
+        const pts = computeArrowPathPoints(ann);
+        if (preset.routeStyle === 'curved') {
+          expect(pts.length).toBeGreaterThan(10);
+          // Midpoint of curved arc lifts perpendicularly off chord midpoint (0, 0)
+          const mid = pts[Math.floor(pts.length / 2)];
+          expect(Math.hypot(mid.x, mid.y)).toBeGreaterThan(0.2);
+          expect(hitTestAnnotation(ann, mid.x, mid.y, 0.16)).toBe(true);
+        } else if (preset.routeStyle === 'elbow') {
+          expect(pts.length).toBe(4);
+          // Corner vertex on elbow bend hits accurately
+          expect(hitTestAnnotation(ann, pts[1].x, pts[1].y, 0.16)).toBe(true);
+        }
+      }
+    }
   });
 });

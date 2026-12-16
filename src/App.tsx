@@ -29,7 +29,10 @@ import { useBoardStore } from './store/useBoardStore';
 import { useCameraStore } from './store/useCameraStore';
 import { useDocumentFlipStore } from './store/useDocumentFlipStore';
 import { useDocumentsStore } from './store/useDocumentsStore';
-import { useDrawingsStore } from './store/useDrawingsStore';
+import {
+  ensureDrawingsBoardItemSyncSubscription,
+  useDrawingsStore,
+} from './store/useDrawingsStore';
 import { useNotesStore } from './store/useNotesStore';
 import { usePhotosStore } from './store/usePhotosStore';
 import {
@@ -92,6 +95,7 @@ export function App() {
   // Startup z-order renormalization, photo & document orphan cleanup, and 3-store dangling rope cleanup
   useEffect(() => {
     const unsubscribeCascade = ensureRopesCascadeSubscription();
+    const unsubscribeDrawingSync = ensureDrawingsBoardItemSyncSubscription();
     const notesState = useNotesStore.getState();
     const photosState = usePhotosStore.getState();
     const docsState = useDocumentsStore.getState();
@@ -113,8 +117,10 @@ export function App() {
         photosState.metadataParsedOk,
         docsState.metadataParsedOk
       );
+    useDrawingsStore.getState().syncExternalBoundArrows();
     return () => {
       unsubscribeCascade();
+      unsubscribeDrawingSync();
     };
   }, []);
 

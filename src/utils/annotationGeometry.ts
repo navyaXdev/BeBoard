@@ -16,6 +16,7 @@ import {
   type ShapeKind,
   type StrokePoint,
   type TextAnnotation,
+  resolveArrowCaps,
 } from '../types/drawing';
 import { rotatePointAround } from './snapEngine';
 
@@ -336,71 +337,315 @@ export function buildShapeFillGeometry(
 }
 
 /**
- * Builds complete arrow geometry (trimmed shaft + crisp proportional arrowhead) on XY plane with +Z normals.
- * Arrowhead proportions clamp relative to length so short and long arrows look crisp at any zoom.
+ * Computes polyline path points for straight, curved (quadratic Bezier), or elbow (right-angle) arrows.
+ */
+export function computeArrowPathPoints(
+  ann: Pick<ArrowAnnotation, 'x1' | 'y1' | 'x2' | 'y2' | 'routeStyle'>
+): StrokePoint[] {
+  const route = ann.routeStyle ?? 'straight';
+  const p0 = { x: ann.x1, y: ann.y1 };
+  const pEnd = { x: ann.x2, y: ann.y2 };
+  const dx = pEnd.x - p0.x;
+  const dy = pEnd.y - p0.y;
+  const chordLen = Math.hypot(dx, dy);
+
+  if (chordLen <= 1e-5 || route === 'straight') {
+    return [p0, pEnd];
+  }
+
+  if (route === 'elbow') {
+    const absDx = Math.abs(dx);
+    const absDy = Math.abs(dy);
+    if (absDx < 0.04 || absDy < 0.04) {
+      return [p0, pEnd];
+    }
+    if (absDx >= absDy) {
+      const midX = (p0.x + pEnd.x) / 2;
+      return [p0, { x: midX, y: p0.y }, { x: midX, y: pEnd.y }, pEnd];
+    }
+    const midY = (p0.y + pEnd.y) / 2;
+    return [p0, { x: p0.x, y: midY }, { x: pEnd.x, y: midY }, pEnd];
+  }
+
+  // Curved quadratic Bezier: bends smoothly perpendicular to chord
+  const nx = -dy / chordLen;
+  const ny = dx / chordLen;
+  const bend = Math.max(0.24, Math.min(2.4, chordLen * 0.24));
+  const ctrlX = (p0.x + pEnd.x) / 2 + nx * bend;
+  const ctrlY = (p0.y + pEnd.y) / 2 + ny * bend;
+
+  const steps = 28;
+  const pts: StrokePoint[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const inv = 1 - t;
+    pts.push({
+      x: inv * inv * p0.x + 2 * inv * t * ctrlX + t * t * pEnd.x,
+      y: inv * inv * p0.y + 2 * inv * t * ctrlY + t * t * pEnd.y,
+    });
+  }
+  return pts;
+}
+
+function appendArrowHeadCap(
+  tipX: number,
+  tipY: number,
+  dirX: number,
+  dirY: number,
+  capType: 'none' | 'filled' | 'open',
+  hw: number,
+  headLength: number,
+  headHalfWidth: number,
+  pos: number[],
+  norm: number[],
+  idx: number[]
+): void {
+  if (capType === 'none') {
+    appendRoundDisc(tipX, tipY, hw, 8, pos, norm, idx);
+    return;
+  }
+
+  const px = -dirY;
+  const py = dirX;
+
+  if (capType === 'filled') {
+    const baseX = tipX - dirX * headLength;
+    const baseY = tipY - dirY * headLength;
+    const tipIdx = pos.length / 3;
+    pos.push(
+      tipX, tipY, 0,
+      baseX + px * headHalfWidth, baseY + py * headHalfWidth, 0,
+      baseX - px * headHalfWidth, baseY - py * headHalfWidth, 0
+    );
+    for (let i = 0; i < 3; i++) norm.push(0, 0, 1);
+    idx.push(tipIdx, tipIdx + 1, tipIdx + 2);
+    return;
+  }
+
+  // Open chevron wings
+  const wing1X = tipX - dirX * headLength + px * headHalfWidth;
+  const wing1Y = tipY - dirY * headLength + py * headHalfWidth;
+  const wing2X = tipX - dirX * headLength - px * headHalfWidth;
+  const wing2Y = tipY - dirY * headLength - py * headHalfWidth;
+
+  appendRoundDisc(tipX, tipY, hw * 0.95, 6, pos, norm, idx);
+  appendSegmentQuad(wing1X, wing1Y, tipX, tipY, hw * 0.95, pos, norm, idx);
+  appendSegmentQuad(wing2X, wing2Y, tipX, tipY, hw * 0.95, pos, norm, idx);
+  appendRoundDisc(wing1X, wing1Y, hw * 0.95, 6, pos, norm, idx);
+  appendRoundDisc(wing2X, wing2Y, hw * 0.95, 6, pos, norm, idx);
+}
+
+function trimPolylineEnd(
+  pts: StrokePoint[],
+  trimDist: number,
+  fromStart: boolean
+): void {
+  if (trimDist <= 0 || pts.length < 2) return;
+  let remaining = trimDist;
+  if (fromStart) {
+    while (pts.length >= 2 && remaining > 1e-6) {
+      const dx = pts[1].x - pts[0].x;
+      const dy = pts[1].y - pts[0].y;
+      const segLen = Math.hypot(dx, dy);
+      if (segLen <= remaining && pts.length > 2) {
+        remaining -= segLen;
+        pts.shift();
+      } else {
+        const t = Math.min(0.95, remaining / Math.max(1e-6, segLen));
+        pts[0] = { x: pts[0].x + dx * t, y: pts[0].y + dy * t };
+        break;
+      }
+    }
+  } else {
+    while (pts.length >= 2 && remaining > 1e-6) {
+      const n = pts.length;
+      const dx = pts[n - 2].x - pts[n - 1].x;
+      const dy = pts[n - 2].y - pts[n - 1].y;
+      const segLen = Math.hypot(dx, dy);
+      if (segLen <= remaining && pts.length > 2) {
+        remaining -= segLen;
+        pts.pop();
+      } else {
+        const t = Math.min(0.95, remaining / Math.max(1e-6, segLen));
+        pts[n - 1] = { x: pts[n - 1].x + dx * t, y: pts[n - 1].y + dy * t };
+        break;
+      }
+    }
+  }
+}
+
+function appendDashedOrDottedPath(
+  pts: ReadonlyArray<StrokePoint>,
+  mode: 'dashed' | 'dotted',
+  hw: number,
+  pos: number[],
+  norm: number[],
+  idx: number[]
+): void {
+  if (pts.length < 2) return;
+  const dashLen = Math.max(0.14, hw * 4.5);
+  const gapLen = Math.max(0.11, hw * 3.2);
+  const dotStep = Math.max(0.11, hw * 3.8);
+
+  if (mode === 'dotted') {
+    let accum = 0;
+    let nextDotAt = 0;
+    const dotR = hw * 1.15;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+      if (segLen <= 1e-6) continue;
+      while (nextDotAt <= accum + segLen) {
+        const localT = (nextDotAt - accum) / segLen;
+        const x = a.x + (b.x - a.x) * localT;
+        const y = a.y + (b.y - a.y) * localT;
+        appendRoundDisc(x, y, dotR, 8, pos, norm, idx);
+        nextDotAt += dotStep;
+      }
+      accum += segLen;
+    }
+    return;
+  }
+
+  const period = dashLen + gapLen;
+  let accum = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+    if (segLen <= 1e-6) continue;
+
+    const segStart = accum;
+    const segEnd = accum + segLen;
+    const kStart = Math.max(0, Math.floor(segStart / period));
+    const kEnd = Math.floor(segEnd / period);
+
+    for (let k = kStart; k <= kEnd; k++) {
+      const dashStart = Math.max(segStart, k * period);
+      const dashEnd = Math.min(segEnd, k * period + dashLen);
+      if (dashEnd <= dashStart + 1e-5) continue;
+
+      const t0 = (dashStart - segStart) / segLen;
+      const t1 = (dashEnd - segStart) / segLen;
+      const p0x = a.x + (b.x - a.x) * t0;
+      const p0y = a.y + (b.y - a.y) * t0;
+      const p1x = a.x + (b.x - a.x) * t1;
+      const p1y = a.y + (b.y - a.y) * t1;
+      appendSegmentQuad(p0x, p0y, p1x, p1y, hw, pos, norm, idx);
+      appendRoundDisc(p0x, p0y, hw, 6, pos, norm, idx);
+      appendRoundDisc(p1x, p1y, hw, 6, pos, norm, idx);
+    }
+
+    accum = segEnd;
+  }
+}
+
+/**
+ * Builds complete arrow geometry across all route styles (straight, curved, elbow),
+ * line patterns (solid, dashed, dotted), and independent start/end arrowheads (none, filled, open).
  */
 export function buildArrowGeometry(
-  ann: Pick<ArrowAnnotation, 'x1' | 'y1' | 'x2' | 'y2' | 'strokeWidth' | 'headStyle'>
+  ann: Pick<
+    ArrowAnnotation,
+    | 'x1'
+    | 'y1'
+    | 'x2'
+    | 'y2'
+    | 'strokeWidth'
+    | 'headStyle'
+    | 'startHead'
+    | 'endHead'
+    | 'routeStyle'
+    | 'lineStyle'
+  >
 ): THREE.BufferGeometry {
   const geom = new THREE.BufferGeometry();
-  const dx = ann.x2 - ann.x1;
-  const dy = ann.y2 - ann.y1;
-  const len = Math.hypot(dx, dy);
+  const rawPts = computeArrowPathPoints(ann);
+  const dxChord = ann.x2 - ann.x1;
+  const dyChord = ann.y2 - ann.y1;
+  const chordLen = Math.hypot(dxChord, dyChord);
 
-  if (len <= 1e-5) {
+  if (chordLen <= 1e-5 || rawPts.length < 2) {
     geom.setAttribute('position', new THREE.Float32BufferAttribute([], 3));
     geom.setAttribute('normal', new THREE.Float32BufferAttribute([], 3));
     return geom;
   }
 
-  const ux = dx / len;
-  const uy = dy / len;
-  const px = -uy;
-  const py = ux;
+  const { startHead, endHead } = resolveArrowCaps(ann);
+  const lineStyle = ann.lineStyle ?? 'solid';
 
   const hw = Math.max(0.006, ann.strokeWidth * 0.5);
-  const headLength = Math.min(len * 0.48, Math.max(0.18, hw * 6.8));
+  const headLength = Math.min(chordLen * 0.45, Math.max(0.18, hw * 6.8));
   const headHalfWidth = Math.max(hw * 2.2, headLength * 0.54);
 
   const pos: number[] = [];
   const norm: number[] = [];
   const idx: number[] = [];
 
-  if (ann.headStyle === 'filled') {
-    const shaftEndLen = Math.max(0, len - headLength * 0.72);
-    const sx = ann.x1 + ux * shaftEndLen;
-    const sy = ann.y1 + uy * shaftEndLen;
+  const p0 = rawPts[0];
+  const p1 = rawPts[1];
+  const sLen = Math.hypot(p0.x - p1.x, p0.y - p1.y) || 1;
+  const startOutDirX = (p0.x - p1.x) / sLen;
+  const startOutDirY = (p0.y - p1.y) / sLen;
 
-    appendRoundDisc(ann.x1, ann.y1, hw, 8, pos, norm, idx);
-    appendSegmentQuad(ann.x1, ann.y1, sx, sy, hw, pos, norm, idx);
+  const pN = rawPts[rawPts.length - 1];
+  const pPrev = rawPts[rawPts.length - 2];
+  const eLen = Math.hypot(pN.x - pPrev.x, pN.y - pPrev.y) || 1;
+  const endOutDirX = (pN.x - pPrev.x) / eLen;
+  const endOutDirY = (pN.y - pPrev.y) / eLen;
 
-    const baseX = ann.x2 - ux * headLength;
-    const baseY = ann.y2 - uy * headLength;
+  const shaftPts = rawPts.map((pt) => ({ ...pt }));
+  if (startHead === 'filled') trimPolylineEnd(shaftPts, headLength * 0.72, true);
+  if (endHead === 'filled') trimPolylineEnd(shaftPts, headLength * 0.72, false);
 
-    const tipIdx = pos.length / 3;
-    pos.push(
-      ann.x2, ann.y2, 0,
-      baseX + px * headHalfWidth, baseY + py * headHalfWidth, 0,
-      baseX - px * headHalfWidth, baseY - py * headHalfWidth, 0
-    );
-    for (let i = 0; i < 3; i++) norm.push(0, 0, 1);
-    idx.push(tipIdx, tipIdx + 1, tipIdx + 2);
+  if (lineStyle === 'dashed' || lineStyle === 'dotted') {
+    appendDashedOrDottedPath(shaftPts, lineStyle, hw, pos, norm, idx);
   } else {
-    // Open chevron arrow: full shaft with round cap + two angled wing strokes
-    appendRoundDisc(ann.x1, ann.y1, hw, 8, pos, norm, idx);
-    appendRoundDisc(ann.x2, ann.y2, hw, 8, pos, norm, idx);
-    appendSegmentQuad(ann.x1, ann.y1, ann.x2, ann.y2, hw, pos, norm, idx);
-
-    const wing1X = ann.x2 - ux * headLength + px * headHalfWidth;
-    const wing1Y = ann.y2 - uy * headLength + py * headHalfWidth;
-    const wing2X = ann.x2 - ux * headLength - px * headHalfWidth;
-    const wing2Y = ann.y2 - uy * headLength - py * headHalfWidth;
-
-    appendSegmentQuad(wing1X, wing1Y, ann.x2, ann.y2, hw * 0.95, pos, norm, idx);
-    appendSegmentQuad(wing2X, wing2Y, ann.x2, ann.y2, hw * 0.95, pos, norm, idx);
-    appendRoundDisc(wing1X, wing1Y, hw * 0.95, 6, pos, norm, idx);
-    appendRoundDisc(wing2X, wing2Y, hw * 0.95, 6, pos, norm, idx);
+    const joinSegs = shaftPts.length <= 6 ? 8 : 4;
+    for (let i = 0; i < shaftPts.length - 1; i++) {
+      appendSegmentQuad(
+        shaftPts[i].x,
+        shaftPts[i].y,
+        shaftPts[i + 1].x,
+        shaftPts[i + 1].y,
+        hw,
+        pos,
+        norm,
+        idx
+      );
+      if (i > 0) {
+        appendRoundDisc(shaftPts[i].x, shaftPts[i].y, hw, joinSegs, pos, norm, idx);
+      }
+    }
   }
+
+  appendArrowHeadCap(
+    p0.x,
+    p0.y,
+    startOutDirX,
+    startOutDirY,
+    startHead,
+    hw,
+    headLength,
+    headHalfWidth,
+    pos,
+    norm,
+    idx
+  );
+  appendArrowHeadCap(
+    pN.x,
+    pN.y,
+    endOutDirX,
+    endOutDirY,
+    endHead,
+    hw,
+    headLength,
+    headHalfWidth,
+    pos,
+    norm,
+    idx
+  );
 
   geom.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geom.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
@@ -458,11 +703,29 @@ export function getAnnotationBounds(ann: BoardAnnotation): WorldBox {
     };
   }
 
-  if (ann.kind === 'arrow' || (ann.kind === 'shape' && ann.shape === 'line')) {
-    const pad =
-      ann.kind === 'arrow'
-        ? Math.max(0.08, ann.strokeWidth * 1.8)
-        : Math.max(0.04, ann.strokeWidth * 0.5);
+  if (ann.kind === 'arrow') {
+    const pad = Math.max(0.08, ann.strokeWidth * 1.8);
+    const pts = computeArrowPathPoints(ann);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const p of pts) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+    return {
+      minX: minX - pad,
+      maxX: maxX + pad,
+      minY: minY - pad,
+      maxY: maxY + pad,
+    };
+  }
+
+  if (ann.kind === 'shape' && ann.shape === 'line') {
+    const pad = Math.max(0.04, ann.strokeWidth * 0.5);
     return {
       minX: Math.min(ann.x1, ann.x2) - pad,
       maxX: Math.max(ann.x1, ann.x2) + pad,

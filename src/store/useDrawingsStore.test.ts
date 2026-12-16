@@ -16,6 +16,7 @@ import { eraseAnnotationsWithCapsule } from '../utils/eraserEngine';
 import { resolveAnnotationShortcutAction } from '../utils/shortcutGuard';
 import { findMagneticAttachment } from '../utils/snapEngine';
 import { useBoardStore } from './useBoardStore';
+import { useNotesStore } from './useNotesStore';
 import {
   loadDrawingsFromStorage,
   selectFreehandStrokes,
@@ -634,5 +635,99 @@ describe('useDrawingsStore (Phase 1 & Phase 2)', () => {
     expect(disposeTexSpy).toHaveBeenCalledTimes(1);
 
     delete (globalThis as Record<string, unknown>).document;
+  });
+
+  it('commits direct board text editing as a single undo step and persists rich arrow styles across reload', () => {
+    const store = installMockLocalStorage();
+
+    const tb = useDrawingsStore.getState().commitTextBox({
+      x: 0,
+      y: 0,
+      width: 3,
+      height: 1.2,
+    })!;
+    expect(useDrawingsStore.getState().editingTextBoxId).toBe(tb.id);
+    const pastAfterSpawn = useDrawingsStore.getState().past.length;
+
+    // Live drafts update board text without spamming undo stack per keystroke
+    useDrawingsStore.getState().updateTextBoxDraftLive(tb.id, 'D');
+    useDrawingsStore.getState().updateTextBoxDraftLive(tb.id, 'Direct text', 1.6);
+    expect(useDrawingsStore.getState().past.length).toBe(pastAfterSpawn);
+
+    useDrawingsStore.getState().finishEditingTextBox(tb.id, 'Direct text');
+    expect(useDrawingsStore.getState().editingTextBoxId).toBeNull();
+    expect(useDrawingsStore.getState().past.length).toBe(pastAfterSpawn + 1);
+
+    // Rich curved + dashed + double-headed arrow persists cleanly
+    const richArrow = useDrawingsStore.getState().commitArrow({
+      x1: -2,
+      y1: 0,
+      x2: 2,
+      y2: 2,
+      color: '#5A94CC',
+      strokeWidth: 0.11,
+      routeStyle: 'curved',
+      lineStyle: 'dashed',
+      startHead: 'open',
+      endHead: 'filled',
+    })!;
+
+    expect(store[DRAWINGS_STORAGE_KEY]).toBeTruthy();
+
+    useDrawingsStore.setState({ annotations: [], past: [], future: [] });
+    useDrawingsStore.getState().hydrateDrawings();
+
+    const reloadedArrow = useDrawingsStore
+      .getState()
+      .annotations.find((a) => a.id === richArrow.id);
+    expect(reloadedArrow?.kind).toBe('arrow');
+    if (reloadedArrow?.kind === 'arrow') {
+      expect(reloadedArrow.routeStyle).toBe('curved');
+      expect(reloadedArrow.lineStyle).toBe('dashed');
+      expect(reloadedArrow.startHead).toBe('open');
+      expect(reloadedArrow.endHead).toBe('filled');
+    }
+  });
+
+  it('syncs arrows bound to live Sticky Notes across movement and clears bindings on note deletion', () => {
+    installMockLocalStorage();
+    useNotesStore.setState({ notes: [], selectedNoteId: null, editingNoteId: null });
+    const noteId = useNotesStore.getState().createNoteAt(-3, 1, DEFAULT_BOUNDS);
+    useNotesStore.getState().finishEditing(noteId, 'Evidence');
+    const note = useNotesStore.getState().notes.find((n) => n.id === noteId)!;
+
+    const snap = findMagneticAttachment(note.x + 1.2, note.y, [], 0.6)!;
+    expect(snap.targetKind).toBe('note');
+    expect(snap.targetId).toBe(note.id);
+
+    const arrow = useDrawingsStore.getState().commitArrow({
+      x1: snap.x,
+      y1: snap.y,
+      x2: 4,
+      y2: -1,
+      color: '#D95B4E',
+      strokeWidth: 0.05,
+      startBinding: snap.binding,
+    })!;
+
+    // Moving the Sticky Note updates the connected arrow start point automatically
+    const prevX1 = arrow.x1;
+    useNotesStore.getState().moveNoteTo(note.id, 1, 2, DEFAULT_BOUNDS);
+    const movedArrow = useDrawingsStore
+      .getState()
+      .annotations.find((a) => a.id === arrow.id);
+    expect(movedArrow?.kind === 'arrow' && movedArrow.x1).not.toBeCloseTo(prevX1, 2);
+
+    // Deleting the Sticky Note cleanly detaches startBinding while preserving the arrow
+    const frozenX1 = movedArrow?.kind === 'arrow' ? movedArrow.x1 : 0;
+    useNotesStore.getState().deleteNote(note.id);
+    const detachedArrow = useDrawingsStore
+      .getState()
+      .annotations.find((a) => a.id === arrow.id);
+    expect(detachedArrow?.kind).toBe('arrow');
+    if (detachedArrow?.kind === 'arrow') {
+      expect(detachedArrow.startBinding).toBeNull();
+      expect(detachedArrow.x1).toBeCloseTo(frozenX1, 5);
+    }
   });
 });

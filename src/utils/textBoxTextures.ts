@@ -288,7 +288,17 @@ export function clearTextBoxTextureCacheForTests(): void {
   textBoxTextureCache.clear();
 }
 
-export type TextBoxAnchorListener = (id: string, screenX: number, screenY: number) => void;
+export interface ProjectedTextBoxRect {
+  id: string;
+  centerX: number;
+  centerY: number;
+  widthPx: number;
+  heightPx: number;
+  fontPx: number;
+  rotationRad: number;
+}
+
+export type TextBoxAnchorListener = (rect: ProjectedTextBoxRect) => void;
 const anchorListeners = new Set<TextBoxAnchorListener>();
 
 export function subscribeTextBoxProjectedAnchor(listener: TextBoxAnchorListener): () => void {
@@ -298,12 +308,8 @@ export function subscribeTextBoxProjectedAnchor(listener: TextBoxAnchorListener)
   };
 }
 
-export function publishTextBoxProjectedAnchor(
-  id: string,
-  screenX: number,
-  screenY: number
-): void {
+export function publishTextBoxProjectedAnchor(rect: ProjectedTextBoxRect): void {
   for (const listener of anchorListeners) {
-    listener(id, screenX, screenY);
+    listener(rect);
   }
 }

@@ -40,7 +40,11 @@ export type AttachmentAnchorKind =
   | 'w'
   | 'nw';
 
+export type ArrowTargetKind = 'annotation' | 'note' | 'photo' | 'document';
+
 export interface ArrowBinding {
+  /** Target category: 'annotation' (default if omitted) or pinned board items ('note' | 'photo' | 'document') */
+  targetKind?: ArrowTargetKind;
   targetId: string;
   /** Normalized offset [-0.5..0.5] relative to target unrotated box so resizing/rotation stay exact */
   localX: number;
@@ -92,6 +96,9 @@ export interface ShapeAnnotation {
 }
 
 export type ArrowHeadStyle = 'filled' | 'open';
+export type ArrowEndpointCap = 'none' | 'filled' | 'open';
+export type ArrowRouteStyle = 'straight' | 'curved' | 'elbow';
+export type ArrowLineStyle = 'solid' | 'dashed' | 'dotted';
 
 export interface ArrowAnnotation {
   id: string;
@@ -102,7 +109,12 @@ export interface ArrowAnnotation {
   y2: number;
   color: string;
   strokeWidth: number;
+  /** Legacy Phase 2/3 field maintained cleanly for backward compatibility */
   headStyle: ArrowHeadStyle;
+  startHead?: ArrowEndpointCap;
+  endHead?: ArrowEndpointCap;
+  routeStyle?: ArrowRouteStyle;
+  lineStyle?: ArrowLineStyle;
   opacity: number;
   startBinding?: ArrowBinding | null;
   endBinding?: ArrowBinding | null;
@@ -171,6 +183,42 @@ export const MAX_TEXTBOX_HEIGHT = 10.0;
 export const DEFAULT_TEXTBOX_WIDTH = 3.0;
 export const DEFAULT_TEXTBOX_HEIGHT = 1.2;
 export const BOARD_GRID_SNAP_STEP = 0.25;
+
+export const ARROW_STYLE_PRESETS: ReadonlyArray<{
+  id: string;
+  label: string;
+  routeStyle: ArrowRouteStyle;
+  lineStyle: ArrowLineStyle;
+  startHead: ArrowEndpointCap;
+  endHead: ArrowEndpointCap;
+}> = [
+  { id: 'straight', label: 'Straight', routeStyle: 'straight', lineStyle: 'solid', startHead: 'none', endHead: 'filled' },
+  { id: 'double', label: 'Double', routeStyle: 'straight', lineStyle: 'solid', startHead: 'filled', endHead: 'filled' },
+  { id: 'open', label: 'Open', routeStyle: 'straight', lineStyle: 'solid', startHead: 'none', endHead: 'open' },
+  { id: 'dashed', label: 'Dashed', routeStyle: 'straight', lineStyle: 'dashed', startHead: 'none', endHead: 'filled' },
+  { id: 'dotted', label: 'Dotted', routeStyle: 'straight', lineStyle: 'dotted', startHead: 'none', endHead: 'filled' },
+  { id: 'curved', label: 'Curved', routeStyle: 'curved', lineStyle: 'solid', startHead: 'none', endHead: 'filled' },
+  { id: 'elbow', label: 'Elbow', routeStyle: 'elbow', lineStyle: 'solid', startHead: 'none', endHead: 'filled' },
+  { id: 'plain-line', label: 'Line', routeStyle: 'straight', lineStyle: 'solid', startHead: 'none', endHead: 'none' },
+];
+
+export function resolveArrowCaps(ann: Pick<ArrowAnnotation, 'headStyle' | 'startHead' | 'endHead'>): {
+  startHead: ArrowEndpointCap;
+  endHead: ArrowEndpointCap;
+} {
+  return {
+    startHead: ann.startHead ?? 'none',
+    endHead: ann.endHead ?? ann.headStyle ?? 'filled',
+  };
+}
+
+export function getTextBoxFontCss(family: TextBoxFontFamily): {
+  cssFamily: string;
+  supportsItalic: boolean;
+} {
+  const found = TEXTBOX_FONT_OPTIONS.find((f) => f.id === family) ?? TEXTBOX_FONT_OPTIONS[0];
+  return { cssFamily: found.cssFamily, supportsItalic: found.supportsItalic };
+}
 export const ROTATE_HANDLE_OFFSET = 0.34;
 
 export type EraserSizePreset = 'small' | 'medium' | 'large';
