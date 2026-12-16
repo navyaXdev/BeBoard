@@ -1,4 +1,4 @@
-import { Suspense } from 'react';
+import { Suspense, useMemo } from 'react';
 import * as THREE from 'three';
 import { Canvas } from '@react-three/fiber';
 import { Board } from './Board';
@@ -13,9 +13,12 @@ import { Lighting } from './Lighting';
 import { CameraRig } from './CameraRig';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useDrawingsStore } from '../../store/useDrawingsStore';
+import { useHudAnchors } from '../../store/useHudAnchors';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
+import { computeHudLayout } from '../../utils/hudLayout';
+import { HUD_TOKENS } from '../../utils/hudTokens';
 
 export function InvestigationBoard() {
   const clearSelection = useNotesStore((s) => s.clearSelection);
@@ -29,8 +32,27 @@ export function InvestigationBoard() {
   const docFiles = useDocumentsStore((s) => s.files);
   const selectedDocumentId = useDocumentsStore((s) => s.selectedDocumentId);
   const selectDocument = useDocumentsStore((s) => s.selectDocument);
+  const isDockOpen = useDrawingsStore((s) => s.isDockOpen);
+  const panelOpen = useDrawingsStore((s) => s.panelOpen);
+  const mobileSheetOpen = useDrawingsStore((s) => s.mobileSheetOpen);
   const activeDrawTool = useDrawingsStore((s) => s.activeTool);
   const spacePanActive = useDrawingsStore((s) => s.spacePanActive);
+  const { anchors, viewport } = useHudAnchors();
+
+  const srTargetPos = useMemo(() => {
+    const hud = computeHudLayout(viewport, anchors, {
+      isDockOpen,
+      isPanelOpen: panelOpen,
+      isMobileSheetOpen: mobileSheetOpen,
+      hasDockHint: false,
+      fieldControlsExpanded: false,
+    });
+    const left = hud.panel.visible
+      ? hud.panel.left + hud.panel.width + HUD_TOKENS.gapPx
+      : hud.panel.left;
+    const top = hud.panel.top;
+    return { left, top };
+  }, [anchors, viewport, isDockOpen, panelOpen, mobileSheetOpen]);
 
   const boardCursorClass =
     spacePanActive || activeDrawTool === 'hand'
@@ -83,11 +105,12 @@ export function InvestigationBoard() {
         </Suspense>
       </Canvas>
 
-      {/* Keyboard-accessible Tab targets for pinned photos on the board */}
-      {photos.length > 0 && (
+      {/* Keyboard-accessible Tab targets for pinned photos and documents on the board */}
+      {(photos.length > 0 || pinnedDocs.length > 0) && (
         <div
-          aria-label="Pinned photos on board"
-          className="pointer-events-none fixed left-3 top-24 z-20 flex flex-col gap-1"
+          aria-label="Pinned photos and documents on board"
+          style={{ left: `${srTargetPos.left}px`, top: `${srTargetPos.top}px` }}
+          className="pointer-events-none fixed z-40 flex flex-col gap-1"
         >
           {photos.map((photo, idx) => {
             const label = photo.caption
@@ -116,15 +139,6 @@ export function InvestigationBoard() {
               </button>
             );
           })}
-        </div>
-      )}
-
-      {/* Keyboard-accessible Tab targets for pinned PDF document stacks */}
-      {pinnedDocs.length > 0 && (
-        <div
-          aria-label="Pinned documents on board"
-          className="pointer-events-none fixed left-3 top-40 z-20 flex flex-col gap-1"
-        >
           {pinnedDocs.map((stack, idx) => {
             const docTitle =
               docFiles.find((f) => f.id === stack.documentId)?.title ?? 'Document';

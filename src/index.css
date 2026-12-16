@@ -31,6 +31,25 @@
   --hud-brass-cream: #EAD9B0;
   --hud-brass-dark: #8B6D3F;
   --hud-red: #8E2F25;
+
+  /* HUD Layout & Control Foundation Tokens (Batch 1) */
+  --hud-screen-margin: 16px;
+  --hud-gap: 12px;
+  --hud-gap-sm: 8px;
+  --hud-control: 36px;
+  --hud-control-touch: 44px;
+  --hud-font-min: 12px;
+  --hud-radius: 4px;
+  --hud-active-bg: #2B2118;
+  --hud-active-fg: #EADBB8;
+  --hud-focus-ring: #2B2118;
+  --hud-divider: rgba(138, 111, 77, 0.72);
+}
+
+@media (pointer: coarse) {
+  :root {
+    --hud-control: var(--hud-control-touch);
+  }
 }
 
 @layer base {
@@ -215,14 +234,14 @@
     inset 0 2px 3px rgba(43, 33, 24, 0.26);
 }
 
-/* Active toggle button (Grid / Size / Fullscreen): dark ink #2B2118 fill with cream #EADBB8 text & icon */
+/* Active toggle button (Grid / Size / Fullscreen / Document Fit & 100%): dark ink #2B2118 fill with cream #EADBB8 text & icon */
 .hud-key[aria-pressed="true"]:not(:disabled) {
   transform: translateY(2px);
-  background: linear-gradient(180deg, #3A2D22 0%, var(--hud-ink) 100%);
-  border-color: var(--hud-ink);
-  color: var(--hud-key-bg);
-  --hud-icon-color: var(--hud-key-bg);
-  --hud-label-color: var(--hud-key-bg);
+  background: linear-gradient(180deg, #3A2D22 0%, var(--hud-active-bg) 100%);
+  border-color: var(--hud-active-bg);
+  color: var(--hud-active-fg);
+  --hud-icon-color: var(--hud-active-fg);
+  --hud-label-color: var(--hud-active-fg);
   box-shadow:
     0 0.5px 0 #140E09,
     0 2px 4px rgba(43, 33, 24, 0.35),
@@ -236,8 +255,13 @@
 }
 
 .hud-key:focus-visible {
-  outline: 2px solid var(--hud-ink);
+  outline: 2px solid var(--hud-focus-ring);
   outline-offset: 2px;
+}
+
+.hud-thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(43, 33, 24, 0.45) rgba(138, 111, 77, 0.16);
 }
 
 .hud-key:disabled {

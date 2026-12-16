@@ -37,7 +37,12 @@ export type DockOverflowToolId =
   | 'eyedropper'
   | 'line'
   | 'diamond'
-  | 'ellipse';
+  | 'ellipse'
+  | 'image'
+  | 'textbox'
+  | 'arrow'
+  | 'eraser'
+  | 'rect';
 
 export const ALWAYS_MORE_TOOLS: ReadonlyArray<DockOverflowToolId> = [
   'circle',
@@ -60,7 +65,7 @@ export interface DockOverflowLayout {
   moreTools: DockOverflowToolId[];
 }
 
-const ALL_PRIMARY_TOOLS: DockPrimaryToolId[] = [
+export const ALL_PRIMARY_TOOLS: DockPrimaryToolId[] = [
   'lock',
   'hand',
   'select',

@@ -44,7 +44,12 @@ import {
 } from '../types/drawing';
 import { moveAnnotationsGroupWithinBounds } from '../utils/annotationGeometry';
 import {
+  TEXTBOX_CHALK_WHITE_HEX,
+  TEXTBOX_DARK_INK_HEX,
   addDrawRecentColor,
+  getDefaultTextColorForBgStyle,
+  getReadableTextInkForBackdrop,
+  getTextContrastAssessment,
   loadDrawRecentColors,
   saveDrawRecentColors,
 } from '../utils/drawColors';
@@ -594,7 +599,11 @@ interface DrawingsStoreState {
   setTextBold: (bold: boolean) => void;
   setTextItalic: (italic: boolean) => void;
   setTextAlign: (align: TextBoxAlign) => void;
-  setTextBgStyle: (style: TextBoxBgStyle) => void;
+  setTextBgStyle: (style: TextBoxBgStyle) => { autoSwitchedColor: string | null };
+  updateSelectedTextBgStyle: (style: TextBoxBgStyle) => {
+    changed: boolean;
+    autoSwitchedColor: string | null;
+  };
   setGridSnapEnabled: (enabled: boolean) => void;
   setToolLocked: (locked: boolean) => void;
 
@@ -1006,8 +1015,79 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
     persistDrawUiSnapshot(get());
   },
   setTextBgStyle: (style) => {
-    set({ textBgStyle: style });
+    const curColor = get().activeColor;
+    let autoSwitchedColor: string | null = null;
+    const assessment = getTextContrastAssessment({
+      textColor: curColor,
+      bgStyle: style,
+      opacity: 1,
+    });
+    if (assessment.isNearlyInvisible) {
+      const safeInk = getReadableTextInkForBackdrop(style, 1);
+      if (safeInk.toUpperCase() !== curColor.toUpperCase()) {
+        autoSwitchedColor = safeInk;
+      }
+    }
+    set({
+      textBgStyle: style,
+      ...(autoSwitchedColor ? { activeColor: autoSwitchedColor } : {}),
+    });
     persistDrawUiSnapshot(get());
+    return { autoSwitchedColor };
+  },
+  updateSelectedTextBgStyle: (style) => {
+    const s = get();
+    const targetIds =
+      s.selectedAnnotationIds.length > 0
+        ? s.selectedAnnotationIds
+        : s.editingTextBoxId
+          ? [s.editingTextBoxId]
+          : [];
+    if (targetIds.length === 0) {
+      const res = s.setTextBgStyle(style);
+      return { changed: true, autoSwitchedColor: res.autoSwitchedColor };
+    }
+    const idSet = new Set(targetIds);
+    let anyChanged = false;
+    let autoSwitchedColor: string | null = null;
+    const draft = s.annotations.map((item) => {
+      if (!idSet.has(item.id) || item.kind !== 'textbox') return item;
+      let nextColor = item.color;
+      if (style === 'paper' || style === 'highlight') {
+        const assessment = getTextContrastAssessment({
+          textColor: item.color,
+          bgStyle: style,
+          opacity: item.opacity,
+        });
+        if (assessment.isNearlyInvisible) {
+          const safeInk = getReadableTextInkForBackdrop(style, item.opacity);
+          if (safeInk.toUpperCase() !== item.color.toUpperCase()) {
+            nextColor = safeInk;
+            autoSwitchedColor = safeInk;
+          }
+        }
+      }
+      if (item.bgStyle === style && item.color === nextColor) return item;
+      anyChanged = true;
+      return {
+        ...item,
+        bgStyle: style,
+        color: nextColor,
+      };
+    });
+    if (!anyChanged) return { changed: false, autoSwitchedColor: null };
+    const nextAnnotations = syncBoundArrows(draft).annotations;
+    const nextPast = [...s.past, s.annotations].slice(-MAX_DRAWING_HISTORY);
+    const saved = saveDrawingsToStorage(nextAnnotations);
+    set({
+      annotations: nextAnnotations,
+      past: nextPast,
+      future: [],
+      statusMessage: saved
+        ? null
+        : 'Could not save drawing: browser storage is full.',
+    });
+    return { changed: true, autoSwitchedColor };
   },
   setGridSnapEnabled: (enabled) => {
     set({ gridSnapEnabled: enabled });
@@ -1312,10 +1392,23 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
       textBgStyle,
       activeColor,
     } = get();
-    const defaultColor =
-      (input.bgStyle ?? textBgStyle) === 'paper' && !input.color
-        ? '#231C16'
-        : input.color ?? activeColor;
+    const resolvedBgStyle = input.bgStyle ?? textBgStyle;
+    const resolvedOpacity =
+      typeof input.opacity === 'number' && Number.isFinite(input.opacity)
+        ? Math.max(0.1, Math.min(1, input.opacity))
+        : 1;
+    const defaultColor = input.color
+      ? input.color
+      : resolvedBgStyle === 'transparent'
+        ? getTextContrastAssessment({
+            textColor: activeColor,
+            bgStyle: 'transparent',
+            opacity: resolvedOpacity,
+          }).isNearlyInvisible
+          ? TEXTBOX_CHALK_WHITE_HEX
+          : activeColor
+        : getDefaultTextColorForBgStyle(resolvedBgStyle, resolvedOpacity) ||
+          TEXTBOX_DARK_INK_HEX;
 
     const textbox: TextAnnotation = {
       id: createAnnotationId('text'),

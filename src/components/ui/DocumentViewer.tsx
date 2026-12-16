@@ -834,10 +834,7 @@ export function DocumentViewer() {
               setPan({ x: 0, y: 0 });
             }}
             aria-label="Fit document to screen"
-            className={[
-              'min-h-[44px] rounded-[3px] px-2.5 font-hud-data text-xs font-bold',
-              isFit ? 'hud-key-active' : 'hud-key',
-            ].join(' ')}
+            className="hud-key min-h-[44px] rounded-[3px] px-2.5 font-hud-data text-xs font-bold"
           >
             Fit
           </button>
@@ -850,12 +847,7 @@ export function DocumentViewer() {
               setPan({ x: 0, y: 0 });
             }}
             aria-label="Zoom document to 100% (1 PDF point per CSS pixel)"
-            className={[
-              'min-h-[44px] rounded-[3px] px-2.5 font-hud-data text-xs font-bold',
-              !isFit && Math.abs(effectivePdfZoom - 1) < 0.02
-                ? 'hud-key-active'
-                : 'hud-key',
-            ].join(' ')}
+            className="hud-key min-h-[44px] rounded-[3px] px-2.5 font-hud-data text-xs font-bold"
           >
             100%
           </button>

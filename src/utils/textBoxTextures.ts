@@ -5,6 +5,14 @@ import {
   type TextAnnotation,
 } from '../types/drawing';
 
+export const TEXTBOX_PAPER_BG_HEX = '#EADBB8';
+export const TEXTBOX_PAPER_BORDER_HEX = '#7C6343';
+export const TEXTBOX_HIGHLIGHT_HEX = '#E6B84C';
+export const TEXTBOX_HIGHLIGHT_FILL_ALPHA = 0.28;
+export const TEXTBOX_HIGHLIGHT_BORDER_ALPHA = 0.72;
+export const TEXTBOX_HIGHLIGHT_FILL_CSS = `rgba(230, 184, 76, ${TEXTBOX_HIGHLIGHT_FILL_ALPHA})`;
+export const TEXTBOX_HIGHLIGHT_BORDER_CSS = `rgba(230, 184, 76, ${TEXTBOX_HIGHLIGHT_BORDER_ALPHA})`;
+
 interface TextBoxCacheEntry {
   key: string;
   texture: THREE.CanvasTexture;
@@ -155,8 +163,8 @@ function createTextBoxCanvasTexture(
   // Background style
   if (ann.bgStyle === 'paper') {
     ctx.save();
-    ctx.fillStyle = '#EADBB8';
-    ctx.strokeStyle = '#7C6343';
+    ctx.fillStyle = TEXTBOX_PAPER_BG_HEX;
+    ctx.strokeStyle = TEXTBOX_PAPER_BORDER_HEX;
     ctx.lineWidth = Math.max(2, scaleX * 0.025);
     const r = Math.min(canvasW, canvasH) * 0.04;
     ctx.beginPath();
@@ -169,8 +177,8 @@ function createTextBoxCanvasTexture(
     ctx.restore();
   } else if (ann.bgStyle === 'highlight') {
     ctx.save();
-    ctx.fillStyle = 'rgba(230, 184, 76, 0.28)';
-    ctx.strokeStyle = 'rgba(230, 184, 76, 0.72)';
+    ctx.fillStyle = TEXTBOX_HIGHLIGHT_FILL_CSS;
+    ctx.strokeStyle = TEXTBOX_HIGHLIGHT_BORDER_CSS;
     ctx.lineWidth = Math.max(2, scaleX * 0.02);
     ctx.fillRect(3, 3, canvasW - 6, canvasH - 6);
     ctx.strokeRect(3, 3, canvasW - 6, canvasH - 6);

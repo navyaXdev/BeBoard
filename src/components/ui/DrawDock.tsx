@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useDrawingsStore } from '../../store/useDrawingsStore';
+import { useHudAnchorRef, useHudAnchors } from '../../store/useHudAnchors';
 import {
   DRAWING_TOOL_CONFIG,
   type DrawingTool,
@@ -20,9 +21,9 @@ import {
   type DockPrimaryToolId,
   type FloatingClampLayout,
   computeClampedFloatingRect,
-  computeDockOverflowLayout,
 } from '../../utils/drawPanelModel';
 import { getDockToolAnnouncement, getDockToolHint } from '../../utils/drawToolState';
+import { computeHudLayout } from '../../utils/hudLayout';
 import {
   ChevronSmallDownIcon,
   CloseIcon,
@@ -158,12 +159,6 @@ export function DrawDock() {
   const redoStroke = useDrawingsStore((s) => s.redoStroke);
   const closeDock = useDrawingsStore((s) => s.closeDock);
 
-  const [viewportWidth, setViewportWidth] = useState<number>(() =>
-    typeof window !== 'undefined' ? window.innerWidth : 1280
-  );
-  const [viewportHeight, setViewportHeight] = useState<number>(() =>
-    typeof window !== 'undefined' ? window.innerHeight : 800
-  );
   const [openMenu, setOpenMenu] = useState<'more' | 'brush' | null>(null);
   const [tooltip, setTooltip] = useState<DockTooltipState | null>(null);
   const [focusedIdx, setFocusedIdx] = useState(0);
@@ -174,26 +169,26 @@ export function DrawDock() {
   const drawBtnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const onResize = () => {
-      setViewportWidth(window.innerWidth);
-      setViewportHeight(window.innerHeight);
-    };
-    window.addEventListener('resize', onResize);
-    const vv = window.visualViewport;
-    vv?.addEventListener('resize', onResize);
-    return () => {
-      window.removeEventListener('resize', onResize);
-      vv?.removeEventListener('resize', onResize);
-    };
-  }, []);
+  const { anchors, viewport, remeasure } = useHudAnchors();
+  const drawDockAnchorRef = useHudAnchorRef('drawDock');
+  const dockHintAnchorRef = useHudAnchorRef('dockHint');
+
+  const assignToolbarRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      toolbarRef.current = el;
+      drawDockAnchorRef(el);
+    },
+    [drawDockAnchorRef]
+  );
 
   useEffect(() => {
     if (!isDockOpen) {
       setOpenMenu(null);
       setTooltip(null);
+    } else {
+      remeasure();
     }
-  }, [isDockOpen]);
+  }, [isDockOpen, remeasure]);
 
   // Close open Dock dropdown (`More tools` or `Brush`) on outside click or Escape
   useEffect(() => {
@@ -227,10 +222,25 @@ export function DrawDock() {
     };
   }, [openMenu]);
 
-  const dockLayout = useMemo(
-    () => computeDockOverflowLayout({ viewportWidth }),
-    [viewportWidth]
+  const displayedTool: DrawingTool | null = spacePanActive ? 'hand' : activeTool;
+  const hintText = getDockToolHint(displayedTool, spacePanActive);
+
+  const hudLayout = useMemo(
+    () =>
+      computeHudLayout(viewport, anchors, {
+        isDockOpen,
+        isPanelOpen: panelOpen,
+        isMobileSheetOpen: mobileSheetOpen,
+        hasDockHint: Boolean(hintText),
+        fieldControlsExpanded: true,
+      }),
+    [viewport, anchors, isDockOpen, panelOpen, mobileSheetOpen, hintText]
   );
+  const dockLayout = hudLayout.dock;
+
+  useEffect(() => {
+    if (isDockOpen) remeasure();
+  }, [isDockOpen, dockLayout.visibleTools.length, hintText, remeasure]);
 
   // Measure and clamp More/Brush popover safely within viewport
   useLayoutEffect(() => {
@@ -244,8 +254,8 @@ export function DrawDock() {
         : drawBtnRef.current?.getBoundingClientRect() ?? null;
     setMenuCoords(
       computeClampedFloatingRect({
-        viewportWidth,
-        viewportHeight,
+        viewportWidth: viewport.width,
+        viewportHeight: viewport.height,
         boxWidth: menuRef.current.offsetWidth || 176,
         boxHeight: menuRef.current.offsetHeight || 160,
         anchorRect: anchor,
@@ -254,7 +264,7 @@ export function DrawDock() {
         gap: 8,
       })
     );
-  }, [openMenu, viewportWidth, viewportHeight, dockLayout.moreTools.length]);
+  }, [openMenu, viewport.width, viewport.height, dockLayout.moreTools.length]);
 
   const showTip = useCallback((label: string, shortcut: string | undefined, el: HTMLElement) => {
     setTooltip({
@@ -265,8 +275,6 @@ export function DrawDock() {
   }, []);
 
   const hideTip = useCallback(() => setTooltip(null), []);
-
-  const displayedTool: DrawingTool | null = spacePanActive ? 'hand' : activeTool;
 
   const activeInMoreTool: DockOverflowToolId | null = useMemo(() => {
     if (!displayedTool) return null;
@@ -307,10 +315,7 @@ export function DrawDock() {
   if (!isDockOpen) return null;
 
   const announcement = getDockToolAnnouncement(displayedTool, toolLocked);
-  const hintText = getDockToolHint(displayedTool, spacePanActive);
   const isSheetVisible = dockLayout.isMobile ? mobileSheetOpen : panelOpen;
-  const btnPx = dockLayout.buttonSizePx;
-  const actionBtnPx = dockLayout.isMobile ? 44 : 30;
 
   const handlePrimaryToolClick = (id: DockPrimaryToolId) => {
     setTooltip(null);
@@ -357,6 +362,126 @@ export function DrawDock() {
     };
   };
 
+  const renderGroupDivider = (key: string) => (
+    <span
+      key={key}
+      aria-hidden="true"
+      style={{
+        width: `${dockLayout.dividerWidthPx}px`,
+        marginInline: dockLayout.isMobile ? '2px' : `${dockLayout.dividerMarginPx}px`,
+        backgroundColor: 'var(--hud-divider)',
+      }}
+      className="h-5 shrink-0"
+    />
+  );
+
+  const renderPrimaryTool = (toolId: DockPrimaryToolId) => {
+    const meta = TOOL_META[toolId];
+    const isDraw = toolId === 'draw';
+    const isLock = toolId === 'lock';
+    const isPressed = isLock
+      ? toolLocked
+      : isDraw
+        ? isFreehandTool(displayedTool)
+        : toolId === 'image'
+          ? undefined
+          : displayedTool === meta.drawTool;
+    const label = isDraw
+      ? `Draw (${DRAWING_TOOL_CONFIG[activeBrush].label})`
+      : meta.label;
+    const rov = getRovingProps();
+
+    return (
+      <div key={toolId} className="relative flex items-center">
+        <button
+          ref={isDraw ? drawBtnRef : undefined}
+          data-dock-btn="true"
+          type="button"
+          {...rov}
+          aria-label={`${label} (${meta.shortcut})`}
+          aria-pressed={isPressed}
+          aria-expanded={isDraw ? openMenu === 'brush' : undefined}
+          aria-haspopup={isDraw ? 'menu' : undefined}
+          style={{ width: 'var(--hud-control)', height: 'var(--hud-control)' }}
+          onMouseEnter={(e) => showTip(label, meta.shortcut, e.currentTarget)}
+          onMouseLeave={hideTip}
+          onFocus={(e) => showTip(label, meta.shortcut, e.currentTarget)}
+          onBlur={hideTip}
+          onClick={() => handlePrimaryToolClick(toolId)}
+          className="hud-key relative flex shrink-0 items-center justify-center rounded-[3px]"
+        >
+          <span style={{ color: 'var(--hud-icon-color)' }}>
+            {isLock ? (
+              toolLocked ? (
+                <LockIcon className="h-[17px] w-[17px]" />
+              ) : (
+                <UnlockIcon className="h-[17px] w-[17px]" />
+              )
+            ) : isDraw ? (
+              <RenderToolIcon tool={activeBrush} className="h-[17px] w-[17px]" />
+            ) : toolId === 'image' ? (
+              <span className="inline-flex">
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={1.9}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-[17px] w-[17px]"
+                >
+                  <rect x="3" y="4" width="18" height="16" rx="2" />
+                  <circle cx="8.5" cy="9.5" r="1.5" />
+                  <path d="m21 15-5-5L5 20" />
+                </svg>
+              </span>
+            ) : meta.drawTool ? (
+              <RenderToolIcon tool={meta.drawTool} className="h-[17px] w-[17px]" />
+            ) : null}
+          </span>
+
+          {isDraw && (
+            <span
+              aria-hidden="true"
+              className="absolute right-[2px] bottom-[2px] opacity-80"
+              style={{ color: 'var(--hud-icon-color)' }}
+            >
+              <ChevronSmallDownIcon className="h-2.5 w-2.5" />
+            </span>
+          )}
+          {isPressed && (
+            <span
+              aria-hidden="true"
+              className="absolute bottom-[2px] left-1/2 h-[2px] w-3 -translate-x-1/2 rounded-[1px] bg-[var(--hud-red)] shadow-[0_0_0_1px_rgba(234,219,184,0.45)]"
+            />
+          )}
+        </button>
+      </div>
+    );
+  };
+
+  const visibleSet = new Set(dockLayout.visibleTools);
+  const groupLock = (['lock'] as DockPrimaryToolId[]).filter((id) => visibleSet.has(id));
+  const groupNav = (['hand', 'select'] as DockPrimaryToolId[]).filter((id) => visibleSet.has(id));
+  const groupCreate = (
+    ['rect', 'diamond', 'ellipse', 'arrow', 'line', 'draw', 'textbox', 'image'] as DockPrimaryToolId[]
+  ).filter((id) => visibleSet.has(id));
+  const groupCleanup = (['eraser', 'eyedropper'] as DockPrimaryToolId[]).filter((id) =>
+    visibleSet.has(id)
+  );
+
+  const rovUndo = getRovingProps();
+  const rovRedo = getRovingProps();
+  const rovPanel = getRovingProps();
+  const rovHelp = getRovingProps();
+  const rovClose = getRovingProps();
+  const rovMore = getRovingProps();
+  const moreActive = activeInMoreTool !== null;
+  const activeMoreLabel = moreActive
+    ? `${TOOL_META[activeInMoreTool].label} (in More tools)`
+    : 'More tools';
+
   return (
     <>
       {/* Screen-reader polite tool change announcements */}
@@ -366,16 +491,16 @@ export function DrawDock() {
 
       <DockTooltipLayer tooltip={openMenu ? null : tooltip} />
 
-      {/* Top-center floating Draw Dock + one-line contextual tool hint */}
+      {/* Top floating Draw Dock aligned dynamically from measured dossier anchor */}
       <div
         data-drawing-popover="true"
         style={{
-          left: dockLayout.isMobile ? '50%' : `${dockLayout.dockLeft}px`,
-          top: `${dockLayout.dockTop}px`,
+          left: dockLayout.isMobile ? '50%' : `${dockLayout.left}px`,
+          top: `${dockLayout.top}px`,
           transform: dockLayout.isMobile ? 'translateX(-50%)' : undefined,
-          maxWidth: `${dockLayout.maxDockWidth}px`,
+          maxWidth: `${dockLayout.maxWidth}px`,
         }}
-        className="pointer-events-none fixed z-30 flex flex-col items-center gap-1.5"
+        className="pointer-events-none fixed z-30 flex flex-col items-center"
         onPointerDown={(e) => e.stopPropagation()}
         onMouseDown={(e) => {
           if ((e.target as HTMLElement | null)?.closest('button')) {
@@ -384,17 +509,17 @@ export function DrawDock() {
         }}
       >
         <div
-          ref={toolbarRef}
+          ref={assignToolbarRef}
           role="toolbar"
           aria-label="Drawing tools dock"
           onKeyDown={handleToolbarKeyDown}
+          style={{
+            paddingInline: `${dockLayout.horizontalPaddingPx}px`,
+            gap: `${dockLayout.itemGapPx}px`,
+          }}
           className={[
-            'hud-paper-sheet hud-paper-curl pointer-events-auto relative flex items-center justify-center rounded-[4px]',
-            dockLayout.isMobile
-              ? 'flex-wrap gap-1.5 px-2.5 py-2'
-              : viewportWidth < 1024
-                ? 'flex-nowrap gap-[3px] px-2 py-1.5'
-                : 'flex-nowrap gap-1 px-2.5 py-1.5',
+            'hud-paper-sheet hud-paper-curl pointer-events-auto relative flex items-center justify-center rounded-[var(--hud-radius)] py-1.5',
+            dockLayout.isMobile ? 'flex-wrap' : 'flex-nowrap',
           ].join(' ')}
         >
           <span
@@ -404,277 +529,190 @@ export function DrawDock() {
           <span aria-hidden="true" className="hud-brass-rivet absolute left-1 top-1 z-10" />
           <span aria-hidden="true" className="hud-brass-rivet absolute right-1 top-1 z-10" />
 
-          {/* Primary tools */}
-          {dockLayout.visibleTools.map((toolId) => {
-            const meta = TOOL_META[toolId];
-            const isDraw = toolId === 'draw';
-            const isLock = toolId === 'lock';
-            const isPressed = isLock
-              ? toolLocked
-              : isDraw
-                ? isFreehandTool(displayedTool)
-                : toolId === 'image'
-                  ? undefined
-                  : displayedTool === meta.drawTool;
-            const label = isDraw
-              ? `Draw (${DRAWING_TOOL_CONFIG[activeBrush].label})`
-              : meta.label;
-            const rov = getRovingProps();
+          {/* Group 1: Lock */}
+          {groupLock.map((id) => renderPrimaryTool(id))}
+          {groupLock.length > 0 && groupNav.length > 0 && renderGroupDivider('div-lock')}
 
-            return (
-              <div key={toolId} className="relative flex items-center">
-                <button
-                  ref={isDraw ? drawBtnRef : undefined}
-                  data-dock-btn="true"
-                  type="button"
-                  {...rov}
-                  aria-label={`${label} (${meta.shortcut})`}
-                  aria-pressed={isPressed}
-                  aria-expanded={isDraw ? openMenu === 'brush' : undefined}
-                  aria-haspopup={isDraw ? 'menu' : undefined}
-                  style={{ width: `${btnPx}px`, height: `${btnPx}px` }}
-                  onMouseEnter={(e) => showTip(label, meta.shortcut, e.currentTarget)}
-                  onMouseLeave={hideTip}
-                  onFocus={(e) => showTip(label, meta.shortcut, e.currentTarget)}
-                  onBlur={hideTip}
-                  onClick={() => handlePrimaryToolClick(toolId)}
-                  className="hud-key relative flex shrink-0 items-center justify-center rounded-[3px]"
-                >
-                  <span style={{ color: 'var(--hud-icon-color)' }}>
-                    {isLock ? (
-                      toolLocked ? (
-                        <LockIcon className="h-[17px] w-[17px]" />
-                      ) : (
-                        <UnlockIcon className="h-[17px] w-[17px]" />
-                      )
-                    ) : isDraw ? (
-                      <RenderToolIcon tool={activeBrush} className="h-[17px] w-[17px]" />
-                    ) : toolId === 'image' ? (
-                      <span className="inline-flex">
-                        <svg
-                          aria-hidden="true"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth={1.9}
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          className="h-[17px] w-[17px]"
-                        >
-                          <rect x="3" y="4" width="18" height="16" rx="2" />
-                          <circle cx="8.5" cy="9.5" r="1.5" />
-                          <path d="m21 15-5-5L5 20" />
-                        </svg>
-                      </span>
-                    ) : meta.drawTool ? (
-                      <RenderToolIcon tool={meta.drawTool} className="h-[17px] w-[17px]" />
-                    ) : null}
-                  </span>
+          {/* Group 2: Hand, Select */}
+          {groupNav.map((id) => renderPrimaryTool(id))}
+          {groupNav.length > 0 && groupCreate.length > 0 && renderGroupDivider('div-nav')}
 
-                  {/* Subtle tiny key hint digit or active marker */}
-                  {isDraw && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute right-[2px] bottom-[2px] opacity-80"
-                      style={{ color: 'var(--hud-icon-color)' }}
-                    >
-                      <ChevronSmallDownIcon className="h-2.5 w-2.5" />
-                    </span>
-                  )}
-                  {isPressed && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute bottom-[2px] left-1/2 h-[2px] w-3 -translate-x-1/2 rounded-[1px] bg-[var(--hud-red)]"
-                    />
-                  )}
-                </button>
-              </div>
-            );
-          })}
+          {/* Group 3: Shapes, Arrow, Line, Draw, Text, Image */}
+          {groupCreate.map((id) => renderPrimaryTool(id))}
+          {groupCreate.length > 0 && renderGroupDivider('div-create')}
 
-          {/* More tools trigger (Circle, Triangle, Star + any responsive overflowed tools) */}
-          {(() => {
-            const rov = getRovingProps();
-            const moreActive = activeInMoreTool !== null;
-            const activeLabel = moreActive
-              ? `${TOOL_META[activeInMoreTool].label} (in More tools)`
-              : 'More tools';
-            return (
-              <button
-                ref={moreBtnRef}
-                data-dock-btn="true"
-                type="button"
-                {...rov}
-                aria-label={activeLabel}
-                aria-pressed={moreActive}
-                aria-expanded={openMenu === 'more'}
-                aria-haspopup="menu"
-                style={{ width: `${btnPx}px`, height: `${btnPx}px` }}
-                onMouseEnter={(e) =>
-                  showTip(
-                    moreActive ? TOOL_META[activeInMoreTool].label : 'More tools',
-                    moreActive ? TOOL_META[activeInMoreTool].shortcut : undefined,
-                    e.currentTarget
-                  )
-                }
-                onMouseLeave={hideTip}
-                onFocus={(e) =>
-                  showTip(
-                    moreActive ? TOOL_META[activeInMoreTool].label : 'More tools',
-                    moreActive ? TOOL_META[activeInMoreTool].shortcut : undefined,
-                    e.currentTarget
-                  )
-                }
-                onBlur={hideTip}
-                onClick={() => {
-                  hideTip();
-                  setOpenMenu((prev) => (prev === 'more' ? null : 'more'));
-                }}
-                className="hud-key relative flex shrink-0 items-center justify-center rounded-[3px]"
-              >
-                <span style={{ color: 'var(--hud-icon-color)' }}>
-                  {moreActive && TOOL_META[activeInMoreTool].drawTool ? (
-                    <RenderToolIcon
-                      tool={TOOL_META[activeInMoreTool].drawTool!}
-                      className="h-[17px] w-[17px]"
-                    />
-                  ) : (
-                    <MoreToolsIcon className="h-[17px] w-[17px]" />
-                  )}
-                </span>
-                {moreActive && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute bottom-[2px] left-1/2 h-[2px] w-3 -translate-x-1/2 rounded-[1px] bg-[var(--hud-red)]"
-                  />
-                )}
-              </button>
-            );
-          })()}
+          {/* Group 4: Eraser, Eyedropper, More */}
+          {groupCleanup.map((id) => renderPrimaryTool(id))}
+          <button
+            ref={moreBtnRef}
+            data-dock-btn="true"
+            type="button"
+            {...rovMore}
+            aria-label={activeMoreLabel}
+            aria-pressed={moreActive}
+            aria-expanded={openMenu === 'more'}
+            aria-haspopup="menu"
+            style={{ width: 'var(--hud-control)', height: 'var(--hud-control)' }}
+            onMouseEnter={(e) =>
+              showTip(
+                moreActive ? TOOL_META[activeInMoreTool].label : 'More tools',
+                moreActive ? TOOL_META[activeInMoreTool].shortcut : undefined,
+                e.currentTarget
+              )
+            }
+            onMouseLeave={hideTip}
+            onFocus={(e) =>
+              showTip(
+                moreActive ? TOOL_META[activeInMoreTool].label : 'More tools',
+                moreActive ? TOOL_META[activeInMoreTool].shortcut : undefined,
+                e.currentTarget
+              )
+            }
+            onBlur={hideTip}
+            onClick={() => {
+              hideTip();
+              setOpenMenu((prev) => (prev === 'more' ? null : 'more'));
+            }}
+            className="hud-key relative flex shrink-0 items-center justify-center rounded-[3px]"
+          >
+            <span style={{ color: 'var(--hud-icon-color)' }}>
+              {moreActive && TOOL_META[activeInMoreTool].drawTool ? (
+                <RenderToolIcon
+                  tool={TOOL_META[activeInMoreTool].drawTool!}
+                  className="h-[17px] w-[17px]"
+                />
+              ) : (
+                <MoreToolsIcon className="h-[17px] w-[17px]" />
+              )}
+            </span>
+            {moreActive && (
+              <span
+                aria-hidden="true"
+                className="absolute bottom-[2px] left-1/2 h-[2px] w-3 -translate-x-1/2 rounded-[1px] bg-[var(--hud-red)] shadow-[0_0_0_1px_rgba(234,219,184,0.45)]"
+              />
+            )}
+          </button>
 
-          {/* Vertical separator */}
-          <span
-            aria-hidden="true"
-            className="mx-0.5 h-5 w-[1.5px] shrink-0 bg-[var(--hud-paper-stitch)]/70"
-          />
+          {renderGroupDivider('div-history')}
 
-          {/* Compact Dock Actions: Undo drawing, Redo drawing, Properties Panel toggle, Shortcuts ?, Close Dock */}
-          {(() => {
-            const rovUndo = getRovingProps();
-            const rovRedo = getRovingProps();
-            const rovPanel = getRovingProps();
-            const rovHelp = getRovingProps();
-            const rovClose = getRovingProps();
-            return (
-              <>
-                <button
-                  data-dock-btn="true"
-                  type="button"
-                  {...rovUndo}
-                  disabled={!canUndo}
-                  aria-label="Undo drawing (Ctrl+Z)"
-                  style={{ width: `${actionBtnPx}px`, height: `${actionBtnPx}px` }}
-                  onMouseEnter={(e) => showTip('Undo drawing', 'Ctrl+Z', e.currentTarget)}
-                  onMouseLeave={hideTip}
-                  onFocus={(e) => showTip('Undo drawing', 'Ctrl+Z', e.currentTarget)}
-                  onBlur={hideTip}
-                  onClick={() => undoStroke()}
-                  className="hud-key flex shrink-0 items-center justify-center rounded-[3px]"
-                >
-                  <UndoDrawIcon className="h-4 w-4" />
-                </button>
+          {/* Group 5: Undo, Redo */}
+          <button
+            data-dock-btn="true"
+            type="button"
+            {...rovUndo}
+            disabled={!canUndo}
+            aria-label="Undo drawing (Ctrl+Z)"
+            style={{ width: 'var(--hud-control)', height: 'var(--hud-control)' }}
+            onMouseEnter={(e) => showTip('Undo drawing', 'Ctrl+Z', e.currentTarget)}
+            onMouseLeave={hideTip}
+            onFocus={(e) => showTip('Undo drawing', 'Ctrl+Z', e.currentTarget)}
+            onBlur={hideTip}
+            onClick={() => undoStroke()}
+            className="hud-key flex shrink-0 items-center justify-center rounded-[3px]"
+          >
+            <UndoDrawIcon className="h-4 w-4" />
+          </button>
 
-                <button
-                  data-dock-btn="true"
-                  type="button"
-                  {...rovRedo}
-                  disabled={!canRedo}
-                  aria-label="Redo drawing (Ctrl+Y)"
-                  style={{ width: `${actionBtnPx}px`, height: `${actionBtnPx}px` }}
-                  onMouseEnter={(e) => showTip('Redo drawing', 'Ctrl+Y', e.currentTarget)}
-                  onMouseLeave={hideTip}
-                  onFocus={(e) => showTip('Redo drawing', 'Ctrl+Y', e.currentTarget)}
-                  onBlur={hideTip}
-                  onClick={() => redoStroke()}
-                  className="hud-key flex shrink-0 items-center justify-center rounded-[3px]"
-                >
-                  <RedoDrawIcon className="h-4 w-4" />
-                </button>
+          <button
+            data-dock-btn="true"
+            type="button"
+            {...rovRedo}
+            disabled={!canRedo}
+            aria-label="Redo drawing (Ctrl+Y)"
+            style={{ width: 'var(--hud-control)', height: 'var(--hud-control)' }}
+            onMouseEnter={(e) => showTip('Redo drawing', 'Ctrl+Y', e.currentTarget)}
+            onMouseLeave={hideTip}
+            onFocus={(e) => showTip('Redo drawing', 'Ctrl+Y', e.currentTarget)}
+            onBlur={hideTip}
+            onClick={() => redoStroke()}
+            className="hud-key flex shrink-0 items-center justify-center rounded-[3px]"
+          >
+            <RedoDrawIcon className="h-4 w-4" />
+          </button>
 
-                <button
-                  data-dock-btn="true"
-                  type="button"
-                  {...rovPanel}
-                  aria-pressed={isSheetVisible}
-                  aria-label={isSheetVisible ? 'Hide style panel' : 'Show style panel'}
-                  style={{ width: `${actionBtnPx}px`, height: `${actionBtnPx}px` }}
-                  onMouseEnter={(e) =>
-                    showTip(isSheetVisible ? 'Hide Properties' : 'Show Properties', undefined, e.currentTarget)
-                  }
-                  onMouseLeave={hideTip}
-                  onFocus={(e) =>
-                    showTip(isSheetVisible ? 'Hide Properties' : 'Show Properties', undefined, e.currentTarget)
-                  }
-                  onBlur={hideTip}
-                  onClick={() =>
-                    dockLayout.isMobile
-                      ? setMobileSheetOpen(!mobileSheetOpen)
-                      : setPanelOpen(!panelOpen)
-                  }
-                  className="hud-key flex shrink-0 items-center justify-center rounded-[3px]"
-                >
-                  <SlidersIcon className="h-4 w-4" />
-                </button>
+          {renderGroupDivider('div-controls')}
 
-                <button
-                  data-dock-btn="true"
-                  type="button"
-                  {...rovHelp}
-                  aria-label="Drawing shortcuts (?)"
-                  style={{ width: `${actionBtnPx}px`, height: `${actionBtnPx}px` }}
-                  onMouseEnter={(e) => showTip('Shortcuts', '?', e.currentTarget)}
-                  onMouseLeave={hideTip}
-                  onFocus={(e) => showTip('Shortcuts', '?', e.currentTarget)}
-                  onBlur={hideTip}
-                  onClick={() => {
-                    hideTip();
-                    setShortcutsDialogOpen(true);
-                  }}
-                  className="hud-key flex shrink-0 items-center justify-center rounded-[3px]"
-                >
-                  <HelpQuestionIcon className="h-4 w-4" />
-                </button>
+          {/* Group 6: Panel, Shortcuts, Close */}
+          <button
+            data-dock-btn="true"
+            type="button"
+            {...rovPanel}
+            aria-pressed={isSheetVisible}
+            aria-label={isSheetVisible ? 'Hide style panel' : 'Show style panel'}
+            style={{ width: 'var(--hud-control)', height: 'var(--hud-control)' }}
+            onMouseEnter={(e) =>
+              showTip(isSheetVisible ? 'Hide Properties' : 'Show Properties', undefined, e.currentTarget)
+            }
+            onMouseLeave={hideTip}
+            onFocus={(e) =>
+              showTip(isSheetVisible ? 'Hide Properties' : 'Show Properties', undefined, e.currentTarget)
+            }
+            onBlur={hideTip}
+            onClick={() =>
+              dockLayout.isMobile
+                ? setMobileSheetOpen(!mobileSheetOpen)
+                : setPanelOpen(!panelOpen)
+            }
+            className="hud-key flex shrink-0 items-center justify-center rounded-[3px]"
+          >
+            <SlidersIcon className="h-4 w-4" />
+          </button>
 
-                <button
-                  data-dock-btn="true"
-                  type="button"
-                  {...rovClose}
-                  aria-label="Close drawing dock"
-                  style={{ width: `${actionBtnPx}px`, height: `${actionBtnPx}px` }}
-                  onMouseEnter={(e) => showTip('Close Draw Dock', undefined, e.currentTarget)}
-                  onMouseLeave={hideTip}
-                  onFocus={(e) => showTip('Close Draw Dock', undefined, e.currentTarget)}
-                  onBlur={hideTip}
-                  onClick={() => {
-                    hideTip();
-                    closeDock();
-                  }}
-                  className="hud-key flex shrink-0 items-center justify-center rounded-[3px]"
-                >
-                  <CloseIcon className="h-4 w-4" />
-                </button>
-              </>
-            );
-          })()}
+          <button
+            data-dock-btn="true"
+            type="button"
+            {...rovHelp}
+            aria-label="Drawing shortcuts (?)"
+            style={{ width: 'var(--hud-control)', height: 'var(--hud-control)' }}
+            onMouseEnter={(e) => showTip('Shortcuts', '?', e.currentTarget)}
+            onMouseLeave={hideTip}
+            onFocus={(e) => showTip('Shortcuts', '?', e.currentTarget)}
+            onBlur={hideTip}
+            onClick={() => {
+              hideTip();
+              setShortcutsDialogOpen(true);
+            }}
+            className="hud-key flex shrink-0 items-center justify-center rounded-[3px]"
+          >
+            <HelpQuestionIcon className="h-4 w-4" />
+          </button>
+
+          <button
+            data-dock-btn="true"
+            type="button"
+            {...rovClose}
+            aria-label="Close drawing dock"
+            style={{ width: 'var(--hud-control)', height: 'var(--hud-control)' }}
+            onMouseEnter={(e) => showTip('Close Draw Dock', undefined, e.currentTarget)}
+            onMouseLeave={hideTip}
+            onFocus={(e) => showTip('Close Draw Dock', undefined, e.currentTarget)}
+            onBlur={hideTip}
+            onClick={() => {
+              hideTip();
+              closeDock();
+            }}
+            className="hud-key flex shrink-0 items-center justify-center rounded-[3px]"
+          >
+            <CloseIcon className="h-4 w-4" />
+          </button>
         </div>
-
-        {/* One-line contextual tool hint under Dock */}
-        {hintText && (
-          <div className="hud-paper-sheet pointer-events-none hidden sm:block max-w-full truncate rounded-[3px] px-2.5 py-0.5 font-hud-data text-xs font-semibold text-[var(--hud-ink)] shadow-[0_3px_8px_rgba(0,0,0,0.4)]">
-            {hintText}
-          </div>
-        )}
       </div>
+
+      {/* One-line contextual tool hint 12px below Dock, kept clear of desktop panel */}
+      {hintText && hudLayout.hintLine.visible && (
+        <div
+          ref={dockHintAnchorRef}
+          style={{
+            left: `${hudLayout.hintLine.left}px`,
+            top: `${hudLayout.hintLine.top}px`,
+            maxWidth: `${hudLayout.hintLine.maxWidth}px`,
+            fontSize: 'var(--hud-font-min)',
+          }}
+          className="hud-paper-sheet pointer-events-none fixed z-30 truncate rounded-[3px] px-2.5 py-0.5 font-hud-data font-semibold leading-snug text-[var(--hud-ink)] shadow-[0_3px_8px_rgba(0,0,0,0.4)]"
+        >
+          {hintText}
+        </div>
+      )}
 
       {/* Viewport-clamped More Tools / Brush dropdown menu */}
       {openMenu && (

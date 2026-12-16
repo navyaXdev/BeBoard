@@ -169,10 +169,7 @@ export function TextBoxEditorOverlay() {
   if (!textbox) return null;
 
   const fontMeta = getTextBoxFontCss(textbox.fontFamily);
-  const inkColor =
-    textbox.bgStyle === 'paper' && textbox.color === '#F4F1EA'
-      ? '#231C16'
-      : textbox.color;
+  const inkColor = textbox.color;
 
   const bgCss =
     textbox.bgStyle === 'paper'

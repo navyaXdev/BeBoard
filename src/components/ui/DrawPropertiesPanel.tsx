@@ -1,14 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBoardStore } from '../../store/useBoardStore';
 import {
   selectPrimaryAnnotationId,
   useDrawingsStore,
 } from '../../store/useDrawingsStore';
+import { useHudAnchors } from '../../store/useHudAnchors';
 import {
   ARROW_STYLE_PRESETS,
   type ArrowEndpointCap,
   type ArrowLineStyle,
   type ArrowRouteStyle,
+  BOARD_SURFACE_HEX,
   DRAWING_COLORS,
   DRAWING_THICKNESS_PRESETS,
   ERASER_SIZE_PRESETS,
@@ -24,13 +26,22 @@ import {
 } from '../../types/drawing';
 import {
   MIN_BOARD_CONTRAST_AA,
+  MIN_VISIBLE_CONTRAST,
+  TEXTBOX_DARK_INK_HEX,
+  TEXTBOX_SWATCH_COLORS,
   getDrawBoardContrast,
+  getEffectiveTextBoxBackdropHex,
+  getReadableTextInkForBackdrop,
+  getTextContrastAssessment,
   isDrawPaletteColor,
+  isTextBoxPaletteColor,
 } from '../../utils/drawColors';
 import {
   type PanelToolDefaults,
   buildPropertiesPanelSnapshot,
 } from '../../utils/drawPanelModel';
+import { getDockToolHint } from '../../utils/drawToolState';
+import { computeHudLayout } from '../../utils/hudLayout';
 import { normalizeHexColor } from '../../utils/noteColors';
 import {
   AlignCenterIcon,
@@ -86,6 +97,7 @@ export function DrawPropertiesPanel() {
   const activeTool = useDrawingsStore((s) => s.activeTool);
   const selectedIds = useDrawingsStore((s) => s.selectedAnnotationIds);
   const editingTextBoxId = useDrawingsStore((s) => s.editingTextBoxId);
+  const spacePanActive = useDrawingsStore((s) => s.spacePanActive);
   const recentDrawColors = useDrawingsStore((s) => s.recentDrawColors);
   const copiedStyle = useDrawingsStore((s) => s.copiedStyle);
 
@@ -122,6 +134,9 @@ export function DrawPropertiesPanel() {
   const setTextItalic = useDrawingsStore((s) => s.setTextItalic);
   const setTextAlign = useDrawingsStore((s) => s.setTextAlign);
   const setTextBgStyle = useDrawingsStore((s) => s.setTextBgStyle);
+  const updateSelectedTextBgStyle = useDrawingsStore(
+    (s) => s.updateSelectedTextBgStyle
+  );
   const setGridSnapEnabled = useDrawingsStore((s) => s.setGridSnapEnabled);
   const updateSelectedAnnotations = useDrawingsStore(
     (s) => s.updateSelectedAnnotations
@@ -138,11 +153,15 @@ export function DrawPropertiesPanel() {
   const copySelectedStyle = useDrawingsStore((s) => s.copySelectedStyle);
   const pasteStyleToSelected = useDrawingsStore((s) => s.pasteStyleToSelected);
   const recordDrawCustomColor = useDrawingsStore((s) => s.recordDrawCustomColor);
+  const { anchors, viewport } = useHudAnchors();
 
   const [customTarget, setCustomTarget] = useState<'stroke' | 'fill' | 'text' | null>(null);
   const [customDraft, setCustomDraft] = useState('#F2F0E6');
   const [customHexInput, setCustomHexInput] = useState('#F2F0E6');
   const [hexError, setHexError] = useState<string | null>(null);
+  const [contrastAnnouncement, setContrastAnnouncement] = useState('');
+  const [hasMoreBelow, setHasMoreBelow] = useState(false);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
 
   const selectedItems = useMemo(() => {
     if (selectedIds.length === 0) return [];
@@ -197,6 +216,47 @@ export function DrawPropertiesPanel() {
       }),
     [activeTool, selectedItems, editingTextBoxId, defaults]
   );
+
+  const hintText = getDockToolHint(spacePanActive ? 'hand' : activeTool, spacePanActive);
+
+  const hudLayout = useMemo(
+    () =>
+      computeHudLayout(viewport, anchors, {
+        isDockOpen,
+        isPanelOpen: panelOpen,
+        isMobileSheetOpen: mobileSheetOpen,
+        hasDockHint: Boolean(hintText),
+        fieldControlsExpanded: true,
+      }),
+    [viewport, anchors, isDockOpen, panelOpen, mobileSheetOpen, hintText]
+  );
+
+  const updateScrollCue = useCallback(() => {
+    const el = scrollContainerRef.current;
+    if (!el) {
+      setHasMoreBelow(false);
+      return;
+    }
+    const more = el.scrollHeight - el.scrollTop - el.clientHeight > 6;
+    setHasMoreBelow(more);
+  }, []);
+
+  useEffect(() => {
+    updateScrollCue();
+    const el = scrollContainerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => updateScrollCue());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [
+    updateScrollCue,
+    snapshot.sections,
+    customTarget,
+    hudLayout.panel.maxHeight,
+    hudLayout.mobileSheet.maxHeight,
+    hudLayout.panel.visible,
+    hudLayout.mobileSheet.visible,
+  ]);
 
   if (!isDockOpen) return null;
 
@@ -330,7 +390,28 @@ export function DrawPropertiesPanel() {
     if (target === 'text') recordDrawCustomColor(norm);
   };
 
-  const contrastRatio = getDrawBoardContrast(customDraft);
+  const activeTextBg: TextBoxBgStyle = snapshot.textBgStyle.value ?? textBgStyle;
+  const activeBoxOpacity = snapshot.opacity.value ?? 1;
+
+  const getBackdropForTarget = (target: 'stroke' | 'fill' | 'text') => {
+    if (target === 'text') {
+      return {
+        backdropHex: getEffectiveTextBoxBackdropHex(activeTextBg, activeBoxOpacity),
+        fgOpacity: activeBoxOpacity,
+        bgLabel:
+          activeTextBg === 'paper'
+            ? 'paper'
+            : activeTextBg === 'highlight'
+              ? 'highlight'
+              : 'board',
+      };
+    }
+    return {
+      backdropHex: BOARD_SURFACE_HEX,
+      fgOpacity: 1,
+      bgLabel: 'board',
+    };
+  };
 
   const renderSwatchRow = (
     target: 'stroke' | 'fill' | 'text',
@@ -340,10 +421,19 @@ export function DrawPropertiesPanel() {
     onSelectColor: (hex: string) => void,
     onSelectTransparent?: () => void
   ) => {
+    const swatches = target === 'text' ? TEXTBOX_SWATCH_COLORS : DRAWING_COLORS;
     const isCustomActive =
       !isMixed &&
       activeVal !== null &&
-      !isDrawPaletteColor(activeVal);
+      !(target === 'text'
+        ? isTextBoxPaletteColor(activeVal)
+        : isDrawPaletteColor(activeVal));
+    const backdropMeta = getBackdropForTarget(target);
+    const customContrastRatio = getDrawBoardContrast(
+      customDraft,
+      backdropMeta.backdropHex,
+      backdropMeta.fgOpacity
+    );
 
     return (
       <div className="space-y-2">
@@ -366,18 +456,28 @@ export function DrawPropertiesPanel() {
             </button>
           )}
 
-          {DRAWING_COLORS.map((sw) => {
+          {swatches.map((sw) => {
             const active =
               !isMixed &&
               activeVal !== null &&
               activeVal.toUpperCase() === sw.hex.toUpperCase();
+            const ratio = getDrawBoardContrast(
+              sw.hex,
+              backdropMeta.backdropHex,
+              backdropMeta.fgOpacity
+            );
+            const isLowVis = target === 'text' && ratio < MIN_VISIBLE_CONTRAST;
+            const isDarkSwatch = sw.hex.toUpperCase() === TEXTBOX_DARK_INK_HEX;
+            const tip = isLowVis
+              ? `${sw.label} (${ratio.toFixed(1)}:1 contrast on ${backdropMeta.bgLabel} — low visibility)`
+              : `${sw.label} (${ratio.toFixed(1)}:1 on ${backdropMeta.bgLabel})`;
             return (
               <button
                 key={sw.id}
                 type="button"
                 aria-pressed={active}
-                aria-label={`${target === 'fill' ? 'Fill ' : ''}${sw.label}`}
-                title={sw.label}
+                aria-label={`${target === 'fill' ? 'Fill ' : ''}${tip}`}
+                title={tip}
                 onClick={() => onSelectColor(sw.hex)}
                 style={{ backgroundColor: sw.hex }}
                 className={[
@@ -387,9 +487,19 @@ export function DrawPropertiesPanel() {
                     : 'border-[#5B4735]/75',
                 ].join(' ')}
               >
-                {active && (
-                  <CheckMarkIcon className="h-3.5 w-3.5 text-[#231C16]" />
-                )}
+                {active ? (
+                  <CheckMarkIcon
+                    className={[
+                      'h-3.5 w-3.5',
+                      isDarkSwatch ? 'text-[#EADBB8]' : 'text-[#231C16]',
+                    ].join(' ')}
+                  />
+                ) : isLowVis ? (
+                  <span
+                    aria-hidden="true"
+                    className="h-1.5 w-1.5 rounded-full border border-[#2B2118]/70 bg-[#8E2F25]"
+                  />
+                ) : null}
               </button>
             );
           })}
@@ -425,12 +535,12 @@ export function DrawPropertiesPanel() {
               <span
                 className={[
                   'font-hud-data text-[11px] font-bold',
-                  contrastRatio >= MIN_BOARD_CONTRAST_AA
+                  customContrastRatio >= MIN_BOARD_CONTRAST_AA
                     ? 'text-[#2B2118]'
                     : 'text-[#8E2F25]',
                 ].join(' ')}
               >
-                {contrastRatio.toFixed(1)}:1 vs board
+                {customContrastRatio.toFixed(1)}:1 vs {backdropMeta.bgLabel}
               </span>
             </div>
 
@@ -475,9 +585,10 @@ export function DrawPropertiesPanel() {
               </button>
             </div>
 
-            {contrastRatio < MIN_BOARD_CONTRAST_AA && (
+            {customContrastRatio < MIN_BOARD_CONTRAST_AA && (
               <p className="font-hud-data text-[11px] font-bold text-[#8E2F25]">
-                Low contrast against green board (target 4.5:1+)
+                Low contrast on {backdropMeta.bgLabel}: {customContrastRatio.toFixed(1)}:1
+                {customContrastRatio < MIN_VISIBLE_CONTRAST ? ' (nearly invisible)' : ''}
               </p>
             )}
             {hexError && (
@@ -865,6 +976,49 @@ export function DrawPropertiesPanel() {
                 false,
                 (hex) => applyTextPatch({ color: hex })
               )}
+
+              {!snapshot.textColor.isMixed &&
+                !snapshot.textBgStyle.isMixed &&
+                snapshot.textColor.value &&
+                (() => {
+                  const textCheck = getTextContrastAssessment({
+                    textColor: snapshot.textColor.value,
+                    bgStyle: curBg ?? textBgStyle,
+                    opacity: activeBoxOpacity,
+                  });
+                  if (!textCheck.isLowContrast) return null;
+                  const canAutoFix = hasSelection && textCheck.isNearlyInvisible;
+                  return (
+                    <div
+                      role="status"
+                      className="mt-1.5 flex items-center justify-between gap-2 rounded-[3px] border border-[#8E2F25]/55 bg-[#F2E6C8]/80 px-2 py-1"
+                    >
+                      <span className="font-hud-data text-[11px] font-bold leading-snug text-[#8E2F25]">
+                        {textCheck.warningText}
+                      </span>
+                      {canAutoFix && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const safeInk = getReadableTextInkForBackdrop(
+                              curBg ?? textBgStyle,
+                              activeBoxOpacity
+                            );
+                            applyTextPatch({ color: safeInk });
+                            setContrastAnnouncement(
+                              safeInk.toUpperCase() === TEXTBOX_DARK_INK_HEX
+                                ? 'Text colour fixed to dark ink for readability'
+                                : 'Text colour fixed to chalk white for readability'
+                            );
+                          }}
+                          className="hud-key shrink-0 rounded-[2px] px-2 py-1 font-hud-data text-[11px] font-bold"
+                        >
+                          Fix colour
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
             </div>
 
             <div>
@@ -877,7 +1031,19 @@ export function DrawPropertiesPanel() {
                     key={bg}
                     type="button"
                     aria-pressed={!snapshot.textBgStyle.isMixed && curBg === bg}
-                    onClick={() => applyTextPatch({ bgStyle: bg })}
+                    onClick={() => {
+                      const res =
+                        hasSelection || editingTextBoxId
+                          ? updateSelectedTextBgStyle(bg)
+                          : { changed: true, ...setTextBgStyle(bg) };
+                      if (res.autoSwitchedColor) {
+                        setContrastAnnouncement(
+                          res.autoSwitchedColor.toUpperCase() === TEXTBOX_DARK_INK_HEX
+                            ? 'Text colour changed to dark ink for readability'
+                            : 'Text colour changed to chalk white for readability'
+                        );
+                      }
+                    }}
                     className="hud-key flex min-h-[44px] md:min-h-[28px] flex-1 items-center justify-center rounded-[2px] px-1 font-hud-data text-[11px] font-bold"
                   >
                     {bg === 'transparent' ? 'None' : bg === 'paper' ? 'Paper' : 'Highlight'}
@@ -1075,7 +1241,10 @@ export function DrawPropertiesPanel() {
     selectedAnnotationIds: selectedIds,
   });
 
-  const panelInner = (
+  const bodySections = snapshot.sections.filter((sec) => sec !== 'actions');
+  const hasActionsFooter = shouldShowContent && snapshot.sections.includes('actions');
+
+  const renderPanelContent = (collapseTarget: 'desktop' | 'mobile') => (
     <>
       <span
         aria-hidden="true"
@@ -1083,6 +1252,11 @@ export function DrawPropertiesPanel() {
       />
       <span aria-hidden="true" className="hud-brass-rivet absolute left-1.5 top-1.5" />
       <span aria-hidden="true" className="hud-brass-rivet absolute right-1.5 top-1.5" />
+
+      {/* Aria-live region for automatic contrast colour adjustments */}
+      <div className="sr-only" role="status" aria-live="polite">
+        {contrastAnnouncement}
+      </div>
 
       {/* Header */}
       <div className="relative flex shrink-0 items-center justify-between gap-2 border-b border-[var(--hud-paper-border)]/55 pb-2">
@@ -1107,76 +1281,107 @@ export function DrawPropertiesPanel() {
           </label>
         </div>
 
-        {/* Desktop collapse & mobile close key (>= 44px on mobile) */}
+        {/* Collapse / Close control shares --hud-control size token (36px mouse, 44px coarse) */}
         <button
           type="button"
-          onClick={() => setPanelOpen(false)}
-          aria-label="Collapse style panel"
-          className="hud-key hidden md:flex h-7 w-7 items-center justify-center rounded-[2px]"
-        >
-          <CloseIcon className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => setMobileSheetOpen(false)}
-          aria-label="Close style sheet"
-          className="hud-key flex md:hidden h-11 w-11 items-center justify-center rounded-[2px]"
+          onClick={() =>
+            collapseTarget === 'desktop' ? setPanelOpen(false) : setMobileSheetOpen(false)
+          }
+          aria-label={collapseTarget === 'desktop' ? 'Collapse style panel' : 'Close style sheet'}
+          style={{ width: 'var(--hud-control)', height: 'var(--hud-control)' }}
+          className="hud-key flex shrink-0 items-center justify-center rounded-[2px]"
         >
           <CloseIcon className="h-4 w-4" />
         </button>
       </div>
 
-      {/* Scrollable body */}
-      <div className="relative min-h-0 flex-1 space-y-3 overflow-y-auto pt-2.5 pr-0.5">
-        {!shouldShowContent ? (
-          <p className="font-hud-data text-xs font-semibold text-[var(--hud-ink-soft)]">
-            {activeTool === 'eyedropper'
-              ? 'Click any drawing, shape, arrow, or text box to sample its colour.'
-              : activeTool === 'hand'
-                ? 'Hand tool active. Drag to move around the board, or select a tool from the Dock.'
-                : 'Select an annotation or choose a drawing tool to configure its style.'}
-          </p>
-        ) : (
-          snapshot.sections.map((sec) => renderSection(sec))
+      {/* Scrollable middle + scroll affordance */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={scrollContainerRef}
+          onScroll={updateScrollCue}
+          className="hud-thin-scroll min-h-0 flex-1 space-y-3 overflow-y-auto pt-2.5 pr-1 pb-2"
+        >
+          {!shouldShowContent ? (
+            <p className="font-hud-data text-xs font-semibold text-[var(--hud-ink-soft)]">
+              {activeTool === 'eyedropper'
+                ? 'Click any drawing, shape, arrow, or text box to sample its colour.'
+                : activeTool === 'hand'
+                  ? 'Hand tool active. Drag to move around the board, or select a tool from the Dock.'
+                  : 'Select an annotation or choose a drawing tool to configure its style.'}
+            </p>
+          ) : (
+            bodySections.map((sec) => renderSection(sec))
+          )}
+        </div>
+
+        {hasMoreBelow && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute right-0 bottom-0 left-0 flex items-end justify-center bg-gradient-to-t from-[#D8C49A] via-[#D8C49A]/85 to-transparent pt-5 pb-1"
+          >
+            <span className="rounded-[2px] border border-[var(--hud-paper-border)]/70 bg-[#EADBB8] px-2 py-0.5 font-hud-data text-xs font-bold leading-none text-[var(--hud-ink)] shadow-sm">
+              More below ↓
+            </span>
+          </div>
         )}
       </div>
+
+      {/* Sticky Actions Footer: Duplicate, Delete, Copy/Paste style always reachable without scrolling */}
+      {hasActionsFooter && (
+        <div className="relative shrink-0 border-t border-dashed border-[var(--hud-paper-stitch)] pt-2 mt-1">
+          {renderSection('actions')}
+        </div>
+      )}
     </>
   );
 
   return (
     <>
-      {/* Desktop (>= 768px): Left docked panel below dossier tab, clear of Field Controls & bottom deck */}
-      {panelOpen && (
+      {/* Desktop (>= 768px): Anchored below dossier tab, clear of bottom deck, Dock, hint & Field Controls */}
+      {hudLayout.panel.visible && (
         <aside
           aria-label="Drawing properties"
           data-drawing-popover="true"
+          style={{
+            left: `${hudLayout.panel.left}px`,
+            top: `${hudLayout.panel.top}px`,
+            width: `${hudLayout.panel.width}px`,
+            maxHeight: `${hudLayout.panel.maxHeight}px`,
+          }}
           onPointerDown={(e) => e.stopPropagation()}
           onMouseDown={(e) => {
             if ((e.target as HTMLElement | null)?.closest('button')) {
               e.preventDefault();
             }
           }}
-          className="hud-paper-sheet hud-paper-curl pointer-events-auto fixed left-3 top-[92px] z-20 hidden w-[238px] max-h-[calc(100vh-200px)] min-[1366px]:max-h-[calc(100vh-370px)] min-[1680px]:max-h-[calc(100vh-310px)] flex-col overflow-hidden rounded-[4px] p-3 md:flex"
+          className="hud-paper-sheet hud-paper-curl pointer-events-auto fixed z-20 flex flex-col overflow-hidden rounded-[var(--hud-radius)] p-3"
         >
-          {panelInner}
+          {renderPanelContent('desktop')}
         </aside>
       )}
 
-      {/* Mobile (< 768px): Closable bottom sheet above bottom deck (never covers Dock or DRAW button at 375px) */}
-      {mobileSheetOpen && (
+      {/* Mobile (< 768px): Closable bottom sheet capped at min(50vh, available space), sticky Actions footer */}
+      {hudLayout.mobileSheet.visible && (
         <section
           role="region"
           aria-label="Drawing properties"
           data-drawing-popover="true"
+          style={{
+            left: `${hudLayout.mobileSheet.left}px`,
+            right: `${hudLayout.mobileSheet.right}px`,
+            bottom: `${hudLayout.mobileSheet.bottom}px`,
+            maxHeight: `${hudLayout.mobileSheet.maxHeight}px`,
+          }}
           onPointerDown={(e) => e.stopPropagation()}
           onMouseDown={(e) => {
             if ((e.target as HTMLElement | null)?.closest('button')) {
               e.preventDefault();
             }
           }}
-          className="hud-paper-sheet hud-paper-curl pointer-events-auto fixed inset-x-3 bottom-[122px] z-30 flex max-h-[min(50vh,calc(100vh-310px))] flex-col overflow-hidden rounded-[4px] p-3 md:hidden"
+          className="hud-paper-sheet hud-paper-curl pointer-events-auto fixed z-30 flex flex-col overflow-hidden rounded-[var(--hud-radius)] p-3"
         >
-          {panelInner}
+          {renderPanelContent('mobile')}
         </section>
       )}
     </>
