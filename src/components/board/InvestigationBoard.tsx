@@ -10,10 +10,12 @@ import { DocumentsLayer } from './DocumentsLayer';
 import { RopesLayer } from './RopesLayer';
 import { Lighting } from './Lighting';
 import { CameraRig } from './CameraRig';
+import { TextBoxesLayer } from './TextBoxesLayer';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
+import { useTextBoxesStore } from '../../store/useTextBoxesStore';
 
 export function InvestigationBoard() {
   const clearSelection = useNotesStore((s) => s.clearSelection);
@@ -44,6 +46,7 @@ export function InvestigationBoard() {
           clearSelection();
           clearPhotoSelection();
           clearDocumentSelection();
+          useTextBoxesStore.getState().selectTextBox(null);
           const ropesState = useRopesStore.getState();
           ropesState.selectRope(null);
           if (ropesState.ropeMode && ropesState.pendingFrom) {
@@ -55,6 +58,7 @@ export function InvestigationBoard() {
         <Suspense fallback={null}>
           <Lighting />
           <Board />
+          <TextBoxesLayer />
           <Frame />
           <StickyNotesLayer />
           <PhotosLayer />

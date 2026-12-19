@@ -9,6 +9,7 @@ import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useRopesStore } from '../../store/useRopesStore';
+import { useTextBoxesStore } from '../../store/useTextBoxesStore';
 import { getBoardDimensions } from '../../types/board';
 import { BOARD_FRONT_Z } from '../../types/note';
 import type { CameraPresetId } from '../../types/camera';
@@ -161,6 +162,8 @@ export function CameraRig() {
   const draggingDocumentId = useDocumentsStore((s) => s.draggingDocumentId);
   const resizingDocumentId = useDocumentsStore((s) => s.resizingDocumentId);
   const isRopeDragging = useRopesStore((s) => s.isRopeDragging);
+  const draggingTextBoxId = useTextBoxesStore((s) => s.draggingTextBoxId);
+  const editingTextBoxId = useTextBoxesStore((s) => s.editingTextBoxId);
   const bounds = useBoardStore((s) => s.bounds);
   const cameraCommand = useBoardStore((s) => s.cameraCommand);
   const cameraCommandNonce = useBoardStore((s) => s.cameraCommandNonce);
@@ -544,7 +547,9 @@ export function CameraRig() {
         !resizingPhotoId &&
         !draggingDocumentId &&
         !resizingDocumentId &&
-        !isRopeDragging
+        !isRopeDragging &&
+        !draggingTextBoxId &&
+        !editingTextBoxId
       }
       enableDamping
       dampingFactor={0.085}

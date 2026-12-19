@@ -4,11 +4,16 @@ import { useThree, type ThreeEvent } from '@react-three/fiber';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useNotesStore } from '../../store/useNotesStore';
+import { usePhotosStore } from '../../store/usePhotosStore';
+import { useRopesStore } from '../../store/useRopesStore';
+import { useTextBoxesStore } from '../../store/useTextBoxesStore';
+import { useViewerStore } from '../../store/useViewerStore';
 import {
   BOARD_DEPTH,
   WALL_GAP,
   getBoardDimensions,
 } from '../../types/board';
+import { canCreateTextBoxOnBoardDoubleClick } from '../../utils/textBoxBounds';
 import { getBoardTextures } from '../../utils/textures';
 
 const TILE_WORLD_SIZE = 4.0;
@@ -58,7 +63,6 @@ const GRID_FRAGMENT_SHADER = /* glsl */ `
 export function Board() {
   const bounds = useBoardStore((s) => s.bounds);
   const showGrid = useBoardStore((s) => s.showGrid);
-  const focusCameraOnPoint = useBoardStore((s) => s.focusCameraOnPoint);
   const clearNoteSelection = useNotesStore((s) => s.clearSelection);
   const clearDocumentSelection = useDocumentsStore((s) => s.clearDocumentSelection);
   const gl = useThree((s) => s.gl);
@@ -105,14 +109,56 @@ export function Board() {
   );
 
   const handleDoubleClick = (e: ThreeEvent<MouseEvent>) => {
+    const boardState = useBoardStore.getState();
+    const notesState = useNotesStore.getState();
+    const photosState = usePhotosStore.getState();
+    const docsState = useDocumentsStore.getState();
+    const ropesState = useRopesStore.getState();
+    const tbState = useTextBoxesStore.getState();
+
+    const isDraggingAny =
+      boardState.draggingHandle !== null ||
+      notesState.draggingNoteId !== null ||
+      photosState.draggingPhotoId !== null ||
+      photosState.resizingPhotoId !== null ||
+      docsState.draggingDocumentId !== null ||
+      docsState.resizingDocumentId !== null ||
+      tbState.draggingTextBoxId !== null ||
+      ropesState.isRopeDragging;
+
+    // R3F `intersections` includes interactive meshes (notes/photos/docs/ropes/handles/textboxes)
+    // sorted nearest-first; frame overlap perimeter is additionally excluded in the guard.
+    const isPrimaryBoardHit =
+      e.intersections.length === 0 || e.intersections[0]?.object === e.object;
+
+    if (
+      !canCreateTextBoxOnBoardDoubleClick({
+        deltaPx: e.delta,
+        isPrimaryBoardHit,
+        x: e.point.x,
+        y: e.point.y,
+        bounds: boardState.bounds,
+        isViewerOpen: useViewerStore.getState().activeViewer !== null,
+        ropeMode: ropesState.ropeMode,
+        isDraggingAny,
+      })
+    ) {
+      return;
+    }
+
     e.stopPropagation();
-    focusCameraOnPoint(e.point.x, e.point.y, 0);
+    notesState.clearSelection();
+    photosState.clearPhotoSelection();
+    docsState.clearDocumentSelection();
+    ropesState.selectRope(null);
+    tbState.createTextBoxAt(e.point.x, e.point.y, boardState.bounds);
   };
 
   const handleEmptyBoardClick = (e: ThreeEvent<MouseEvent>) => {
     if (e.delta > 4) return;
     clearNoteSelection();
     clearDocumentSelection();
+    useTextBoxesStore.getState().selectTextBox(null);
   };
 
   // Mounting cleat bars on the back of the board so deep angles reveal realistic wall attachment

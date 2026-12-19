@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { InvestigationBoard } from './components/board/InvestigationBoard';
 import { Toolbar } from './components/ui/Toolbar';
 import { SizePanel } from './components/ui/SizePanel';
+import { BoardTextBoxEditorOverlay } from './components/ui/BoardTextBoxEditorOverlay';
 import { NoteEditorOverlay } from './components/ui/NoteEditorOverlay';
 import {
   PhotoCaptionOverlay,
@@ -32,6 +33,7 @@ import {
   ensureRopesCascadeSubscription,
   useRopesStore,
 } from './store/useRopesStore';
+import { useTextBoxesStore } from './store/useTextBoxesStore';
 import { useViewerStore } from './store/useViewerStore';
 import { getNoteDimensions } from './types/note';
 import { getPhotoDimensions } from './types/photo';
@@ -162,6 +164,7 @@ export function App() {
         useViewerStore.getState().activeViewer !== null ||
         notesState.editingNoteId !== null ||
         photosState.editingCaptionPhotoId !== null ||
+        useTextBoxesStore.getState().editingTextBoxId !== null ||
         isEditableTarget(e.target)
       ) {
         return;
@@ -202,6 +205,7 @@ export function App() {
 
       const ropesState = useRopesStore.getState();
       const docsState = useDocumentsStore.getState();
+      const tbState = useTextBoxesStore.getState();
       const viewerState = useViewerStore.getState();
       const isDocumentDialogOpen =
         docsState.isDocumentsDialogOpen ||
@@ -217,6 +221,7 @@ export function App() {
       if (
         notesState.editingNoteId !== null ||
         photosState.editingCaptionPhotoId !== null ||
+        tbState.editingTextBoxId !== null ||
         photosState.confirmDeletePhotoId !== null ||
         ropesState.editingLabelRopeId !== null ||
         isDocumentDialogOpen ||
@@ -243,6 +248,16 @@ export function App() {
         return;
       }
 
+      if (
+        e.key === 'Escape' &&
+        !useCameraStore.getState().isViewsOpen &&
+        tbState.selectedTextBoxId !== null
+      ) {
+        e.preventDefault();
+        tbState.selectTextBox(null);
+        return;
+      }
+
       const isDragging =
         useBoardStore.getState().draggingHandle !== null ||
         notesState.draggingNoteId !== null ||
@@ -250,10 +265,26 @@ export function App() {
         photosState.resizingPhotoId !== null ||
         docsState.draggingDocumentId !== null ||
         docsState.resizingDocumentId !== null ||
+        tbState.draggingTextBoxId !== null ||
         ropesState.isRopeDragging;
 
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key;
+
+      // Dedicated text-box undo/redo shortcuts (Alt+Z / Alt+Shift+Z / Alt+Y),
+      // keeping global Ctrl+Z / Ctrl+Y strictly for board-size history.
+      if (e.altKey && !mod && !isDragging && key.toLowerCase() === 'z') {
+        const handled = e.shiftKey ? tbState.redo() : tbState.undo();
+        if (handled) {
+          e.preventDefault();
+          return;
+        }
+      } else if (e.altKey && !mod && !isDragging && key.toLowerCase() === 'y') {
+        if (tbState.redo()) {
+          e.preventDefault();
+          return;
+        }
+      }
 
       // Arrow keys move selected photo or document stack cleanly without moving the camera
       if (
@@ -416,6 +447,9 @@ export function App() {
         } else if (notesState.selectedNoteId) {
           e.preventDefault();
           deleteNote(notesState.selectedNoteId);
+        } else if (tbState.selectedTextBoxId) {
+          e.preventDefault();
+          tbState.deleteTextBox(tbState.selectedTextBoxId);
         }
       } else if (key === 'Enter') {
         const selectedKind = notesState.selectedNoteId
@@ -520,6 +554,7 @@ export function App() {
         <InvestigationBoard />
         <Toolbar />
         <SizePanel />
+        <BoardTextBoxEditorOverlay />
         <NoteEditorOverlay />
         <PhotoCaptionOverlay />
         <PhotoDeleteDialog />
