@@ -32,6 +32,12 @@ import {
 } from '../types/textBox';
 import { normalizeHexColor } from '../utils/noteColors';
 import {
+  RAISE_ON_INTERACT,
+  allocateTopLayerZ,
+  registerLayerStoreAdapter,
+} from '../utils/layerOrder';
+import { syncZOrderWatermark } from '../utils/zOrder';
+import {
   clampTextBoxText,
   clampTextBoxToBoard,
   estimateTextBoxWorldSize,
@@ -249,6 +255,7 @@ export function loadTextBoxesFromStorage(): {
       if (box) valid.push(box);
       if (valid.length >= MAX_TEXTBOXES) break;
     }
+    syncZOrderWatermark(valid);
     return { textBoxes: valid, parsedOk: true };
   } catch {
     return { textBoxes: [], parsedOk: false };
@@ -448,6 +455,7 @@ interface TextBoxesStoreState {
   undo: () => boolean;
   redo: () => boolean;
   clearStatusMessage: () => void;
+  renormalizeZIndices: (map: Map<string, number>) => boolean;
   hydrateFromStorage: () => void;
 }
 
@@ -530,7 +538,6 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
       DEFAULT_TEXTBOX_FONT_FAMILY
     );
     const pos = clampTextBoxToBoard(x, y, initialDims.width, initialDims.height, bounds);
-    const maxZ = latest.textBoxes.reduce((m, b) => Math.max(m, b.zIndex), 0);
 
     const created: BoardTextBox = {
       id: createTextBoxId(),
@@ -554,7 +561,7 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
       textStrokeColor: null,
       runs: [],
       fontSize: TEXTBOX_DEFAULT_FONT_SIZE,
-      zIndex: maxZ + 1,
+      zIndex: allocateTopLayerZ(latest.textBoxes),
       createdAt: Date.now(),
     };
 
@@ -585,14 +592,14 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
     const target = latest.textBoxes.find((b) => b.id === id);
     if (!target) return;
 
-    const maxZ = latest.textBoxes.reduce((m, b) => Math.max(m, b.zIndex), 0);
     const beforeSnapshot = cloneBoxes(latest.textBoxes);
-    const bumped =
-      target.zIndex === maxZ
-        ? latest.textBoxes
-        : latest.textBoxes.map((b) =>
-            b.id === id ? { ...b, zIndex: maxZ + 1 } : b
-          );
+    let bumped = latest.textBoxes;
+    if (RAISE_ON_INTERACT) {
+      const nextTop = allocateTopLayerZ(latest.textBoxes);
+      bumped = latest.textBoxes.map((b) =>
+        b.id === id ? { ...b, zIndex: nextTop } : b
+      );
+    }
 
     set({
       textBoxes: bumped,
@@ -1322,12 +1329,12 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
     const s = get();
     const target = s.textBoxes.find((b) => b.id === id);
     if (!target) return;
-    const maxZ = s.textBoxes.reduce((m, b) => Math.max(m, b.zIndex), 0);
     const snapshot = cloneBoxes(s.textBoxes);
-    const next =
-      target.zIndex === maxZ
-        ? s.textBoxes
-        : s.textBoxes.map((b) => (b.id === id ? { ...b, zIndex: maxZ + 1 } : b));
+    let next = s.textBoxes;
+    if (RAISE_ON_INTERACT) {
+      const nextTop = allocateTopLayerZ(s.textBoxes);
+      next = s.textBoxes.map((b) => (b.id === id ? { ...b, zIndex: nextTop } : b));
+    }
     set({
       textBoxes: next,
       selectedTextBoxId: id,
@@ -1474,6 +1481,26 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
 
   clearStatusMessage: () => set({ statusMessage: null }),
 
+  renormalizeZIndices: (map) => {
+    const { textBoxes } = get();
+    let changed = false;
+    const nextBoxes = textBoxes.map((b) => {
+      const nextZ = map.get(b.id);
+      if (nextZ !== undefined && nextZ !== b.zIndex) {
+        changed = true;
+        return { ...b, zIndex: nextZ };
+      }
+      return b;
+    });
+    if (changed) {
+      const toPersist = nextBoxes.filter((b) => b.text.trim().length > 0);
+      const saved = saveTextBoxesToStorage(toPersist);
+      if (!saved) return false;
+      set({ textBoxes: nextBoxes });
+    }
+    return true;
+  },
+
   hydrateFromStorage: () => {
     const loaded = loadTextBoxesFromStorage();
     set({
@@ -1490,3 +1517,11 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
     });
   },
 }));
+
+registerLayerStoreAdapter({
+  kind: 'textbox',
+  getItems: () => useTextBoxesStore.getState().textBoxes,
+  applyZMap: (map) => useTextBoxesStore.getState().renormalizeZIndices(map),
+  getSelectedId: () => useTextBoxesStore.getState().selectedTextBoxId,
+  selectItem: (id) => useTextBoxesStore.getState().selectTextBox(id),
+});

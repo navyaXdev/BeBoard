@@ -1,11 +1,18 @@
 import { useDocumentsStore } from '../store/useDocumentsStore';
 import { useNotesStore } from '../store/useNotesStore';
 import { usePhotosStore } from '../store/usePhotosStore';
+import { useShapesStore } from '../store/useShapesStore';
+import { useTextBoxesStore } from '../store/useTextBoxesStore';
 import type { PinnedDocument } from '../types/document';
-import { BOARD_FRONT_Z, getNoteDimensions, type StickyNote } from '../types/note';
+import { getNoteDimensions, type StickyNote } from '../types/note';
 import { getPhotoDimensions, type PinnedPhoto } from '../types/photo';
 import type { ConnectableKind, RopeEndpointRef } from '../types/rope';
 import { getDocumentStackDimensions } from './documentBounds';
+import {
+  computeItemSurfaceTopZ,
+  computeLayerRankState,
+  layerSlot,
+} from './layerOrder';
 import {
   computeCombinedStackRanks,
   notifyItemDeleted,
@@ -72,12 +79,13 @@ function rotateLocalPoint(
 
 export function computeNotePinAnchor(
   note: StickyNote,
-  stackRank = 0
+  stackRank = 0,
+  totalCount = Math.max(1, stackRank + 1)
 ): ConnectableAnchor {
   const { width, height } = getNoteDimensions(note.noteSize);
   const pinLocalY = height / 2 - 0.17;
   const world = rotateLocalPoint(note.x, note.y, 0, pinLocalY, note.rotation);
-  const itemZ = BOARD_FRONT_Z + 0.018 + stackRank * 0.0025;
+  const itemZ = layerSlot(stackRank, 'note', totalCount).z;
   return {
     kind: 'note',
     id: note.id,
@@ -96,12 +104,13 @@ export function computeNotePinAnchor(
 
 export function computePhotoPinAnchor(
   photo: PinnedPhoto,
-  stackRank = 0
+  stackRank = 0,
+  totalCount = Math.max(1, stackRank + 1)
 ): ConnectableAnchor {
   const dims = getPhotoDimensions(photo.width, photo.aspect);
   const pinLocalY = dims.height / 2 - 0.14;
   const world = rotateLocalPoint(photo.x, photo.y, 0, pinLocalY, photo.rotation);
-  const itemZ = BOARD_FRONT_Z + 0.018 + stackRank * 0.0025;
+  const itemZ = layerSlot(stackRank, 'photo', totalCount).z;
   return {
     kind: 'photo',
     id: photo.id,
@@ -124,12 +133,13 @@ export function computePhotoPinAnchor(
 export function computeDocumentPinAnchor(
   doc: PinnedDocument,
   stackRank = 0,
-  title = 'Document'
+  title = 'Document',
+  totalCount = Math.max(1, stackRank + 1)
 ): ConnectableAnchor {
   const dims = getDocumentStackDimensions(doc.width, doc.firstPageAspect);
   const pinLocalY = dims.height / 2 - 0.16;
   const world = rotateLocalPoint(doc.x, doc.y, 0, pinLocalY, doc.rotation);
-  const itemZ = BOARD_FRONT_Z + 0.018 + stackRank * 0.0025;
+  const itemZ = layerSlot(stackRank, 'document', totalCount).z;
   return {
     kind: 'document',
     id: doc.id,
@@ -146,10 +156,13 @@ export function computeDocumentPinAnchor(
   };
 }
 
-function getNoteSurfaceItem(note: StickyNote, stackRank = 0): ConnectableBoundsItem {
+function getNoteSurfaceItem(
+  note: StickyNote,
+  stackRank = 0,
+  totalCount = Math.max(1, stackRank + 1)
+): ConnectableBoundsItem {
   const { width, height } = getNoteDimensions(note.noteSize);
-  const itemZ = BOARD_FRONT_Z + 0.018 + stackRank * 0.0025;
-  const maxCurl = 0.095 * (width / 2.4);
+  const itemZ = layerSlot(stackRank, 'note', totalCount).z;
   return {
     kind: 'note',
     id: note.id,
@@ -159,13 +172,17 @@ function getNoteSurfaceItem(note: StickyNote, stackRank = 0): ConnectableBoundsI
     height,
     rotation: note.rotation,
     itemZ,
-    surfaceTopZ: itemZ + Math.max(maxCurl, 0.015),
+    surfaceTopZ: computeItemSurfaceTopZ(itemZ, 'note', width),
   };
 }
 
-function getPhotoSurfaceItem(photo: PinnedPhoto, stackRank = 0): ConnectableBoundsItem {
+function getPhotoSurfaceItem(
+  photo: PinnedPhoto,
+  stackRank = 0,
+  totalCount = Math.max(1, stackRank + 1)
+): ConnectableBoundsItem {
   const dims = getPhotoDimensions(photo.width, photo.aspect);
-  const itemZ = BOARD_FRONT_Z + 0.018 + stackRank * 0.0025;
+  const itemZ = layerSlot(stackRank, 'photo', totalCount).z;
   return {
     kind: 'photo',
     id: photo.id,
@@ -175,13 +192,17 @@ function getPhotoSurfaceItem(photo: PinnedPhoto, stackRank = 0): ConnectableBoun
     height: dims.height,
     rotation: photo.rotation,
     itemZ,
-    surfaceTopZ: itemZ + 0.018,
+    surfaceTopZ: computeItemSurfaceTopZ(itemZ, 'photo', dims.width),
   };
 }
 
-function getDocumentSurfaceItem(doc: PinnedDocument, stackRank = 0): ConnectableBoundsItem {
+function getDocumentSurfaceItem(
+  doc: PinnedDocument,
+  stackRank = 0,
+  totalCount = Math.max(1, stackRank + 1)
+): ConnectableBoundsItem {
   const dims = getDocumentStackDimensions(doc.width, doc.firstPageAspect);
-  const itemZ = BOARD_FRONT_Z + 0.018 + stackRank * 0.0025;
+  const itemZ = layerSlot(stackRank, 'document', totalCount).z;
   return {
     kind: 'document',
     id: doc.id,
@@ -191,7 +212,7 @@ function getDocumentSurfaceItem(doc: PinnedDocument, stackRank = 0): Connectable
     height: dims.height,
     rotation: doc.rotation,
     itemZ,
-    surfaceTopZ: itemZ + 0.036,
+    surfaceTopZ: computeItemSurfaceTopZ(itemZ, 'document', dims.width),
   };
 }
 
@@ -295,32 +316,46 @@ export function buildLiveConnectableSnapshot(
   const docsState = useDocumentsStore.getState();
   const docs = docsArg ?? docsState.pinnedDocs;
   const files = docsState.files;
-  const { ranks } = computeCombinedStackRanks(notes, photos, docs);
+  const textBoxes = useTextBoxesStore.getState().textBoxes;
+  const shapes = useShapesStore.getState().shapes;
+  const { ranksById, totalCount } = computeLayerRankState({
+    notes,
+    photos,
+    docs,
+    textBoxes,
+    shapes,
+  });
 
   const anchorsByKey = new Map<string, ConnectableAnchor>();
   const surfaceItems: ConnectableBoundsItem[] = [];
 
   for (const n of notes) {
-    const rank = ranks.get(n.id) ?? 0;
-    anchorsByKey.set(makeConnectableKey('note', n.id), computeNotePinAnchor(n, rank));
-    surfaceItems.push(getNoteSurfaceItem(n, rank));
+    const rank = ranksById.get(n.id) ?? 0;
+    anchorsByKey.set(
+      makeConnectableKey('note', n.id),
+      computeNotePinAnchor(n, rank, totalCount)
+    );
+    surfaceItems.push(getNoteSurfaceItem(n, rank, totalCount));
   }
   for (const p of photos) {
-    const rank = ranks.get(p.id) ?? 0;
-    anchorsByKey.set(makeConnectableKey('photo', p.id), computePhotoPinAnchor(p, rank));
-    surfaceItems.push(getPhotoSurfaceItem(p, rank));
+    const rank = ranksById.get(p.id) ?? 0;
+    anchorsByKey.set(
+      makeConnectableKey('photo', p.id),
+      computePhotoPinAnchor(p, rank, totalCount)
+    );
+    surfaceItems.push(getPhotoSurfaceItem(p, rank, totalCount));
   }
   for (const d of docs) {
-    const rank = ranks.get(d.id) ?? 0;
+    const rank = ranksById.get(d.id) ?? 0;
     const file = files.find((f) => f.id === d.documentId);
     anchorsByKey.set(
       makeConnectableKey('document', d.id),
-      computeDocumentPinAnchor(d, rank, file?.title ?? 'Document')
+      computeDocumentPinAnchor(d, rank, file?.title ?? 'Document', totalCount)
     );
-    surfaceItems.push(getDocumentSurfaceItem(d, rank));
+    surfaceItems.push(getDocumentSurfaceItem(d, rank, totalCount));
   }
 
-  return { anchorsByKey, surfaceItems, ranks };
+  return { anchorsByKey, surfaceItems, ranks: ranksById };
 }
 
 export function isSameEndpoint(a: RopeEndpointRef, b: RopeEndpointRef): boolean {

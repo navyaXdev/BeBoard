@@ -9,6 +9,7 @@ import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useRopesStore } from '../../store/useRopesStore';
+import { useShapesStore } from '../../store/useShapesStore';
 import { useTextBoxesStore } from '../../store/useTextBoxesStore';
 import { getBoardDimensions } from '../../types/board';
 import { BOARD_FRONT_Z } from '../../types/note';
@@ -162,6 +163,8 @@ export function CameraRig() {
   const draggingDocumentId = useDocumentsStore((s) => s.draggingDocumentId);
   const resizingDocumentId = useDocumentsStore((s) => s.resizingDocumentId);
   const isRopeDragging = useRopesStore((s) => s.isRopeDragging);
+  const draggingShapeId = useShapesStore((s) => s.draggingShapeId);
+  const transformingShapeId = useShapesStore((s) => s.transformingShapeId);
   const draggingTextBoxId = useTextBoxesStore((s) => s.draggingTextBoxId);
   const editingTextBoxId = useTextBoxesStore((s) => s.editingTextBoxId);
   const bounds = useBoardStore((s) => s.bounds);
@@ -548,6 +551,8 @@ export function CameraRig() {
         !draggingDocumentId &&
         !resizingDocumentId &&
         !isRopeDragging &&
+        !draggingShapeId &&
+        !transformingShapeId &&
         !draggingTextBoxId &&
         !editingTextBoxId
       }

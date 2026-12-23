@@ -13,6 +13,7 @@ import {
   Redo2,
   RotateCcw,
   Scan,
+  Shapes,
   StickyNote,
   Undo2,
   ZoomIn,
@@ -24,8 +25,10 @@ import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
+import { useShapesStore } from '../../store/useShapesStore';
 import { getBoardDimensions } from '../../types/board';
 import { handlePhotoFileBatch } from '../../utils/uploadPhotos';
+import { ShapesPopover } from './ShapesPopover';
 import { ViewsPopover } from './ViewsPopover';
 
 interface TooltipState {
@@ -99,8 +102,8 @@ function ToolbarButton({
       className={[
         'hud-key relative flex shrink-0 items-center justify-center rounded-[3px]',
         label
-          ? 'h-[40px] w-[40px] min-[960px]:h-[44px] min-[960px]:w-[44px] 2xl:w-auto 2xl:min-h-[44px] 2xl:px-[16px] 2xl:gap-[8px]'
-          : 'h-[40px] w-[40px] min-[960px]:h-[44px] min-[960px]:w-[44px]',
+          ? 'h-[40px] w-[40px] min-[1040px]:h-[44px] min-[1040px]:w-[44px] 2xl:w-auto 2xl:min-h-[44px] 2xl:px-[16px] 2xl:gap-[8px]'
+          : 'h-[40px] w-[40px] min-[1040px]:h-[44px] min-[1040px]:w-[44px]',
       ].join(' ')}
     >
       <span style={{ color: 'var(--hud-icon-color)' }}>{children}</span>
@@ -208,11 +211,15 @@ export function Toolbar() {
   const pendingFrom = useRopesStore((s) => s.pendingFrom);
   const toggleRopeMode = useRopesStore((s) => s.toggleRopeMode);
   const setRopeMode = useRopesStore((s) => s.setRopeMode);
+  const isShapesPopoverOpen = useShapesStore((s) => s.isShapesPopoverOpen);
+  const toggleShapesPopover = useShapesStore((s) => s.toggleShapesPopover);
+  const setShapesPopoverOpen = useShapesStore((s) => s.setShapesPopoverOpen);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const [controlsCollapsed, setControlsCollapsed] = useState(false);
 
   const handleOpenDocuments = () => {
     setRopeMode(false);
+    setShapesPopoverOpen(false);
     selectNote(null);
     selectPhoto(null);
     openDocumentsDialog();
@@ -220,6 +227,7 @@ export function Toolbar() {
 
   const handleAddNote = () => {
     setRopeMode(false);
+    setShapesPopoverOpen(false);
     selectPhoto(null);
     const getCenter = useCameraStore.getState().getBoardCenterPoint;
     const center = getCenter ? getCenter() : { x: 0, y: 0 };
@@ -228,9 +236,11 @@ export function Toolbar() {
   };
 
   const handleToggleRopeMode = () => {
+    setShapesPopoverOpen(false);
     selectNote(null);
     selectPhoto(null);
     useDocumentsStore.getState().clearDocumentSelection();
+    useShapesStore.getState().clearShapeSelection();
     toggleRopeMode();
   };
 
@@ -246,6 +256,7 @@ export function Toolbar() {
   const [activeTooltip, setActiveTooltip] = useState<TooltipState | null>(null);
   const deckRef = useRef<HTMLElement>(null);
   const viewsBtnRef = useRef<HTMLButtonElement>(null);
+  const shapesBtnRef = useRef<HTMLButtonElement>(null);
 
   const { width, height } = getBoardDimensions(bounds);
 
@@ -431,17 +442,18 @@ export function Toolbar() {
       </div>
 
       {/* Edge-safe floating tooltip positioned 12px above the deck */}
-      <EdgeSafeTooltip tooltip={isViewsOpen ? null : activeTooltip} deckRef={deckRef} />
+      <EdgeSafeTooltip tooltip={isViewsOpen || isShapesPopoverOpen ? null : activeTooltip} deckRef={deckRef} />
 
       {/* Camera Views & Mouse Mode Paper Popover above the toolbar */}
       <ViewsPopover anchorRef={viewsBtnRef} deckRef={deckRef} />
+      <ShapesPopover anchorRef={shapesBtnRef} deckRef={deckRef} />
 
       {/* Bottom aged manila paper control deck (no scrollbars anywhere; wraps below 960px, one row >= 960px) */}
-      <div className="pointer-events-none fixed bottom-[12px] min-[960px]:bottom-[20px] left-1/2 z-20 flex w-max max-w-[calc(100vw-24px)] -translate-x-1/2 flex-col items-center gap-1.5">
+      <div className="pointer-events-none fixed bottom-[12px] min-[1040px]:bottom-[20px] left-1/2 z-20 flex w-max max-w-[calc(100vw-24px)] -translate-x-1/2 flex-col items-center gap-1.5">
         <nav
           ref={deckRef}
           aria-label="Detective board controls"
-          className="hud-paper-sheet hud-paper-curl pointer-events-auto relative flex flex-wrap items-center justify-center gap-[6px] rounded-[4px] px-[12px] py-[8px] min-[960px]:flex-nowrap min-[960px]:gap-0 min-[960px]:px-[20px] min-[960px]:py-[12px]"
+          className="hud-paper-sheet hud-paper-curl pointer-events-auto relative flex flex-wrap items-center justify-center gap-[6px] rounded-[4px] px-[12px] py-[8px] min-[1040px]:flex-nowrap min-[1040px]:gap-0 min-[1040px]:px-[20px] min-[1040px]:py-[12px]"
         >
           {/* Thin dashed dark-brown inner stitch line inside deck padding + brass corner rivets */}
           <span
@@ -454,8 +466,8 @@ export function Toolbar() {
           <span aria-hidden="true" className="hud-brass-rivet absolute right-1.5 bottom-1.5 z-10" />
 
           {/* Group 1: View */}
-          <div className="contents min-[960px]:flex min-[960px]:shrink-0 min-[960px]:items-center min-[960px]:gap-[10px]">
-            <span className="hidden min-[960px]:inline font-hud-data text-[12px] font-bold uppercase tracking-[0.16em] leading-none text-[var(--hud-ink-soft)]">
+          <div className="contents min-[1040px]:flex min-[1040px]:shrink-0 min-[1040px]:items-center min-[1040px]:gap-[10px]">
+            <span className="hidden min-[1040px]:inline font-hud-data text-[12px] font-bold uppercase tracking-[0.16em] leading-none text-[var(--hud-ink-soft)]">
               View
             </span>
             <ToolbarButton
@@ -498,7 +510,10 @@ export function Toolbar() {
 
             <ToolbarButton
               buttonRef={viewsBtnRef}
-              onClick={toggleViewsOpen}
+              onClick={() => {
+                setShapesPopoverOpen(false);
+                toggleViewsOpen();
+              }}
               isToggle
               active={isViewsOpen}
               expanded={isViewsOpen}
@@ -515,12 +530,12 @@ export function Toolbar() {
           {/* Dark brown divider centered in 20px inter-group gap */}
           <div
             aria-hidden="true"
-            className="hidden min-[960px]:block mx-[9px] h-[28px] w-[2px] shrink-0 rounded-[1px] bg-[var(--hud-paper-stitch)]"
+            className="hidden min-[1040px]:block mx-[9px] h-[28px] w-[2px] shrink-0 rounded-[1px] bg-[var(--hud-paper-stitch)]"
           />
 
           {/* Group 2: Board History */}
-          <div className="contents min-[960px]:flex min-[960px]:shrink-0 min-[960px]:items-center min-[960px]:gap-[10px]">
-            <span className="hidden min-[960px]:inline font-hud-data text-[12px] font-bold uppercase tracking-[0.16em] leading-none text-[var(--hud-ink-soft)]">
+          <div className="contents min-[1040px]:flex min-[1040px]:shrink-0 min-[1040px]:items-center min-[1040px]:gap-[10px]">
+            <span className="hidden min-[1040px]:inline font-hud-data text-[12px] font-bold uppercase tracking-[0.16em] leading-none text-[var(--hud-ink-soft)]">
               Board
             </span>
             <ToolbarButton
@@ -549,12 +564,12 @@ export function Toolbar() {
           {/* Dark brown divider centered in 20px inter-group gap */}
           <div
             aria-hidden="true"
-            className="hidden min-[960px]:block mx-[9px] h-[28px] w-[2px] shrink-0 rounded-[1px] bg-[var(--hud-paper-stitch)]"
+            className="hidden min-[1040px]:block mx-[9px] h-[28px] w-[2px] shrink-0 rounded-[1px] bg-[var(--hud-paper-stitch)]"
           />
 
           {/* Group 3: Tools */}
-          <div className="contents min-[960px]:flex min-[960px]:shrink-0 min-[960px]:items-center min-[960px]:gap-[10px]">
-            <span className="hidden min-[960px]:inline font-hud-data text-[12px] font-bold uppercase tracking-[0.16em] leading-none text-[var(--hud-ink-soft)]">
+          <div className="contents min-[1040px]:flex min-[1040px]:shrink-0 min-[1040px]:items-center min-[1040px]:gap-[10px]">
+            <span className="hidden min-[1040px]:inline font-hud-data text-[12px] font-bold uppercase tracking-[0.16em] leading-none text-[var(--hud-ink-soft)]">
               Tools
             </span>
             <ToolbarButton
@@ -613,6 +628,7 @@ export function Toolbar() {
             <ToolbarButton
               onClick={() => {
                 setRopeMode(false);
+                setShapesPopoverOpen(false);
                 photoInputRef.current?.click();
               }}
               disabled={isUploadingPhoto}
@@ -631,6 +647,26 @@ export function Toolbar() {
               onHideTooltip={hideTooltip}
             >
               <ImagePlus className="h-[20px] w-[20px]" />
+            </ToolbarButton>
+
+            <ToolbarButton
+              buttonRef={shapesBtnRef}
+              onClick={() => {
+                setRopeMode(false);
+                useCameraStore.getState().setViewsOpen(false);
+                toggleShapesPopover();
+              }}
+              isToggle
+              active={isShapesPopoverOpen}
+              expanded={isShapesPopoverOpen}
+              hasPopup="dialog"
+              tooltip="Shapes & Custom SVG"
+              shortcut="S"
+              label="Shape"
+              onShowTooltip={showTooltip}
+              onHideTooltip={hideTooltip}
+            >
+              <Shapes className="h-[20px] w-[20px]" />
             </ToolbarButton>
 
             <ToolbarButton

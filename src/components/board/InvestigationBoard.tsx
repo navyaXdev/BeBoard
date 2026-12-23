@@ -11,10 +11,12 @@ import { RopesLayer } from './RopesLayer';
 import { Lighting } from './Lighting';
 import { CameraRig } from './CameraRig';
 import { TextBoxesLayer } from './TextBoxesLayer';
+import { ShapesLayer } from './ShapesLayer';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
+import { useShapesStore } from '../../store/useShapesStore';
 import { useTextBoxesStore } from '../../store/useTextBoxesStore';
 
 export function InvestigationBoard() {
@@ -47,6 +49,7 @@ export function InvestigationBoard() {
           clearPhotoSelection();
           clearDocumentSelection();
           useTextBoxesStore.getState().selectTextBox(null);
+          useShapesStore.getState().clearShapeSelection();
           const ropesState = useRopesStore.getState();
           ropesState.selectRope(null);
           if (ropesState.ropeMode && ropesState.pendingFrom) {
@@ -59,6 +62,7 @@ export function InvestigationBoard() {
           <Lighting />
           <Board />
           <TextBoxesLayer />
+          <ShapesLayer />
           <Frame />
           <StickyNotesLayer />
           <PhotosLayer />
@@ -89,11 +93,17 @@ export function InvestigationBoard() {
                 onFocus={() => {
                   selectNote(null);
                   clearDocumentSelection();
+                  useTextBoxesStore.getState().selectTextBox(null);
+          useShapesStore.getState().clearShapeSelection();
+                  useRopesStore.getState().selectRope(null);
                   selectPhoto(photo.id);
                 }}
                 onClick={() => {
                   selectNote(null);
                   clearDocumentSelection();
+                  useTextBoxesStore.getState().selectTextBox(null);
+          useShapesStore.getState().clearShapeSelection();
+                  useRopesStore.getState().selectRope(null);
                   selectPhoto(photo.id);
                 }}
                 className="pointer-events-auto sr-only focus:not-sr-only focus:rounded-[3px] focus:border-2 focus:border-[#2B2118] focus:bg-[#D8C49A] focus:px-2.5 focus:py-1 focus:font-hud-data focus:text-xs focus:font-bold focus:text-[#2B2118] focus:shadow-[0_4px_10px_rgba(0,0,0,0.5)]"
@@ -125,11 +135,17 @@ export function InvestigationBoard() {
                 onFocus={() => {
                   selectNote(null);
                   selectPhoto(null);
+                  useTextBoxesStore.getState().selectTextBox(null);
+          useShapesStore.getState().clearShapeSelection();
+                  useRopesStore.getState().selectRope(null);
                   selectDocument(stack.id);
                 }}
                 onClick={() => {
                   selectNote(null);
                   selectPhoto(null);
+                  useTextBoxesStore.getState().selectTextBox(null);
+          useShapesStore.getState().clearShapeSelection();
+                  useRopesStore.getState().selectRope(null);
                   selectDocument(stack.id);
                 }}
                 className="pointer-events-auto sr-only focus:not-sr-only focus:rounded-[3px] focus:border-2 focus:border-[#2B2118] focus:bg-[#D8C49A] focus:px-2.5 focus:py-1 focus:font-hud-data focus:text-xs focus:font-bold focus:text-[#2B2118] focus:shadow-[0_4px_10px_rgba(0,0,0,0.5)]"

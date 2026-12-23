@@ -1,17 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { type ThreeEvent, useThree } from '@react-three/fiber';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
-import { useNotesStore } from '../../store/useNotesStore';
+import { useLayerHistoryStore } from '../../store/useLayerHistoryStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
+import { useShapesStore } from '../../store/useShapesStore';
 import { useTextBoxesStore } from '../../store/useTextBoxesStore';
 import { useViewerStore } from '../../store/useViewerStore';
 import { BOARD_FRONT_Z } from '../../types/note';
 import {
   type BoardTextBox,
-  TEXTBOX_SURFACE_Z,
   type TextBoxFontFamily,
 } from '../../types/textBox';
 import {
@@ -20,7 +20,11 @@ import {
   releaseBoardTextBoxTexture,
   retainBoardTextBoxTexture,
 } from '../../utils/boardTextBoxTextures';
+import { canInteractWithTextBoxBody } from '../../utils/inputPriority';
+import { clearOtherLayerSelections, layerSlot, makeLayerKey } from '../../utils/layerOrder';
 import { computeTextBoxCheckboxRects } from '../../utils/textBoxBounds';
+import { useBoardLayerRanks } from '../../utils/useLayerRanks';
+import { compareBoardItemsByZ } from '../../utils/zOrder';
 
 const SHARED_UNIT_PLANE = new THREE.PlaneGeometry(1, 1);
 const BOARD_PLANE = new THREE.Plane(new THREE.Vector3(0, 0, 1), -BOARD_FRONT_Z);
@@ -43,22 +47,27 @@ const SHARED_OUTLINE_GEOM = createUnitOutlineGeometry();
 
 interface SingleTextBoxProps {
   box: BoardTextBox;
-  stackIndex: number;
+  stackRank: number;
+  totalLayerCount?: number;
   maxAniso: number;
   isSelected: boolean;
   isEditing: boolean;
   isViewerOpen: boolean;
 }
 
-function SingleBoardTextBox({
+const SingleBoardTextBox = memo(function SingleBoardTextBox({
   box,
-  stackIndex,
+  stackRank,
+  totalLayerCount = Math.max(1, stackRank + 1),
   maxAniso,
   isSelected,
   isEditing,
   isViewerOpen,
 }: SingleTextBoxProps) {
   const [fontVersion, setFontVersion] = useState(0);
+  const isLayerHovered = useLayerHistoryStore(
+    (s) => s.hoveredLayerItem?.kind === 'textbox' && s.hoveredLayerItem.id === box.id
+  );
   const materialRef = useRef<THREE.MeshBasicMaterial>(null);
   const { camera, gl, raycaster } = useThree();
   const dragCleanupRef = useRef<(() => void) | null>(null);
@@ -164,16 +173,26 @@ function SingleBoardTextBox({
     };
   }, []);
 
-  if (!shouldRenderText && !isSelected && !isEditing) return null;
+  if (!shouldRenderText && !isSelected && !isEditing && !isLayerHovered) return null;
 
-  const z = TEXTBOX_SURFACE_Z + stackIndex * 0.00015;
-  const renderOrder = 5 + stackIndex;
+  const slot = layerSlot(stackRank, 'textbox', totalLayerCount);
+  const z = slot.z;
+  const baseRenderOrder = slot.baseRenderOrder;
 
   const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     if (useViewerStore.getState().activeViewer !== null) return;
-    if (useBoardStore.getState().draggingHandle !== null) return;
-    if (useRopesStore.getState().ropeMode) return;
+    if (
+      !canInteractWithTextBoxBody({
+        draggingBoardHandle: useBoardStore.getState().draggingHandle,
+        resizingPhotoId: usePhotosStore.getState().resizingPhotoId,
+        resizingDocumentId: useDocumentsStore.getState().resizingDocumentId,
+        transformingShapeId: useShapesStore.getState().transformingShapeId,
+        ropeMode: useRopesStore.getState().ropeMode,
+      })
+    ) {
+      return;
+    }
 
     e.stopPropagation();
 
@@ -202,9 +221,7 @@ function SingleBoardTextBox({
     );
 
     if (!hitCheck) {
-      useNotesStore.getState().clearSelection();
-      usePhotosStore.getState().clearPhotoSelection();
-      useDocumentsStore.getState().clearDocumentSelection();
+      clearOtherLayerSelections('textbox');
       useRopesStore.getState().selectRope(null);
 
       const tbState = useTextBoxesStore.getState();
@@ -229,9 +246,7 @@ function SingleBoardTextBox({
       if (!moved) {
         moved = true;
         if (hitCheck) {
-          useNotesStore.getState().clearSelection();
-          usePhotosStore.getState().clearPhotoSelection();
-          useDocumentsStore.getState().clearDocumentSelection();
+          clearOtherLayerSelections('textbox');
           useRopesStore.getState().selectRope(null);
         }
         useTextBoxesStore.getState().startDrag(box.id);
@@ -302,7 +317,7 @@ function SingleBoardTextBox({
         <mesh
           geometry={SHARED_UNIT_PLANE}
           scale={[box.width, box.height, 1]}
-          renderOrder={renderOrder}
+          renderOrder={baseRenderOrder + 2}
           onPointerDown={handlePointerDown}
           onDoubleClick={handleDoubleClick}
         >
@@ -322,21 +337,25 @@ function SingleBoardTextBox({
         </mesh>
       )}
 
-      {/* Subtle brass guide while selected or editing (invisible when saved/idle) */}
-      {(isSelected || isEditing) && !isViewerOpen && (
+      {/* Subtle brass guide while selected, editing, or hovered in Layers Panel */}
+      {(isSelected || isEditing || isLayerHovered) && !isViewerOpen && (
         <lineSegments
           geometry={SHARED_OUTLINE_GEOM}
           scale={[box.width, box.height, 1]}
           position={[0, 0, 0.001]}
-          renderOrder={renderOrder + 1}
+          renderOrder={baseRenderOrder + 4}
           raycast={() => {}}
         >
-          <lineBasicMaterial color="#C9A46A" transparent opacity={isEditing ? 0.85 : 0.72} />
+          <lineBasicMaterial
+            color={isSelected || isEditing ? '#C9A46A' : '#EAD9B0'}
+            transparent
+            opacity={isEditing ? 0.85 : isSelected ? 0.72 : 0.82}
+          />
         </lineSegments>
       )}
     </group>
   );
-}
+});
 
 export function TextBoxesLayer() {
   const textBoxes = useTextBoxesStore((s) => s.textBoxes);
@@ -351,22 +370,22 @@ export function TextBoxesLayer() {
   );
 
   const ordered = useMemo(
-    () =>
-      textBoxes
-        .slice()
-        .sort((a, b) => a.zIndex - b.zIndex || a.createdAt - b.createdAt),
+    () => [...textBoxes].sort(compareBoardItemsByZ),
     [textBoxes]
   );
+
+  const { ranksByKey, totalCount } = useBoardLayerRanks();
 
   if (ordered.length === 0) return null;
 
   return (
     <group name="board-textboxes-layer">
-      {ordered.map((box, idx) => (
+      {ordered.map((box) => (
         <SingleBoardTextBox
           key={box.id}
           box={box}
-          stackIndex={idx}
+          stackRank={ranksByKey.get(makeLayerKey('textbox', box.id)) ?? 0}
+          totalLayerCount={totalCount}
           maxAniso={maxAniso}
           isSelected={selectedTextBoxId === box.id}
           isEditing={editingTextBoxId === box.id}

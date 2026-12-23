@@ -2,11 +2,12 @@ import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useThree } from '@react-three/fiber';
 import { useBoardStore } from '../../store/useBoardStore';
-import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useNotesStore } from '../../store/useNotesStore';
-import { usePhotosStore } from '../../store/usePhotosStore';
+import { useRopesStore } from '../../store/useRopesStore';
 import { BOARD_FRONT_Z } from '../../types/note';
-import { compareBoardItemsByZ, computeCombinedStackRanks } from '../../utils/zOrder';
+import { clearOtherLayerSelections, makeLayerKey } from '../../utils/layerOrder';
+import { useBoardLayerRanks } from '../../utils/useLayerRanks';
+import { compareBoardItemsByZ } from '../../utils/zOrder';
 import { StickyNote } from './StickyNote';
 
 const MemoStickyNote = memo(StickyNote);
@@ -18,12 +19,6 @@ const BOARD_FRONT_PLANE = new THREE.Plane(
 
 export function StickyNotesLayer() {
   const notes = useNotesStore((s) => s.notes);
-  const photos = usePhotosStore((s) => s.photos);
-  // Subscribe only to document stack ids + zIndex so moving, resizing, or flipping never triggers note re-renders
-  const docsRankKey = useDocumentsStore((s) =>
-    s.pinnedDocs.map((d) => `${d.id}:${d.zIndex}`).join('|')
-  );
-  const selectPhoto = usePhotosStore((s) => s.selectPhoto);
   const selectedNoteId = useNotesStore((s) => s.selectedNoteId);
   const editingNoteId = useNotesStore((s) => s.editingNoteId);
   const draggingNoteId = useNotesStore((s) => s.draggingNoteId);
@@ -42,21 +37,13 @@ export function StickyNotesLayer() {
   const intersectPoint = useMemo(() => new THREE.Vector3(), []);
   const grabOffsetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
-  // Sort notes ascending by combined (zIndex, createdAt, id) so notes & photos interleave accurately
+  // Sort notes ascending by combined (zIndex, createdAt, id) so notes & items interleave accurately
   const orderedNotes = useMemo(
     () => [...notes].sort(compareBoardItemsByZ),
     [notes]
   );
 
-  const { ranks: globalRanks } = useMemo(
-    () =>
-      computeCombinedStackRanks(
-        notes,
-        photos,
-        useDocumentsStore.getState().pinnedDocs
-      ),
-    [notes, photos, docsRankKey]
-  );
+  const { ranksByKey, totalCount } = useBoardLayerRanks();
 
   // Manage cursor while dragging a note
   useEffect(() => {
@@ -116,11 +103,11 @@ export function StickyNotesLayer() {
   const handleStartDrag = useCallback(
     (noteId: string, grabOffsetX: number, grabOffsetY: number) => {
       grabOffsetRef.current = { x: grabOffsetX, y: grabOffsetY };
-      selectPhoto(null);
-      useDocumentsStore.getState().clearDocumentSelection();
+      clearOtherLayerSelections('note');
+      useRopesStore.getState().selectRope(null);
       startNoteDrag(noteId);
     },
-    [selectPhoto, startNoteDrag]
+    [startNoteDrag]
   );
 
   return (
@@ -129,7 +116,8 @@ export function StickyNotesLayer() {
         <MemoStickyNote
           key={note.id}
           note={note}
-          stackRank={globalRanks.get(note.id) ?? 0}
+          stackRank={ranksByKey.get(makeLayerKey('note', note.id)) ?? 0}
+          totalLayerCount={totalCount}
           isSelected={selectedNoteId === note.id}
           isEditing={editingNoteId === note.id}
           onStartDrag={handleStartDrag}

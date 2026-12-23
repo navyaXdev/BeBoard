@@ -11,6 +11,7 @@ import {
   Trash2,
   ZoomIn,
 } from 'lucide-react';
+import { LayerOrderButtons } from '../ui/LayerOrderButtons';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
 import {
@@ -18,9 +19,11 @@ import {
   useDocumentFlipStore,
 } from '../../store/useDocumentFlipStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
+import { useLayerHistoryStore } from '../../store/useLayerHistoryStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
+import { useShapesStore } from '../../store/useShapesStore';
 import { useViewerStore } from '../../store/useViewerStore';
 import { projectItemScreenRect } from '../../utils/viewerMath';
 import { type PinnedDocument as PinnedDocumentType } from '../../types/document';
@@ -77,6 +80,7 @@ import {
   canInteractWithDocumentBody,
   canInteractWithDocumentCornerHandle,
 } from '../../utils/inputPriority';
+import { layerSlot } from '../../utils/layerOrder';
 import {
   getNoteShadowTexture,
   getPinHeadGeometry,
@@ -87,6 +91,7 @@ interface PinnedDocumentProps {
   doc: PinnedDocumentType;
   title: string;
   stackRank: number;
+  totalLayerCount?: number;
   isSelected: boolean;
   onStartDrag: (stackId: string, grabOffsetX: number, grabOffsetY: number) => void;
   onStartResize: (stackId: string) => void;
@@ -116,6 +121,7 @@ export function PinnedDocument({
   doc,
   title,
   stackRank,
+  totalLayerCount = Math.max(1, stackRank + 1),
   isSelected,
   onStartDrag,
   onStartResize,
@@ -130,6 +136,9 @@ export function PinnedDocument({
   const zoomToNote = useCameraStore((s) => s.zoomToNote);
   const markBlobMissing = useDocumentsStore((s) => s.markBlobMissing);
   const isViewerOpen = useViewerStore((s) => s.activeViewer !== null);
+  const isLayerHovered = useLayerHistoryStore(
+    (s) => s.hoveredLayerItem?.kind === 'document' && s.hoveredLayerItem.id === doc.id
+  );
 
   const flipState = useDocumentFlipStore(
     (s) => s.byStackId[doc.id] ?? DEFAULT_STACK_FLIP_STATE
@@ -232,8 +241,9 @@ export function PinnedDocument({
     };
   }, [turnMaterial]);
 
-  const stackZ = BOARD_FRONT_Z + 0.018 + stackRank * 0.0025;
-  const baseRenderOrder = 10 + stackRank * 2;
+  const slot = layerSlot(stackRank, 'document', totalLayerCount);
+  const stackZ = slot.z;
+  const baseRenderOrder = slot.baseRenderOrder;
 
   const draggingDocId = useDocumentsStore((s) => s.draggingDocumentId);
   const resizingDocId = useDocumentsStore((s) => s.resizingDocumentId);
@@ -820,6 +830,8 @@ export function PinnedDocument({
       !canInteractWithDocumentBody({
         draggingBoardHandle: useBoardStore.getState().draggingHandle,
         resizingDocumentId: useDocumentsStore.getState().resizingDocumentId,
+        resizingPhotoId: usePhotosStore.getState().resizingPhotoId,
+        transformingShapeId: useShapesStore.getState().transformingShapeId,
         ropeMode: useRopesStore.getState().ropeMode,
       })
     ) {
@@ -900,7 +912,7 @@ export function PinnedDocument({
             position={[layerIdx * 0.015, -layerIdx * 0.017, -layerIdx * 0.0028]}
             scale={[dims.width, dims.height, 1]}
             geometry={unitPlane}
-            renderOrder={baseRenderOrder}
+            renderOrder={baseRenderOrder + 1}
           >
             <meshStandardMaterial
               color="#ECE7DC"
@@ -920,7 +932,7 @@ export function PinnedDocument({
           position={[dims.tabOffsetX, dims.tabCenterY, -0.001]}
           scale={[dims.tabWidth, dims.tabHeight, 1]}
           geometry={unitPlane}
-          renderOrder={baseRenderOrder + 1}
+          renderOrder={baseRenderOrder + 2}
         >
           <meshStandardMaterial
             map={tabEntry.texture}
@@ -938,7 +950,7 @@ export function PinnedDocument({
         geometry={unitPlane}
         castShadow
         receiveShadow
-        renderOrder={baseRenderOrder + 1}
+        renderOrder={baseRenderOrder + 2}
         onPointerDown={handleBodyPointerDown}
         onPointerUp={handleBodyPointerUp}
         onDoubleClick={handleBodyDoubleClick}
@@ -967,7 +979,7 @@ export function PinnedDocument({
           position={[0, 0, 0.0035]}
           scale={[dims.width, dims.height * 0.35, 1]}
           geometry={unitPlane}
-          renderOrder={baseRenderOrder + 2}
+          renderOrder={baseRenderOrder + 3}
           raycast={() => {}}
         >
           <meshBasicMaterial
@@ -1005,7 +1017,7 @@ export function PinnedDocument({
               position={[0, 0, 0.008]}
               scale={[dims.width, dims.height, 1]}
               geometry={turnPlaneGeom}
-              renderOrder={baseRenderOrder + 5}
+              renderOrder={baseRenderOrder + 6}
               raycast={() => {}}
             >
               <primitive object={turnMaterial} attach="material" />
@@ -1021,7 +1033,7 @@ export function PinnedDocument({
           position={[dims.width / 2 - 0.34, -dims.height / 2 + 0.16, 0.012]}
           scale={[0.46, 0.17, 1]}
           geometry={unitPlane}
-          renderOrder={baseRenderOrder + 2}
+          renderOrder={baseRenderOrder + 3}
         >
           <meshBasicMaterial map={badgeEntry.texture} toneMapped={false} />
         </mesh>
@@ -1034,7 +1046,7 @@ export function PinnedDocument({
         position={[-dims.width / 2 + 0.24, dims.height / 2 - 0.16, 0.022]}
         rotation={[0, 0, 0.38]}
         scale={[1.4, 2.2, 1]}
-        renderOrder={baseRenderOrder + 3}
+        renderOrder={baseRenderOrder + 4}
       >
         <meshStandardMaterial color="#B5BDC2" roughness={0.22} metalness={0.9} />
       </mesh>
@@ -1049,17 +1061,24 @@ export function PinnedDocument({
         </mesh>
       </group>
 
-      {/* Selected brass outline, 4 >=24px corner handles & action pill (suspended while viewer is open) */}
+      {/* Selected / hovered brass outline, 4 >=24px corner handles & action pill (suspended while viewer is open) */}
+      {(isSelected || isLayerHovered) && !isViewerOpen && (
+        <lineSegments
+          scale={[dims.width + 0.06, dims.height + 0.06, 1]}
+          geometry={outlineGeom}
+          position={[0, 0, 0.014]}
+          renderOrder={baseRenderOrder + 4}
+          raycast={() => {}}
+        >
+          <lineBasicMaterial
+            color={isSelected ? '#C9A46A' : '#EAD9B0'}
+            transparent={!isSelected}
+            opacity={isSelected ? 1 : 0.85}
+          />
+        </lineSegments>
+      )}
       {isSelected && !isViewerOpen && (
         <>
-          <lineSegments
-            scale={[dims.width + 0.06, dims.height + 0.06, 1]}
-            geometry={outlineGeom}
-            position={[0, 0, 0.014]}
-            renderOrder={baseRenderOrder + 3}
-          >
-            <lineBasicMaterial color="#C9A46A" />
-          </lineSegments>
 
           {CORNERS.map((c) => {
             const cornerX = c.sx * (dims.width / 2);
@@ -1069,7 +1088,7 @@ export function PinnedDocument({
                 <mesh
                   geometry={cornerGeom}
                   scale={[0.72, 0.72, 1]}
-                  renderOrder={baseRenderOrder + 4}
+                  renderOrder={baseRenderOrder + 5}
                 >
                   <meshStandardMaterial
                     color="#C9A46A"
@@ -1080,7 +1099,7 @@ export function PinnedDocument({
                 <mesh
                   geometry={cornerGeom}
                   scale={[hitScale, hitScale, 1]}
-                  renderOrder={baseRenderOrder + 6}
+                  renderOrder={baseRenderOrder + 7}
                   onPointerDown={handleCornerDown}
                   onPointerEnter={() => {
                     document.body.style.cursor = c.cursor;
@@ -1201,6 +1220,8 @@ export function PinnedDocument({
               >
                 <Copy className="h-3 w-3" />
               </button>
+
+              <LayerOrderButtons kind="document" id={doc.id} />
 
               <button
                 type="button"

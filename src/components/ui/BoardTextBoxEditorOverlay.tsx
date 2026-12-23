@@ -24,6 +24,7 @@ import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
 import { useTextBoxesStore } from '../../store/useTextBoxesStore';
 import { useViewerStore } from '../../store/useViewerStore';
+import { LayerOrderButtons } from './LayerOrderButtons';
 import {
   MAX_TEXTBOX_CHARS,
   MAX_TEXTBOX_LINES,
@@ -1283,6 +1284,7 @@ export function BoardTextBoxEditorOverlay() {
                 </button>
               ) : (
                 <>
+                  <LayerOrderButtons kind="textbox" id={activeBox.id} compact />
                   <button
                     type="button"
                     onClick={() => startEditing(activeBox.id)}

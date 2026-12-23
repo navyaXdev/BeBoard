@@ -6,6 +6,7 @@ import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
+import { useShapesStore } from '../../store/useShapesStore';
 import { useTextBoxesStore } from '../../store/useTextBoxesStore';
 import { useViewerStore } from '../../store/useViewerStore';
 import {
@@ -114,6 +115,7 @@ export function Board() {
     const photosState = usePhotosStore.getState();
     const docsState = useDocumentsStore.getState();
     const ropesState = useRopesStore.getState();
+    const shapesState = useShapesStore.getState();
     const tbState = useTextBoxesStore.getState();
 
     const isDraggingAny =
@@ -123,6 +125,8 @@ export function Board() {
       photosState.resizingPhotoId !== null ||
       docsState.draggingDocumentId !== null ||
       docsState.resizingDocumentId !== null ||
+      shapesState.draggingShapeId !== null ||
+      shapesState.transformingShapeId !== null ||
       tbState.draggingTextBoxId !== null ||
       ropesState.isRopeDragging;
 
@@ -151,6 +155,7 @@ export function Board() {
     photosState.clearPhotoSelection();
     docsState.clearDocumentSelection();
     ropesState.selectRope(null);
+    shapesState.clearShapeSelection();
     tbState.createTextBoxAt(e.point.x, e.point.y, boardState.bounds);
   };
 
@@ -159,6 +164,7 @@ export function Board() {
     clearNoteSelection();
     clearDocumentSelection();
     useTextBoxesStore.getState().selectTextBox(null);
+    useShapesStore.getState().clearShapeSelection();
   };
 
   // Mounting cleat bars on the back of the board so deep angles reveal realistic wall attachment

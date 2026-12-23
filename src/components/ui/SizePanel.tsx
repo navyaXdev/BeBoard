@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Minus, Plus, Redo2, RotateCcw, Undo2, X } from 'lucide-react';
 import { useBoardStore } from '../../store/useBoardStore';
+import { useLayerHistoryStore } from '../../store/useLayerHistoryStore';
 import {
   BOARD_PRESETS,
   MAX_BOARD_HEIGHT,
@@ -33,6 +34,12 @@ export function SizePanel() {
     setDraftW(String(width));
     setDraftH(String(height));
   }, [width, height]);
+
+  useEffect(() => {
+    if (isOpen) {
+      useLayerHistoryStore.getState().setLayersPanelOpen(false);
+    }
+  }, [isOpen]);
 
   const activePreset = BOARD_PRESETS.find(
     (p) => p.width === width && p.height === height

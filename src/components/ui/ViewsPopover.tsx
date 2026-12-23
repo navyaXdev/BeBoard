@@ -93,8 +93,9 @@ export function ViewsPopover({ anchorRef, deckRef }: ViewsPopoverProps) {
           ? { left: `${coords.left}px`, bottom: `${coords.bottom}px` }
           : { left: '12px', bottom: '104px', visibility: 'hidden' }
       }
-      className="hud-paper-sheet hud-paper-curl fixed z-40 w-[min(21.5rem,calc(100vw-24px))] max-h-[calc(100vh-148px)] overflow-y-auto rounded-[4px] p-4"
+      className="fixed z-40 w-[min(21.5rem,calc(100vw-24px))]"
     >
+      <div className="hud-paper-sheet hud-paper-curl max-h-[calc(100vh-148px)] overflow-y-auto rounded-[4px] p-4">
       <span
         aria-hidden="true"
         className="hud-paper-stitch pointer-events-none absolute inset-[3px] rounded-[2px]"
@@ -204,6 +205,7 @@ export function ViewsPopover({ anchorRef, deckRef }: ViewsPopoverProps) {
             );
           })}
         </div>
+      </div>
       </div>
     </div>
   );

@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 import { InvestigationBoard } from './components/board/InvestigationBoard';
 import { Toolbar } from './components/ui/Toolbar';
 import { SizePanel } from './components/ui/SizePanel';
+import { LayersPanel } from './components/ui/LayersPanel';
+import { ShapeInspector } from './components/ui/ShapeInspector';
 import { BoardTextBoxEditorOverlay } from './components/ui/BoardTextBoxEditorOverlay';
 import { NoteEditorOverlay } from './components/ui/NoteEditorOverlay';
 import {
@@ -27,12 +29,17 @@ import { useBoardStore } from './store/useBoardStore';
 import { useCameraStore } from './store/useCameraStore';
 import { useDocumentFlipStore } from './store/useDocumentFlipStore';
 import { useDocumentsStore } from './store/useDocumentsStore';
+import {
+  emitCompactRenormalization,
+  useLayerHistoryStore,
+} from './store/useLayerHistoryStore';
 import { useNotesStore } from './store/useNotesStore';
 import { usePhotosStore } from './store/usePhotosStore';
 import {
   ensureRopesCascadeSubscription,
   useRopesStore,
 } from './store/useRopesStore';
+import { useShapesStore } from './store/useShapesStore';
 import { useTextBoxesStore } from './store/useTextBoxesStore';
 import { useViewerStore } from './store/useViewerStore';
 import { getNoteDimensions } from './types/note';
@@ -41,12 +48,18 @@ import { getDocumentStackDimensions } from './utils/documentBounds';
 import { isPdfFilenameOrMime, preparePdfImport } from './utils/pdfLoader';
 import type { CameraPresetId } from './types/camera';
 import {
+  shouldTriggerLayerShortcut,
   shouldTriggerNoteZoomShortcut,
   shouldTriggerViewShortcut,
 } from './utils/shortcutGuard';
 import { projectItemScreenRect } from './utils/viewerMath';
 import { handlePhotoFileBatch } from './utils/uploadPhotos';
-import { computeRenormalizedZMap, shouldRenormalizeZ } from './utils/zOrder';
+import { runInitialLayerMigration } from './utils/layerOrder';
+import {
+  computeRenormalizedZMap,
+  shouldRenormalizeZ,
+  syncZOrderWatermark,
+} from './utils/zOrder';
 
 const PRESET_SHORTCUTS: Record<string, CameraPresetId> = {
   '1': 'front',
@@ -86,20 +99,76 @@ export function App() {
     if (docsState.pickerSession) docsState.openPickerSession(null);
   }, [activeViewer]);
 
-  // Startup z-order renormalization, photo & document orphan cleanup, and 3-store dangling rope cleanup
+  // Startup one-time layer migration, z-order renormalization, orphan cleanup, and 3-store dangling rope cleanup
   useEffect(() => {
     const unsubscribeCascade = ensureRopesCascadeSubscription();
     const notesState = useNotesStore.getState();
     const photosState = usePhotosStore.getState();
     const docsState = useDocumentsStore.getState();
-    const notes = notesState.notes;
-    const photos = photosState.photos;
-    const docs = docsState.pinnedDocs;
-    if (shouldRenormalizeZ([...notes, ...photos, ...docs])) {
-      const map = computeRenormalizedZMap(notes, photos, docs);
+    const tbState = useTextBoxesStore.getState();
+    const shapesState = useShapesStore.getState();
+
+    const allStoresParsedOk =
+      notesState.metadataParsedOk &&
+      photosState.metadataParsedOk &&
+      docsState.metadataParsedOk &&
+      tbState.metadataParsedOk &&
+      shapesState.metadataParsedOk;
+
+    if (allStoresParsedOk) {
+      runInitialLayerMigration({
+        notes: notesState.notes,
+        photos: photosState.photos,
+        docs: docsState.pinnedDocs,
+        textBoxes: tbState.textBoxes,
+        shapes: shapesState.shapes,
+        allParsedOk: true,
+        applyNoteZ: (map) => useNotesStore.getState().renormalizeZIndices(map),
+        applyPhotoZ: (map) => usePhotosStore.getState().renormalizeZIndices(map),
+        applyDocZ: (map) => useDocumentsStore.getState().renormalizeZIndices(map),
+        applyTextBoxZ: (map) => useTextBoxesStore.getState().renormalizeZIndices(map),
+        applyShapeZ: (map) => useShapesStore.getState().renormalizeZIndices(map),
+      });
+    }
+
+    const latestNotes = useNotesStore.getState().notes;
+    const latestPhotos = usePhotosStore.getState().photos;
+    const latestDocs = useDocumentsStore.getState().pinnedDocs;
+    const latestTextBoxes = useTextBoxesStore.getState().textBoxes;
+    const latestShapes = useShapesStore.getState().shapes;
+
+    syncZOrderWatermark([
+      ...latestNotes,
+      ...latestPhotos,
+      ...latestDocs,
+      ...latestTextBoxes,
+      ...latestShapes,
+    ]);
+
+    if (
+      allStoresParsedOk &&
+      shouldRenormalizeZ([
+        ...latestNotes,
+        ...latestPhotos,
+        ...latestDocs,
+        ...latestTextBoxes,
+        ...latestShapes,
+      ])
+    ) {
+      const map = computeRenormalizedZMap(
+        latestNotes,
+        latestPhotos,
+        latestDocs,
+        latestTextBoxes,
+        [],
+        latestShapes
+      );
       useNotesStore.getState().renormalizeZIndices(map);
       usePhotosStore.getState().renormalizeZIndices(map);
       useDocumentsStore.getState().renormalizeZIndices(map);
+      useTextBoxesStore.getState().renormalizeZIndices(map);
+      useShapesStore.getState().renormalizeZIndices(map);
+      emitCompactRenormalization(map);
     }
     void photosState.runStartupOrphanCleanup();
     void docsState.runStartupOrphanCleanup();
@@ -205,6 +274,7 @@ export function App() {
 
       const ropesState = useRopesStore.getState();
       const docsState = useDocumentsStore.getState();
+      const shapesState = useShapesStore.getState();
       const tbState = useTextBoxesStore.getState();
       const viewerState = useViewerStore.getState();
       const isDocumentDialogOpen =
@@ -241,6 +311,16 @@ export function App() {
       if (
         e.key === 'Escape' &&
         !useCameraStore.getState().isViewsOpen &&
+        useLayerHistoryStore.getState().isLayersPanelOpen
+      ) {
+        e.preventDefault();
+        useLayerHistoryStore.getState().setLayersPanelOpen(false);
+        return;
+      }
+
+      if (
+        e.key === 'Escape' &&
+        !useCameraStore.getState().isViewsOpen &&
         docsState.selectedDocumentId !== null
       ) {
         e.preventDefault();
@@ -258,6 +338,26 @@ export function App() {
         return;
       }
 
+      if (
+        e.key === 'Escape' &&
+        !useCameraStore.getState().isViewsOpen &&
+        shapesState.isShapesPopoverOpen
+      ) {
+        e.preventDefault();
+        shapesState.setShapesPopoverOpen(false);
+        return;
+      }
+
+      if (
+        e.key === 'Escape' &&
+        !useCameraStore.getState().isViewsOpen &&
+        shapesState.selectedShapeId !== null
+      ) {
+        e.preventDefault();
+        shapesState.clearShapeSelection();
+        return;
+      }
+
       const isDragging =
         useBoardStore.getState().draggingHandle !== null ||
         notesState.draggingNoteId !== null ||
@@ -265,6 +365,8 @@ export function App() {
         photosState.resizingPhotoId !== null ||
         docsState.draggingDocumentId !== null ||
         docsState.resizingDocumentId !== null ||
+        shapesState.draggingShapeId !== null ||
+        shapesState.transformingShapeId !== null ||
         tbState.draggingTextBoxId !== null ||
         ropesState.isRopeDragging;
 
@@ -286,12 +388,14 @@ export function App() {
         }
       }
 
-      // Arrow keys move selected photo or document stack cleanly without moving the camera
+      // Arrow keys move selected photo, document stack, or unlocked shape cleanly without moving camera
       if (
         !mod &&
         !e.altKey &&
         !isDragging &&
-        (photosState.selectedPhotoId || docsState.selectedDocumentId) &&
+        (photosState.selectedPhotoId ||
+          docsState.selectedDocumentId ||
+          shapesState.selectedShapeId) &&
         (key === 'ArrowUp' ||
           key === 'ArrowDown' ||
           key === 'ArrowLeft' ||
@@ -304,29 +408,102 @@ export function App() {
         const dy = key === 'ArrowUp' ? step : key === 'ArrowDown' ? -step : 0;
         if (docsState.selectedDocumentId) {
           docsState.nudgeSelectedDocument(dx, dy, useBoardStore.getState().bounds);
-        } else {
+        } else if (photosState.selectedPhotoId) {
           photosState.nudgeSelectedPhoto(dx, dy, useBoardStore.getState().bounds);
+        } else {
+          shapesState.nudgeSelectedShape(dx, dy, useBoardStore.getState().bounds);
         }
         return;
       }
 
-      if (mod && key.toLowerCase() === 'z') {
+      // Dedicated cross-object layer history shortcuts (Ctrl/Cmd+Alt+Z / Shift+Z / Y)
+      if (mod && e.altKey && (key.toLowerCase() === 'z' || key.toLowerCase() === 'y')) {
+        if (
+          shouldTriggerLayerShortcut({
+            selectedItemId: null,
+            hasOpenEditor: false,
+            isTypingInInput,
+            isDialogOpen: isDocumentDialogOpen,
+            isViewerOpen: viewerState.activeViewer !== null,
+            isViewsOpen: useCameraStore.getState().isViewsOpen,
+            isDragging,
+          })
+        ) {
+          const handled =
+            key.toLowerCase() === 'y' || e.shiftKey
+              ? useLayerHistoryStore.getState().redo()
+              : useLayerHistoryStore.getState().undo();
+          if (handled) {
+            e.preventDefault();
+            return;
+          }
+        }
+      }
+
+      // Cross-object layer reordering shortcuts: Ctrl/Cmd + [ / ] and Ctrl/Cmd + Shift + [ / ]
+      const isBracketRight = e.code === 'BracketRight' || key === ']' || key === '}';
+      const isBracketLeft = e.code === 'BracketLeft' || key === '[' || key === '{';
+      if (mod && !e.altKey && (isBracketRight || isBracketLeft)) {
+        const selectedAnyId =
+          docsState.selectedDocumentId ??
+          photosState.selectedPhotoId ??
+          notesState.selectedNoteId ??
+          shapesState.selectedShapeId ??
+          tbState.selectedTextBoxId;
+        if (
+          selectedAnyId &&
+          shouldTriggerLayerShortcut({
+            selectedItemId: selectedAnyId,
+            hasOpenEditor: false,
+            isTypingInInput,
+            isDialogOpen: isDocumentDialogOpen,
+            isViewerOpen: viewerState.activeViewer !== null,
+            isViewsOpen: useCameraStore.getState().isViewsOpen,
+            isDragging,
+          })
+        ) {
+          e.preventDefault();
+          const op = isBracketRight
+            ? e.shiftKey
+              ? 'front'
+              : 'forward'
+            : e.shiftKey
+              ? 'back'
+              : 'backward';
+          useLayerHistoryStore.getState().reorderSelected(op);
+          return;
+        }
+      }
+
+      if (mod && !e.altKey && key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) {
           redo();
         } else {
           undo();
         }
-      } else if (mod && key.toLowerCase() === 'y') {
+      } else if (mod && !e.altKey && key.toLowerCase() === 'y') {
         e.preventDefault();
         redo();
       } else if (key.toLowerCase() === 'g' && !mod && !e.altKey) {
         toggleGrid();
+      } else if (key.toLowerCase() === 'l' && !mod && !e.altKey && !isDragging) {
+        e.preventDefault();
+        useLayerHistoryStore.getState().toggleLayersPanel();
+      } else if (key.toLowerCase() === 's' && !mod && !e.altKey && !isDragging) {
+        e.preventDefault();
+        ropesState.setRopeMode(false);
+        useCameraStore.getState().setViewsOpen(false);
+        shapesState.toggleShapesPopover();
       } else if (key.toLowerCase() === 'n' && !mod && !e.altKey && !isDragging) {
         e.preventDefault();
         ropesState.setRopeMode(false);
         ropesState.selectRope(null);
         photosState.selectPhoto(null);
+        docsState.clearDocumentSelection();
+        shapesState.setShapesPopoverOpen(false);
+        shapesState.selectShape(null);
+        tbState.selectTextBox(null);
         const getCenter = useCameraStore.getState().getBoardCenterPoint;
         const center = getCenter ? getCenter() : { x: 0, y: 0 };
         const currentBounds = useBoardStore.getState().bounds;
@@ -335,16 +512,20 @@ export function App() {
         e.preventDefault();
         ropesState.setRopeMode(false);
         ropesState.selectRope(null);
+        shapesState.setShapesPopoverOpen(false);
         window.dispatchEvent(new CustomEvent('beboard:open-photo-picker'));
       } else if (key.toLowerCase() === 'r' && !mod && !e.altKey && !isDragging) {
         e.preventDefault();
         notesState.selectNote(null);
         photosState.selectPhoto(null);
         docsState.selectDocument(null);
+        shapesState.setShapesPopoverOpen(false);
+        shapesState.selectShape(null);
         ropesState.toggleRopeMode();
       } else if (key.toLowerCase() === 'd' && !mod && !e.altKey && !isDragging) {
         e.preventDefault();
         ropesState.setRopeMode(false);
+        shapesState.setShapesPopoverOpen(false);
         docsState.openDocumentsDialog();
       } else if (
         (key === ']' || key === 'PageDown' || key === '[' || key === 'PageUp') &&
@@ -369,7 +550,8 @@ export function App() {
         const selectedTargetId =
           notesState.selectedNoteId ??
           photosState.selectedPhotoId ??
-          docsState.selectedDocumentId;
+          docsState.selectedDocumentId ??
+          shapesState.selectedShapeId;
         if (
           shouldTriggerNoteZoomShortcut({
             editingNoteId: notesState.editingNoteId,
@@ -432,6 +614,20 @@ export function App() {
                 0.7
               );
             }
+          } else if (shapesState.selectedShapeId) {
+            const targetShape = shapesState.shapes.find(
+              (sh) => sh.id === shapesState.selectedShapeId
+            );
+            if (targetShape) {
+              e.preventDefault();
+              camState.zoomToNote(
+                targetShape.x,
+                targetShape.y,
+                targetShape.width,
+                targetShape.height,
+                targetShape.rotation
+              );
+            }
           }
         }
       } else if (key === 'Delete' && !mod && !e.altKey && !isDragging) {
@@ -447,6 +643,9 @@ export function App() {
         } else if (notesState.selectedNoteId) {
           e.preventDefault();
           deleteNote(notesState.selectedNoteId);
+        } else if (shapesState.selectedShapeId) {
+          e.preventDefault();
+          shapesState.deleteShape(shapesState.selectedShapeId);
         } else if (tbState.selectedTextBoxId) {
           e.preventDefault();
           tbState.deleteTextBox(tbState.selectedTextBoxId);
@@ -462,7 +661,8 @@ export function App() {
         const selectedTargetId =
           notesState.selectedNoteId ??
           photosState.selectedPhotoId ??
-          docsState.selectedDocumentId;
+          docsState.selectedDocumentId ??
+          shapesState.selectedShapeId;
         if (
           selectedKind &&
           selectedTargetId &&
@@ -554,6 +754,8 @@ export function App() {
         <InvestigationBoard />
         <Toolbar />
         <SizePanel />
+        <LayersPanel />
+        <ShapeInspector />
         <BoardTextBoxEditorOverlay />
         <NoteEditorOverlay />
         <PhotoCaptionOverlay />

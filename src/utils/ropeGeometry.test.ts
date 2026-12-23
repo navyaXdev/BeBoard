@@ -18,6 +18,7 @@ import {
   computeRopePointAt,
   computeRopeSag,
 } from './ropeGeometry';
+import { LAYER_Z_MIN } from './layerOrder';
 
 function makeNote(
   id: string,
@@ -73,7 +74,7 @@ describe('connectables registry anchors, ropeGeometry curves & pointer priority'
       expect(tiltPos.x).toBeLessThan(0);
       expect(tiltNeg.x).toBeGreaterThan(0);
       expect(tiltPos.z).toBeCloseTo(
-        BOARD_FRONT_Z + 0.018 + ROPE_PIN_ATTACH_Z_OFFSET,
+        LAYER_Z_MIN + ROPE_PIN_ATTACH_Z_OFFSET,
         6
       );
     }

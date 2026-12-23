@@ -55,3 +55,27 @@ export function shouldTriggerViewShortcut(ctx: ViewShortcutContext): boolean {
   if (!ctx.selectedItemId) return false;
   return true;
 }
+
+export interface LayerShortcutContext {
+  selectedItemId: string | null;
+  hasOpenEditor: boolean;
+  isTypingInInput: boolean;
+  isDialogOpen: boolean;
+  isViewerOpen: boolean;
+  isViewsOpen: boolean;
+  isDragging: boolean;
+}
+
+/**
+ * Guard determining whether layer-ordering shortcuts (Ctrl/Cmd+[ / ] and Ctrl+Shift+[ / ])
+ * or layer history shortcuts (Ctrl+Alt+Z / Y) may fire safely.
+ */
+export function shouldTriggerLayerShortcut(ctx: LayerShortcutContext): boolean {
+  if (ctx.hasOpenEditor) return false;
+  if (ctx.isTypingInInput) return false;
+  if (ctx.isDialogOpen) return false;
+  if (ctx.isViewerOpen) return false;
+  if (ctx.isViewsOpen) return false;
+  if (ctx.isDragging) return false;
+  return true;
+}

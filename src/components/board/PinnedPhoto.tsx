@@ -3,10 +3,14 @@ import * as THREE from 'three';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import { Copy, Eye, MessageSquare, Trash2, ZoomIn } from 'lucide-react';
+import { LayerOrderButtons } from '../ui/LayerOrderButtons';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
+import { useDocumentsStore } from '../../store/useDocumentsStore';
+import { useLayerHistoryStore } from '../../store/useLayerHistoryStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
+import { useShapesStore } from '../../store/useShapesStore';
 import { useViewerStore } from '../../store/useViewerStore';
 import { projectItemScreenRect } from '../../utils/viewerMath';
 import { BOARD_FRONT_Z } from '../../types/note';
@@ -16,6 +20,7 @@ import {
   canInteractWithPhotoBody,
   canInteractWithPhotoCornerHandle,
 } from '../../utils/inputPriority';
+import { layerSlot } from '../../utils/layerOrder';
 import { getNoteShadowTexture, getPinHeadGeometry, getPinShaftGeometry } from '../../utils/noteTextures';
 import { ensureNoteFontLoaded } from '../../utils/noteTextures';
 import {
@@ -37,6 +42,7 @@ import {
 interface PinnedPhotoProps {
   photo: PinnedPhotoType;
   stackRank: number;
+  totalLayerCount?: number;
   isSelected: boolean;
   isEditingCaption: boolean;
   onStartDrag: (photoId: string, grabOffsetX: number, grabOffsetY: number) => void;
@@ -61,6 +67,7 @@ const CORNERS: Array<{ id: 'nw' | 'ne' | 'se' | 'sw'; sx: number; sy: number; cu
 export function PinnedPhoto({
   photo,
   stackRank,
+  totalLayerCount = Math.max(1, stackRank + 1),
   isSelected,
   isEditingCaption,
   onStartDrag,
@@ -76,6 +83,9 @@ export function PinnedPhoto({
   const zoomToNote = useCameraStore((s) => s.zoomToNote);
   const markImageMissing = usePhotosStore((s) => s.markImageMissing);
   const isViewerOpen = useViewerStore((s) => s.activeViewer !== null);
+  const isLayerHovered = useLayerHistoryStore(
+    (s) => s.hoveredLayerItem?.kind === 'photo' && s.hoveredLayerItem.id === photo.id
+  );
 
   const dims = getPhotoDimensions(photo.width, photo.aspect);
   const unitDims = getPhotoDimensions(1, photo.aspect);
@@ -231,8 +241,9 @@ export function PinnedPhoto({
   const downPosRef = useRef<{ x: number; y: number } | null>(null);
   const hitPoint = useMemo(() => new THREE.Vector3(), []);
 
-  const photoZ = BOARD_FRONT_Z + 0.018 + stackRank * 0.0025;
-  const baseRenderOrder = 10 + stackRank * 2;
+  const slot = layerSlot(stackRank, 'photo', totalLayerCount);
+  const photoZ = slot.z;
+  const baseRenderOrder = slot.baseRenderOrder;
 
   const handleBodyPointerDown = (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -243,6 +254,9 @@ export function PinnedPhoto({
       !canInteractWithPhotoBody({
         draggingBoardHandle: boardDragging,
         resizingPhotoId: photoResizing,
+        resizingDocumentId: useDocumentsStore.getState().resizingDocumentId,
+        transformingShapeId: useShapesStore.getState().transformingShapeId,
+        ropeMode: useRopesStore.getState().ropeMode,
       })
     ) {
       return;
@@ -355,7 +369,7 @@ export function PinnedPhoto({
         geometry={photoGeom}
         castShadow
         receiveShadow
-        renderOrder={baseRenderOrder + 1}
+        renderOrder={baseRenderOrder + 2}
         onPointerDown={handleBodyPointerDown}
         onPointerUp={handleBodyPointerUp}
         onDoubleClick={handleDoubleClick}
@@ -380,17 +394,24 @@ export function PinnedPhoto({
         </mesh>
       </group>
 
-      {/* Selected brass outline + 4 proportional corner scale handles + floating controls */}
+      {/* Selected / hovered brass outline + 4 proportional corner scale handles + floating controls */}
+      {(isSelected || isLayerHovered) && !isViewerOpen && (
+        <lineSegments
+          scale={[photo.width, photo.width, 1]}
+          geometry={outlineGeom}
+          position={[0, 0, 0.012]}
+          renderOrder={baseRenderOrder + 4}
+          raycast={() => {}}
+        >
+          <lineBasicMaterial
+            color={isSelected ? '#C9A46A' : '#EAD9B0'}
+            transparent={!isSelected}
+            opacity={isSelected ? 1 : 0.85}
+          />
+        </lineSegments>
+      )}
       {isSelected && !isViewerOpen && (
         <>
-          <lineSegments
-            scale={[photo.width, photo.width, 1]}
-            geometry={outlineGeom}
-            position={[0, 0, 0.012]}
-            renderOrder={baseRenderOrder + 2}
-          >
-            <lineBasicMaterial color="#C9A46A" />
-          </lineSegments>
 
           {!isEditingCaption &&
             CORNERS.map((c) => {
@@ -402,7 +423,7 @@ export function PinnedPhoto({
                   <mesh
                     geometry={cornerGeom}
                     scale={[0.72, 0.72, 1]}
-                    renderOrder={baseRenderOrder + 4}
+                    renderOrder={baseRenderOrder + 5}
                   >
                     <meshStandardMaterial
                       color="#C9A46A"
@@ -414,7 +435,7 @@ export function PinnedPhoto({
                   <mesh
                     geometry={cornerGeom}
                     scale={[hitScale, hitScale, 1]}
-                    renderOrder={baseRenderOrder + 5}
+                    renderOrder={baseRenderOrder + 7}
                     onPointerDown={handleCornerDown}
                     onPointerEnter={() => {
                       document.body.style.cursor = c.cursor;
@@ -497,6 +518,7 @@ export function PinnedPhoto({
                 >
                   <Copy className="h-3 w-3" />
                 </button>
+                <LayerOrderButtons kind="photo" id={photo.id} />
                 <button
                   type="button"
                   onClick={(e) => {

@@ -48,15 +48,25 @@ export function compareBoardItemsByZ(a: ZOrderedItem, b: ZOrderedItem): number {
 }
 
 /**
- * Computes combined 0-based global stack ranks for all notes and photos together
- * so notes and photos interleave smoothly without z-fighting.
+ * Computes combined 0-based global stack ranks for all board item kinds together
+ * so items interleave smoothly without z-fighting.
  */
 export function computeCombinedStackRanks(
   notes: ReadonlyArray<ZOrderedItem>,
   photos: ReadonlyArray<ZOrderedItem>,
-  docs: ReadonlyArray<ZOrderedItem> = []
+  docs: ReadonlyArray<ZOrderedItem> = [],
+  textBoxes: ReadonlyArray<ZOrderedItem> = [],
+  annotations: ReadonlyArray<ZOrderedItem> = [],
+  shapes: ReadonlyArray<ZOrderedItem> = []
 ): { ranks: Map<string, number>; totalCount: number } {
-  const combined = [...notes, ...photos, ...docs].sort(compareBoardItemsByZ);
+  const combined = [
+    ...notes,
+    ...photos,
+    ...docs,
+    ...textBoxes,
+    ...annotations,
+    ...shapes,
+  ].sort(compareBoardItemsByZ);
   const ranks = new Map<string, number>();
   for (let i = 0; i < combined.length; i++) {
     ranks.set(combined[i].id, i);
@@ -80,9 +90,19 @@ export function shouldRenormalizeZ(items: ReadonlyArray<{ zIndex: number }>): bo
 export function computeRenormalizedZMap(
   notes: ReadonlyArray<ZOrderedItem>,
   photos: ReadonlyArray<ZOrderedItem>,
-  docs: ReadonlyArray<ZOrderedItem> = []
+  docs: ReadonlyArray<ZOrderedItem> = [],
+  textBoxes: ReadonlyArray<ZOrderedItem> = [],
+  annotations: ReadonlyArray<ZOrderedItem> = [],
+  shapes: ReadonlyArray<ZOrderedItem> = []
 ): Map<string, number> {
-  const sorted = [...notes, ...photos, ...docs].sort(compareBoardItemsByZ);
+  const sorted = [
+    ...notes,
+    ...photos,
+    ...docs,
+    ...textBoxes,
+    ...annotations,
+    ...shapes,
+  ].sort(compareBoardItemsByZ);
   const map = new Map<string, number>();
   for (let i = 0; i < sorted.length; i++) {
     map.set(sorted[i].id, i + 1);
