@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Camera,
   ChevronDown,
@@ -10,27 +10,31 @@ import {
   Link2,
   Maximize,
   Minimize,
-  Pencil,
+  MoveUpRight,
+  PenTool,
   Redo2,
   RotateCcw,
   Scan,
+  Shapes,
   StickyNote,
   Undo2,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { useArrowsStore } from '../../store/useArrowsStore';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useDrawingsStore } from '../../store/useDrawingsStore';
-import { useHudAnchorRef, useHudAnchors } from '../../store/useHudAnchors';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
+import { useShapesStore } from '../../store/useShapesStore';
+import { ARROW_CREATION_MODES } from '../../types/arrow';
 import { getBoardDimensions } from '../../types/board';
-import { getDockToolHint } from '../../utils/drawToolState';
-import { computeHudLayout } from '../../utils/hudLayout';
 import { handlePhotoFileBatch } from '../../utils/uploadPhotos';
+import { ArrowsPopover } from './ArrowsPopover';
+import { ShapesPopover } from './ShapesPopover';
 import { ViewsPopover } from './ViewsPopover';
 
 interface TooltipState {
@@ -104,8 +108,8 @@ function ToolbarButton({
       className={[
         'hud-key relative flex shrink-0 items-center justify-center rounded-[3px]',
         label
-          ? 'h-[40px] w-[40px] min-[960px]:h-[44px] min-[960px]:w-[44px] 2xl:w-auto 2xl:min-h-[44px] 2xl:px-[16px] 2xl:gap-[8px]'
-          : 'h-[40px] w-[40px] min-[960px]:h-[44px] min-[960px]:w-[44px]',
+          ? 'h-[40px] w-[40px] min-[1040px]:h-[44px] min-[1040px]:w-[44px] 2xl:w-auto 2xl:min-h-[44px] 2xl:px-[16px] 2xl:gap-[8px]'
+          : 'h-[40px] w-[40px] min-[1040px]:h-[44px] min-[1040px]:w-[44px]',
       ].join(' ')}
     >
       <span style={{ color: 'var(--hud-icon-color)' }}>{children}</span>
@@ -213,56 +217,38 @@ export function Toolbar() {
   const pendingFrom = useRopesStore((s) => s.pendingFrom);
   const toggleRopeMode = useRopesStore((s) => s.toggleRopeMode);
   const setRopeMode = useRopesStore((s) => s.setRopeMode);
-  const isDockOpen = useDrawingsStore((s) => s.isDockOpen);
-  const panelOpen = useDrawingsStore((s) => s.panelOpen);
-  const mobileSheetOpen = useDrawingsStore((s) => s.mobileSheetOpen);
-  const activeDrawTool = useDrawingsStore((s) => s.activeTool);
-  const spacePanActive = useDrawingsStore((s) => s.spacePanActive);
-  const toggleDrawDock = useDrawingsStore((s) => s.toggleDock);
-  const closeDrawDock = useDrawingsStore((s) => s.closeDock);
-  const setShortcutsDialogOpen = useDrawingsStore((s) => s.setShortcutsDialogOpen);
+  const isShapesPopoverOpen = useShapesStore((s) => s.isShapesPopoverOpen);
+  const toggleShapesPopover = useShapesStore((s) => s.toggleShapesPopover);
+  const setShapesPopoverOpen = useShapesStore((s) => s.setShapesPopoverOpen);
+  const isArrowsPopoverOpen = useArrowsStore((s) => s.isArrowsPopoverOpen);
+  const toggleArrowsPopover = useArrowsStore((s) => s.toggleArrowsPopover);
+  const setArrowsPopoverOpen = useArrowsStore((s) => s.setArrowsPopoverOpen);
+  const arrowInteractionMode = useArrowsStore((s) => s.interactionMode);
+  const activeArrowMode = useArrowsStore((s) => s.activeCreationMode);
+  const cancelArrowTool = useArrowsStore((s) => s.cancelActiveTool);
+  const isDrawOpen = useDrawingsStore((s) => s.isDrawOpen);
+  const drawInteractionMode = useDrawingsStore((s) => s.interactionMode);
+  const toggleDrawPanel = useDrawingsStore((s) => s.toggleDrawPanel);
+  const closeDrawPanel = useDrawingsStore((s) => s.closeDrawPanel);
+  const setDrawMode = useDrawingsStore((s) => s.setInteractionMode);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const [controlsCollapsed, setControlsCollapsed] = useState(false);
 
-  const { anchors, viewport, remeasure } = useHudAnchors();
-  const dossierTabAnchorRef = useHudAnchorRef('dossierTab');
-  const bottomDeckAnchorRef = useHudAnchorRef('bottomDeck');
-  const fieldControlsAnchorRef = useHudAnchorRef('fieldControls');
-
-  const dockHintText = useMemo(
-    () => getDockToolHint(spacePanActive ? 'hand' : activeDrawTool, spacePanActive),
-    [activeDrawTool, spacePanActive]
-  );
-
-  const hudLayout = useMemo(
-    () =>
-      computeHudLayout(viewport, anchors, {
-        isDockOpen,
-        isPanelOpen: panelOpen,
-        isMobileSheetOpen: mobileSheetOpen,
-        hasDockHint: Boolean(dockHintText),
-        fieldControlsExpanded: !controlsCollapsed,
-      }),
-    [viewport, anchors, isDockOpen, panelOpen, mobileSheetOpen, dockHintText, controlsCollapsed]
-  );
-
-  const { width, height } = getBoardDimensions(bounds);
-
-  useEffect(() => {
-    remeasure();
-  }, [isDockOpen, controlsCollapsed, mouseMode, width, height, remeasure]);
-
   const handleOpenDocuments = () => {
-    closeDrawDock();
     setRopeMode(false);
+    setShapesPopoverOpen(false);
+    setArrowsPopoverOpen(false);
+    closeDrawPanel();
     selectNote(null);
     selectPhoto(null);
     openDocumentsDialog();
   };
 
   const handleAddNote = () => {
-    closeDrawDock();
     setRopeMode(false);
+    setShapesPopoverOpen(false);
+    setArrowsPopoverOpen(false);
+    closeDrawPanel();
     selectPhoto(null);
     const getCenter = useCameraStore.getState().getBoardCenterPoint;
     const center = getCenter ? getCenter() : { x: 0, y: 0 };
@@ -271,21 +257,25 @@ export function Toolbar() {
   };
 
   const handleToggleRopeMode = () => {
-    closeDrawDock();
+    setShapesPopoverOpen(false);
+    setArrowsPopoverOpen(false);
+    cancelArrowTool();
+    closeDrawPanel();
     selectNote(null);
     selectPhoto(null);
     useDocumentsStore.getState().clearDocumentSelection();
+    useShapesStore.getState().clearShapeSelection();
+    useArrowsStore.getState().clearArrowSelection();
     toggleRopeMode();
   };
 
-  const handleToggleDrawMode = () => {
+  const handleToggleDraw = () => {
     setRopeMode(false);
+    setShapesPopoverOpen(false);
+    setArrowsPopoverOpen(false);
+    cancelArrowTool();
     useCameraStore.getState().setViewsOpen(false);
-    selectNote(null);
-    selectPhoto(null);
-    useDocumentsStore.getState().clearDocumentSelection();
-    useRopesStore.getState().selectRope(null);
-    toggleDrawDock();
+    toggleDrawPanel();
   };
 
   useEffect(() => {
@@ -299,15 +289,11 @@ export function Toolbar() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [activeTooltip, setActiveTooltip] = useState<TooltipState | null>(null);
   const deckRef = useRef<HTMLElement>(null);
-  const assignDeckRef = useCallback(
-    (el: HTMLElement | null) => {
-      deckRef.current = el;
-      bottomDeckAnchorRef(el);
-    },
-    [bottomDeckAnchorRef]
-  );
   const viewsBtnRef = useRef<HTMLButtonElement>(null);
-  const drawBtnRef = useRef<HTMLButtonElement>(null);
+  const shapesBtnRef = useRef<HTMLButtonElement>(null);
+  const arrowsBtnRef = useRef<HTMLButtonElement>(null);
+
+  const { width, height } = getBoardDimensions(bounds);
 
   useEffect(() => {
     if (isViewsOpen) {
@@ -355,13 +341,7 @@ export function Toolbar() {
   return (
     <>
       {/* Top-left pinned dossier tab (aged manila paper #D8C49A) */}
-      <div
-        style={{
-          left: 'var(--hud-screen-margin)',
-          top: 'var(--hud-screen-margin)',
-        }}
-        className="pointer-events-none fixed z-20"
-      >
+      <div className="pointer-events-none fixed left-3 top-3 sm:left-4 sm:top-4 z-20">
         <div className="relative inline-block -rotate-1">
           {/* Tactile push-pin */}
           <div
@@ -372,14 +352,13 @@ export function Toolbar() {
           </div>
 
           <button
-            ref={dossierTabAnchorRef}
             type="button"
             onClick={(e) => {
               e.currentTarget.blur();
               toggleSizePanel();
             }}
             aria-label="Open board dimensions clipboard"
-            className="hud-paper-sheet hud-paper-curl pointer-events-auto relative flex flex-col items-start rounded-[var(--hud-radius)] px-[22px] pt-[20px] pb-[16px] text-left transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-0.5 focus-visible:outline-2 focus-visible:outline-[var(--hud-focus-ring)] focus-visible:outline-offset-2"
+            className="hud-paper-sheet hud-paper-curl pointer-events-auto relative flex flex-col items-start rounded-[3px] px-[22px] pt-[20px] pb-[16px] text-left transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-0.5 focus-visible:outline-2 focus-visible:outline-[#2B2118] focus-visible:outline-offset-2"
           >
             {/* Brass corner rivets */}
             <span aria-hidden="true" className="hud-brass-rivet absolute left-2 top-2" />
@@ -398,58 +377,37 @@ export function Toolbar() {
         </div>
       </div>
 
-      {/* Bottom-left Field Controls note (or compact Shortcuts chip while Draw Dock is open) */}
-      <div
-        ref={fieldControlsAnchorRef}
-        style={{
-          left: `${hudLayout.fieldControls.left}px`,
-          bottom: `${hudLayout.fieldControls.bottom}px`,
-        }}
-        className="pointer-events-none fixed z-20 hidden min-[1366px]:block"
-      >
-        {isDockOpen ? (
-          <button
-            type="button"
-            onClick={() => setShortcutsDialogOpen(true)}
-            aria-label="Open drawing keyboard shortcuts"
-            className="hud-paper-sheet hud-paper-curl hud-key pointer-events-auto relative flex min-h-[var(--hud-control)] items-center gap-2 rounded-[var(--hud-radius)] px-3 py-1.5 font-hud-data text-xs font-bold text-[var(--hud-ink)]"
-          >
-            <span aria-hidden="true" className="hud-brass-rivet" />
-            <span>Shortcuts</span>
-            <kbd className="hud-keycap rounded-[2px] px-1.5 py-0.5 font-hud-data text-xs font-bold leading-none">
-              ?
-            </kbd>
-          </button>
-        ) : (
-          <div className="hud-paper-sheet hud-paper-curl pointer-events-auto relative rounded-[var(--hud-radius)] px-3 py-2">
-            <span
-              aria-hidden="true"
-              className="hud-paper-stitch pointer-events-none absolute inset-[3px] rounded-[2px]"
-            />
-            <span aria-hidden="true" className="hud-brass-rivet absolute left-1.5 top-1.5" />
-            <span aria-hidden="true" className="hud-brass-rivet absolute right-1.5 top-1.5" />
-            <span aria-hidden="true" className="hud-brass-rivet absolute left-1.5 bottom-1.5" />
-            <span aria-hidden="true" className="hud-brass-rivet absolute right-1.5 bottom-1.5" />
+      {/* Bottom-left Field Controls aged manila paper note (1366px+ only, collapsible for tight screens) */}
+      <div className="pointer-events-none fixed bottom-[92px] min-[1680px]:bottom-[20px] left-[12px] z-20 hidden min-[1366px]:block">
+        <div className="hud-paper-sheet hud-paper-curl pointer-events-auto relative rounded-[4px] px-3 py-2">
+          <span
+            aria-hidden="true"
+            className="hud-paper-stitch pointer-events-none absolute inset-[3px] rounded-[2px]"
+          />
+          <span aria-hidden="true" className="hud-brass-rivet absolute left-1.5 top-1.5" />
+          <span aria-hidden="true" className="hud-brass-rivet absolute right-1.5 top-1.5" />
+          <span aria-hidden="true" className="hud-brass-rivet absolute left-1.5 bottom-1.5" />
+          <span aria-hidden="true" className="hud-brass-rivet absolute right-1.5 bottom-1.5" />
 
-            <div className="relative flex items-center justify-between gap-2">
-              <div className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
-                Field Controls ({mouseMode === 'pan' ? 'Pan' : mouseMode === 'orbit' ? 'Orbit' : 'Locked'})
-              </div>
-              <button
-                type="button"
-                onClick={() => setControlsCollapsed((v) => !v)}
-                aria-label={controlsCollapsed ? 'Expand Field Controls' : 'Collapse Field Controls'}
-                aria-expanded={!controlsCollapsed && !hudLayout.fieldControls.autoCollapsed}
-                className="hud-key flex h-5 w-5 items-center justify-center rounded-[2px]"
-              >
-                {controlsCollapsed || hudLayout.fieldControls.autoCollapsed ? (
-                  <ChevronUp className="h-3 w-3" />
-                ) : (
-                  <ChevronDown className="h-3 w-3" />
-                )}
-              </button>
+          <div className="relative flex items-center justify-between gap-2">
+            <div className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
+              Field Controls ({mouseMode === 'pan' ? 'Pan' : mouseMode === 'orbit' ? 'Orbit' : 'Locked'})
             </div>
-            {!controlsCollapsed && !hudLayout.fieldControls.autoCollapsed && (
+            <button
+              type="button"
+              onClick={() => setControlsCollapsed((v) => !v)}
+              aria-label={controlsCollapsed ? 'Expand Field Controls' : 'Collapse Field Controls'}
+              aria-expanded={!controlsCollapsed}
+              className="hud-key flex h-5 w-5 items-center justify-center rounded-[2px]"
+            >
+              {controlsCollapsed ? (
+                <ChevronUp className="h-3 w-3" />
+              ) : (
+                <ChevronDown className="h-3 w-3" />
+              )}
+            </button>
+          </div>
+          {!controlsCollapsed && (
             <div className="mt-2 grid grid-cols-[auto_auto] items-center gap-x-[12px] gap-y-[7px]">
               <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
                 Drag
@@ -487,84 +445,51 @@ export function Toolbar() {
               </span>
 
               <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
-                {isDockOpen ? 'N / 9' : 'N / P'}
+                N / P
               </kbd>
               <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
                 Note / Photo
               </span>
 
-              {isDockOpen ? (
-                <>
-                  <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
-                    H / Space
-                  </kbd>
-                  <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
-                    Hand move
-                  </span>
+              <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+                R
+              </kbd>
+              <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
+                Connect items
+              </span>
 
-                  <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
-                    V..I / 1..0
-                  </kbd>
-                  <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
-                    Draw tools
-                  </span>
+              <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+                D
+              </kbd>
+              <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
+                Documents
+              </span>
 
-                  <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
-                    Alt+1..6
-                  </kbd>
-                  <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
-                    Camera views
-                  </span>
-
-                  <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
-                    ?
-                  </kbd>
-                  <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
-                    Shortcuts list
-                  </span>
-                </>
-              ) : (
-                <>
-                  <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
-                    R
-                  </kbd>
-                  <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
-                    Connect items
-                  </span>
-
-                  <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
-                    D
-                  </kbd>
-                  <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
-                    Documents
-                  </span>
-
-                  <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
-                    [ ]
-                  </kbd>
-                  <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
-                    Flip page
-                  </span>
-                </>
-              )}
+              <kbd className="hud-keycap min-w-[98px] whitespace-nowrap rounded-[2px] px-2 py-1 text-center font-hud-data text-xs font-bold leading-none">
+                [ ]
+              </kbd>
+              <span className="font-hud-note text-base leading-none text-[var(--hud-ink)]">
+                Flip page
+              </span>
             </div>
           )}
         </div>
-        )}
       </div>
 
       {/* Edge-safe floating tooltip positioned 12px above the deck */}
-      <EdgeSafeTooltip tooltip={isViewsOpen ? null : activeTooltip} deckRef={deckRef} />
+      <EdgeSafeTooltip tooltip={isViewsOpen || isShapesPopoverOpen || isArrowsPopoverOpen ? null : activeTooltip} deckRef={deckRef} />
 
-      {/* Camera Views & Mouse Mode Paper Popover above the toolbar */}
+      {/* Camera Views, Shapes & Arrows Paper Popovers above the toolbar */}
       <ViewsPopover anchorRef={viewsBtnRef} deckRef={deckRef} />
+      <ShapesPopover anchorRef={shapesBtnRef} deckRef={deckRef} />
+      <ArrowsPopover anchorRef={arrowsBtnRef} deckRef={deckRef} />
 
       {/* Bottom aged manila paper control deck (no scrollbars anywhere; wraps below 960px, one row >= 960px) */}
-      <div className="pointer-events-none fixed bottom-[12px] min-[960px]:bottom-[20px] left-1/2 z-20 flex w-max max-w-[calc(100vw-24px)] -translate-x-1/2 flex-col items-center gap-1.5">
+      <div className="pointer-events-none fixed bottom-[12px] min-[1040px]:bottom-[20px] left-1/2 z-20 flex w-max max-w-[calc(100vw-24px)] -translate-x-1/2 flex-col items-center gap-1.5">
         <nav
-          ref={assignDeckRef}
+          ref={deckRef}
           aria-label="Detective board controls"
-          className="hud-paper-sheet hud-paper-curl pointer-events-auto relative flex flex-wrap items-center justify-center gap-[6px] rounded-[4px] px-[12px] py-[8px] min-[960px]:flex-nowrap min-[960px]:gap-0 min-[960px]:px-[20px] min-[960px]:py-[12px]"
+          className="hud-paper-sheet hud-paper-curl pointer-events-auto relative flex flex-wrap items-center justify-center gap-[6px] rounded-[4px] px-[12px] py-[8px] min-[1040px]:flex-nowrap min-[1040px]:gap-0 min-[1040px]:px-[20px] min-[1040px]:py-[12px]"
         >
           {/* Thin dashed dark-brown inner stitch line inside deck padding + brass corner rivets */}
           <span
@@ -577,8 +502,8 @@ export function Toolbar() {
           <span aria-hidden="true" className="hud-brass-rivet absolute right-1.5 bottom-1.5 z-10" />
 
           {/* Group 1: View */}
-          <div className="contents min-[960px]:flex min-[960px]:shrink-0 min-[960px]:items-center min-[960px]:gap-[10px]">
-            <span className="hidden min-[960px]:inline font-hud-data text-[12px] font-bold uppercase tracking-[0.16em] leading-none text-[var(--hud-ink-soft)]">
+          <div className="contents min-[1040px]:flex min-[1040px]:shrink-0 min-[1040px]:items-center min-[1040px]:gap-[10px]">
+            <span className="hidden min-[1040px]:inline font-hud-data text-[12px] font-bold uppercase tracking-[0.16em] leading-none text-[var(--hud-ink-soft)]">
               View
             </span>
             <ToolbarButton
@@ -621,7 +546,11 @@ export function Toolbar() {
 
             <ToolbarButton
               buttonRef={viewsBtnRef}
-              onClick={toggleViewsOpen}
+              onClick={() => {
+                setShapesPopoverOpen(false);
+                setArrowsPopoverOpen(false);
+                toggleViewsOpen();
+              }}
               isToggle
               active={isViewsOpen}
               expanded={isViewsOpen}
@@ -638,19 +567,19 @@ export function Toolbar() {
           {/* Dark brown divider centered in 20px inter-group gap */}
           <div
             aria-hidden="true"
-            className="hidden min-[960px]:block mx-[9px] h-[28px] w-[2px] shrink-0 rounded-[1px] bg-[var(--hud-paper-stitch)]"
+            className="hidden min-[1040px]:block mx-[9px] h-[28px] w-[2px] shrink-0 rounded-[1px] bg-[var(--hud-paper-stitch)]"
           />
 
           {/* Group 2: Board History */}
-          <div className="contents min-[960px]:flex min-[960px]:shrink-0 min-[960px]:items-center min-[960px]:gap-[10px]">
-            <span className="hidden min-[960px]:inline font-hud-data text-[12px] font-bold uppercase tracking-[0.16em] leading-none text-[var(--hud-ink-soft)]">
+          <div className="contents min-[1040px]:flex min-[1040px]:shrink-0 min-[1040px]:items-center min-[1040px]:gap-[10px]">
+            <span className="hidden min-[1040px]:inline font-hud-data text-[12px] font-bold uppercase tracking-[0.16em] leading-none text-[var(--hud-ink-soft)]">
               Board
             </span>
             <ToolbarButton
               onClick={undo}
               disabled={pastCount === 0}
-              tooltip="Undo board size"
-              shortcut={isDockOpen ? undefined : 'Ctrl+Z'}
+              tooltip="Undo Size Change"
+              shortcut="Ctrl+Z"
               onShowTooltip={showTooltip}
               onHideTooltip={hideTooltip}
             >
@@ -660,8 +589,8 @@ export function Toolbar() {
             <ToolbarButton
               onClick={redo}
               disabled={futureCount === 0}
-              tooltip="Redo board size"
-              shortcut={isDockOpen ? undefined : 'Ctrl+Y'}
+              tooltip="Redo Size Change"
+              shortcut="Ctrl+Y"
               onShowTooltip={showTooltip}
               onHideTooltip={hideTooltip}
             >
@@ -672,12 +601,12 @@ export function Toolbar() {
           {/* Dark brown divider centered in 20px inter-group gap */}
           <div
             aria-hidden="true"
-            className="hidden min-[960px]:block mx-[9px] h-[28px] w-[2px] shrink-0 rounded-[1px] bg-[var(--hud-paper-stitch)]"
+            className="hidden min-[1040px]:block mx-[9px] h-[28px] w-[2px] shrink-0 rounded-[1px] bg-[var(--hud-paper-stitch)]"
           />
 
           {/* Group 3: Tools */}
-          <div className="contents min-[960px]:flex min-[960px]:shrink-0 min-[960px]:items-center min-[960px]:gap-[10px]">
-            <span className="hidden min-[960px]:inline font-hud-data text-[12px] font-bold uppercase tracking-[0.16em] leading-none text-[var(--hud-ink-soft)]">
+          <div className="contents min-[1040px]:flex min-[1040px]:shrink-0 min-[1040px]:items-center min-[1040px]:gap-[10px]">
+            <span className="hidden min-[1040px]:inline font-hud-data text-[12px] font-bold uppercase tracking-[0.16em] leading-none text-[var(--hud-ink-soft)]">
               Tools
             </span>
             <ToolbarButton
@@ -735,8 +664,10 @@ export function Toolbar() {
 
             <ToolbarButton
               onClick={() => {
-                closeDrawDock();
                 setRopeMode(false);
+                setShapesPopoverOpen(false);
+                setArrowsPopoverOpen(false);
+                closeDrawPanel();
                 photoInputRef.current?.click();
               }}
               disabled={isUploadingPhoto}
@@ -755,6 +686,67 @@ export function Toolbar() {
               onHideTooltip={hideTooltip}
             >
               <ImagePlus className="h-[20px] w-[20px]" />
+            </ToolbarButton>
+
+            <ToolbarButton
+              buttonRef={shapesBtnRef}
+              onClick={() => {
+                setRopeMode(false);
+                setArrowsPopoverOpen(false);
+                closeDrawPanel();
+                useCameraStore.getState().setViewsOpen(false);
+                toggleShapesPopover();
+              }}
+              isToggle
+              active={isShapesPopoverOpen}
+              expanded={isShapesPopoverOpen}
+              hasPopup="dialog"
+              tooltip="Shapes & Custom SVG"
+              shortcut="S"
+              label="Shape"
+              onShowTooltip={showTooltip}
+              onHideTooltip={hideTooltip}
+            >
+              <Shapes className="h-[20px] w-[20px]" />
+            </ToolbarButton>
+
+            <ToolbarButton
+              buttonRef={arrowsBtnRef}
+              onClick={() => {
+                setRopeMode(false);
+                setShapesPopoverOpen(false);
+                closeDrawPanel();
+                useCameraStore.getState().setViewsOpen(false);
+                toggleArrowsPopover();
+              }}
+              isToggle
+              active={
+                isArrowsPopoverOpen ||
+                arrowInteractionMode === 'create' ||
+                arrowInteractionMode === 'add-branch'
+              }
+              expanded={isArrowsPopoverOpen}
+              hasPopup="dialog"
+              tooltip="Arrows & Editable Paths"
+              shortcut="A"
+              label="Arrow"
+              onShowTooltip={showTooltip}
+              onHideTooltip={hideTooltip}
+            >
+              <MoveUpRight className="h-[20px] w-[20px]" />
+            </ToolbarButton>
+
+            <ToolbarButton
+              onClick={handleToggleDraw}
+              isToggle
+              active={isDrawOpen}
+              tooltip="Pen, Sketch & Eraser"
+              shortcut="W"
+              label="Draw"
+              onShowTooltip={showTooltip}
+              onHideTooltip={hideTooltip}
+            >
+              <PenTool className="h-[20px] w-[20px]" />
             </ToolbarButton>
 
             <ToolbarButton
@@ -785,20 +777,6 @@ export function Toolbar() {
             </ToolbarButton>
 
             <ToolbarButton
-              buttonRef={drawBtnRef}
-              onClick={handleToggleDrawMode}
-              isToggle
-              active={isDockOpen}
-              expanded={isDockOpen}
-              tooltip={isDockOpen ? 'Close Draw Dock' : 'Open Draw Dock'}
-              label="Draw"
-              onShowTooltip={showTooltip}
-              onHideTooltip={hideTooltip}
-            >
-              <Pencil className="h-[20px] w-[20px]" />
-            </ToolbarButton>
-
-            <ToolbarButton
               onClick={toggleFullscreen}
               isToggle
               active={isFullscreen}
@@ -822,6 +800,70 @@ export function Toolbar() {
             className="hud-paper-sheet pointer-events-none rounded-[3px] border border-[#2B2118]/80 px-3 py-1 font-hud-data text-xs font-bold text-[var(--hud-ink)] shadow-[0_3px_8px_rgba(0,0,0,0.45)]"
           >
             {pendingFrom ? 'Click the second item' : 'Click the first item'}
+          </div>
+        )}
+
+        {!ropeMode &&
+          (arrowInteractionMode === 'create' ||
+            arrowInteractionMode === 'add-branch' ||
+            arrowInteractionMode === 'add-point' ||
+            arrowInteractionMode === 'delete-point') && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="hud-paper-sheet pointer-events-auto flex items-center gap-2 rounded-[3px] border border-[#2B2118]/80 px-3 py-1 font-hud-data text-xs font-bold text-[var(--hud-ink)] shadow-[0_3px_8px_rgba(0,0,0,0.45)]"
+            >
+              <span>
+                {arrowInteractionMode === 'add-branch'
+                  ? 'Branch: Click anywhere along an arrow, then drag or click endpoint'
+                  : arrowInteractionMode === 'add-point'
+                    ? 'Add Point: Click anywhere along the selected arrow path'
+                    : arrowInteractionMode === 'delete-point'
+                      ? 'Delete Point: Click any unlocked node on the selected arrow'
+                      : ARROW_CREATION_MODES.find((m) => m.mode === activeArrowMode)?.hint ??
+                        'Draw arrow on the board'}
+              </span>
+              {arrowInteractionMode === 'create' && activeArrowMode === 'multi-point' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    window.dispatchEvent(new CustomEvent('beboard:finish-multipoint-arrow'))
+                  }
+                  className="hud-key rounded-[2px] px-2 py-0.5 text-[11px] font-bold"
+                >
+                  Finish
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={cancelArrowTool}
+                className="hud-key rounded-[2px] px-2 py-0.5 text-[11px] font-bold"
+              >
+                Done (Esc)
+              </button>
+            </div>
+          )}
+
+        {!ropeMode && isDrawOpen && drawInteractionMode !== 'select' && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="hud-paper-sheet pointer-events-auto flex items-center gap-2 rounded-[3px] border border-[#2B2118]/80 px-3 py-1 font-hud-data text-xs font-bold text-[var(--hud-ink)] shadow-[0_3px_8px_rgba(0,0,0,0.45)]"
+          >
+            <span>
+              {drawInteractionMode === 'eraser'
+                ? 'Eraser: Drag across strokes to partially or fully erase'
+                : drawInteractionMode === 'sketch'
+                  ? 'Sketch: Draw hand-sketched lines on the board'
+                  : 'Pen: Draw smooth ink strokes on the board'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setDrawMode('select')}
+              className="hud-key rounded-[2px] px-2 py-0.5 text-[11px] font-bold"
+            >
+              Select Mode (Esc)
+            </button>
           </div>
         )}
       </div>

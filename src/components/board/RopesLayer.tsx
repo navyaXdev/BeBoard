@@ -6,7 +6,14 @@ import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
+import { useShapesStore } from '../../store/useShapesStore';
+import { useTextBoxesStore } from '../../store/useTextBoxesStore';
 import { BOARD_FRONT_Z } from '../../types/note';
+import {
+  ROPE_MODE_OUTLINE_RENDER_ORDER,
+  ROPE_PREVIEW_RENDER_ORDER,
+  ROPE_PROXY_RENDER_ORDER,
+} from '../../utils/layerOrder';
 import type { RopeEndpointRef } from '../../types/rope';
 import {
   type ConnectableAnchor,
@@ -123,12 +130,14 @@ export function RopesLayer() {
     }
   }, [ropeMode]);
 
-  // Shared live snapshot rebuilt ONLY when notes/photos/docs arrays actually change
+  // Shared live snapshot rebuilt ONLY when notes/photos/docs/textBoxes/shapes arrays actually change
   const lastSnapshotInputsRef = useRef<{
     notes: typeof notes | null;
     photos: typeof photos | null;
     docs: typeof pinnedDocs | null;
-  }>({ notes: null, photos: null, docs: null });
+    textBoxes: unknown;
+    shapes: unknown;
+  }>({ notes: null, photos: null, docs: null, textBoxes: null, shapes: null });
 
   const frameCacheRef = useRef<RopeFrameCache>({
     anchorsByKey: new Map(),
@@ -140,10 +149,14 @@ export function RopesLayer() {
     const curNotes = useNotesStore.getState().notes;
     const curPhotos = usePhotosStore.getState().photos;
     const curDocs = useDocumentsStore.getState().pinnedDocs;
+    const curTextBoxes = useTextBoxesStore.getState().textBoxes;
+    const curShapes = useShapesStore.getState().shapes;
     if (
       lastSnapshotInputsRef.current.notes !== curNotes ||
       lastSnapshotInputsRef.current.photos !== curPhotos ||
-      lastSnapshotInputsRef.current.docs !== curDocs
+      lastSnapshotInputsRef.current.docs !== curDocs ||
+      lastSnapshotInputsRef.current.textBoxes !== curTextBoxes ||
+      lastSnapshotInputsRef.current.shapes !== curShapes
     ) {
       const snap = buildLiveConnectableSnapshot(curNotes, curPhotos, curDocs);
       frameCacheRef.current.anchorsByKey = snap.anchorsByKey;
@@ -151,6 +164,8 @@ export function RopesLayer() {
       lastSnapshotInputsRef.current.notes = curNotes;
       lastSnapshotInputsRef.current.photos = curPhotos;
       lastSnapshotInputsRef.current.docs = curDocs;
+      lastSnapshotInputsRef.current.textBoxes = curTextBoxes;
+      lastSnapshotInputsRef.current.shapes = curShapes;
     }
   }, []);
 
@@ -449,7 +464,7 @@ export function RopesLayer() {
         geometry={previewGeom}
         material={previewMat}
         visible={false}
-        renderOrder={950}
+        renderOrder={ROPE_PREVIEW_RENDER_ORDER}
       />
 
       {/* Rope Mode item proxies & brass connection highlights */}
@@ -472,7 +487,7 @@ export function RopesLayer() {
               <mesh
                 geometry={proxyPlaneGeom}
                 scale={[anchor.width, anchor.height, 1]}
-                renderOrder={390}
+                renderOrder={ROPE_PROXY_RENDER_ORDER}
                 onPointerDown={(e) => handleProxyPointerDown(anchor, e)}
                 onPointerEnter={() => {
                   setHoveredEndpointKey(key);
@@ -491,7 +506,7 @@ export function RopesLayer() {
                   geometry={outlineGeom}
                   scale={[anchor.width + 0.1, anchor.height + 0.1, 1]}
                   position={[0, 0, 0.01]}
-                  renderOrder={960}
+                  renderOrder={ROPE_MODE_OUTLINE_RENDER_ORDER}
                 >
                   <lineBasicMaterial
                     color={isPendingSource ? '#C9A46A' : '#EAD9B0'}

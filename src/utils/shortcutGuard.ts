@@ -56,66 +56,26 @@ export function shouldTriggerViewShortcut(ctx: ViewShortcutContext): boolean {
   return true;
 }
 
-export type AnnotationShortcutAction =
-  | 'duplicateAnnotations'
-  | 'selectAllAnnotations'
-  | 'deleteAnnotations';
-
-export interface AnnotationShortcutContext {
-  key: string;
-  ctrlOrMeta: boolean;
-  altKey: boolean;
-  isDragging: boolean;
-  isViewerOpen: boolean;
-  isDialogOpen: boolean;
-  isTypingInInput: boolean;
+export interface LayerShortcutContext {
+  selectedItemId: string | null;
   hasOpenEditor: boolean;
-  activeTool: string | null;
-  selectedAnnotationCount: number;
-  hasHigherPriorityBoardItemSelection: boolean;
+  isTypingInInput: boolean;
+  isDialogOpen: boolean;
+  isViewerOpen: boolean;
+  isViewsOpen: boolean;
+  isDragging: boolean;
 }
 
 /**
- * Resolves Phase 3 annotation shortcuts (`Ctrl+D`, `Ctrl+A`, `Backspace`, `Delete`)
- * strictly behind active viewers, dialogs, inputs, and inline editors, while never
- * allowing `Backspace` to delete sticky notes, photos, PDFs, or ropes.
+ * Guard determining whether layer-ordering shortcuts (Ctrl/Cmd+[ / ] and Ctrl+Shift+[ / ])
+ * or layer history shortcuts (Ctrl+Alt+Z / Y) may fire safely.
  */
-export function resolveAnnotationShortcutAction(
-  ctx: AnnotationShortcutContext
-): AnnotationShortcutAction | null {
-  if (
-    ctx.isViewerOpen ||
-    ctx.isDialogOpen ||
-    ctx.isTypingInInput ||
-    ctx.hasOpenEditor ||
-    ctx.isDragging ||
-    ctx.altKey
-  ) {
-    return null;
-  }
-
-  const lower = ctx.key.toLowerCase();
-  if (ctx.ctrlOrMeta) {
-    if (lower === 'd' && ctx.selectedAnnotationCount > 0) {
-      return 'duplicateAnnotations';
-    }
-    if (lower === 'a' && ctx.activeTool === 'select') {
-      return 'selectAllAnnotations';
-    }
-    return null;
-  }
-
-  if (ctx.key === 'Backspace' && ctx.selectedAnnotationCount > 0) {
-    return 'deleteAnnotations';
-  }
-
-  if (
-    ctx.key === 'Delete' &&
-    ctx.selectedAnnotationCount > 0 &&
-    !ctx.hasHigherPriorityBoardItemSelection
-  ) {
-    return 'deleteAnnotations';
-  }
-
-  return null;
+export function shouldTriggerLayerShortcut(ctx: LayerShortcutContext): boolean {
+  if (ctx.hasOpenEditor) return false;
+  if (ctx.isTypingInInput) return false;
+  if (ctx.isDialogOpen) return false;
+  if (ctx.isViewerOpen) return false;
+  if (ctx.isViewsOpen) return false;
+  if (ctx.isDragging) return false;
+  return true;
 }

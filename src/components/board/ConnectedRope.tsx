@@ -3,15 +3,19 @@ import * as THREE from 'three';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
-import { useDrawingsStore } from '../../store/useDrawingsStore';
-import { isBoardItemInertForDrawTool } from '../../types/drawing';
-import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
+import { useShapesStore } from '../../store/useShapesStore';
 import { getPhotoDimensions } from '../../types/photo';
 import { getDocumentStackDimensions } from '../../utils/documentBounds';
 import { ROPE_COLORS, ROPE_THICKNESS_RADIUS, type Rope } from '../../types/rope';
 import { canSelectRopeHitTube } from '../../utils/inputPriority';
+import {
+  ROPE_BASE_RENDER_ORDER,
+  ROPE_SHADOW_RENDER_ORDER,
+  ROPE_SLOTS_PER_ROPE,
+  clearOtherLayerSelections,
+} from '../../utils/layerOrder';
 import type { ConnectableAnchor, ConnectableBoundsItem } from '../../utils/connectables';
 import {
   ROPE_HIT_RADIUS_MOUSE,
@@ -167,9 +171,6 @@ export function ConnectedRope({
 
   const selectRope = useRopesStore((s) => s.selectRope);
   const ropeMode = useRopesStore((s) => s.ropeMode);
-  const selectNote = useNotesStore((s) => s.selectNote);
-  const selectPhoto = usePhotosStore((s) => s.selectPhoto);
-  const selectDocument = useDocumentsStore((s) => s.selectDocument);
 
   const groupRef = useRef<THREE.Group>(null);
   const knotARef = useRef<THREE.Mesh>(null);
@@ -269,7 +270,7 @@ export function ConnectedRope({
   const knotRadius = radius * 1.48;
   // Sub-millimeter deterministic tie-breaker with renderOrder separation (no large item/rope scaling)
   const microZBias = (ropeOrder % 12) * 0.0004;
-  const baseRenderOrder = 400 + ropeOrder * 3;
+  const baseRenderOrder = ROPE_BASE_RENDER_ORDER + ropeOrder * ROPE_SLOTS_PER_ROPE;
   const showHighlight = isSelected || isHighlightedByItem;
 
   useFrame(() => {
@@ -418,14 +419,11 @@ export function ConnectedRope({
 
   const handleHitPointerDown = (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
-    const drawState = useDrawingsStore.getState();
-    if (isBoardItemInertForDrawTool(drawState.activeTool, drawState.spacePanActive)) {
-      return;
-    }
 
     const draggingBoardHandle = useBoardStore.getState().draggingHandle;
     const resizingPhotoId = usePhotosStore.getState().resizingPhotoId;
     const resizingDocumentId = useDocumentsStore.getState().resizingDocumentId;
+    const transformingShapeId = useShapesStore.getState().transformingShapeId;
     const higherHandle = isPointerOverHigherPriorityHandle(
       e.point.x,
       e.point.y,
@@ -442,6 +440,7 @@ export function ConnectedRope({
         draggingBoardHandle,
         resizingPhotoId,
         resizingDocumentId,
+        transformingShapeId,
         hasHigherPriorityHandleHit: higherHandle,
       })
     ) {
@@ -449,17 +448,18 @@ export function ConnectedRope({
     }
 
     e.stopPropagation();
-    drawState.selectAnnotation(null);
-    selectNote(null);
-    selectPhoto(null);
-    selectDocument(null);
+    clearOtherLayerSelections();
     selectRope(rope.id);
   };
 
   return (
     <group ref={groupRef} name={`rope-${rope.id}`}>
       {/* Cheap board-plane contact shadow */}
-      <mesh geometry={shadowGeom} material={shadowMat} renderOrder={6} />
+      <mesh
+        geometry={shadowGeom}
+        material={shadowMat}
+        renderOrder={ROPE_SHADOW_RENDER_ORDER}
+      />
 
       {/* Main 3D twisted cord tube */}
       <mesh

@@ -3,13 +3,17 @@ import * as THREE from 'three';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import { Eye, Pencil, Trash2, ZoomIn } from 'lucide-react';
+import { LayerOrderButtons } from '../ui/LayerOrderButtons';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
-import { useDrawingsStore } from '../../store/useDrawingsStore';
-import { isBoardItemInertForDrawTool } from '../../types/drawing';
+import { useDocumentsStore } from '../../store/useDocumentsStore';
+import { useLayerHistoryStore } from '../../store/useLayerHistoryStore';
 import { useNotesStore } from '../../store/useNotesStore';
+import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
+import { useShapesStore } from '../../store/useShapesStore';
 import { useViewerStore } from '../../store/useViewerStore';
+import { canInteractWithNoteBody } from '../../utils/inputPriority';
 import { projectItemScreenRect } from '../../utils/viewerMath';
 import {
   BOARD_FRONT_Z,
@@ -20,6 +24,7 @@ import {
   getNoteDimensions,
 } from '../../types/note';
 import { createBoardCheckboxClickController } from '../../utils/noteBlocks';
+import { layerSlot } from '../../utils/layerOrder';
 import {
   NOTE_CANVAS_SIZE,
   NOTE_LOW_RES_CANVAS_SIZE,
@@ -47,6 +52,7 @@ import {
 interface StickyNoteProps {
   note: StickyNoteType;
   stackRank: number;
+  totalLayerCount?: number;
   isSelected: boolean;
   isEditing: boolean;
   onStartDrag: (noteId: string, grabOffsetX: number, grabOffsetY: number) => void;
@@ -75,6 +81,7 @@ function getSharedMeasureCtx(): CanvasRenderingContext2D | null {
 export function StickyNote({
   note,
   stackRank,
+  totalLayerCount = Math.max(1, stackRank + 1),
   isSelected,
   isEditing,
   onStartDrag,
@@ -89,6 +96,9 @@ export function StickyNote({
   const toggleNoteCheck = useNotesStore((s) => s.toggleNoteCheck);
   const zoomToNote = useCameraStore((s) => s.zoomToNote);
   const isViewerOpen = useViewerStore((s) => s.activeViewer !== null);
+  const isLayerHovered = useLayerHistoryStore(
+    (s) => s.hoveredLayerItem?.kind === 'note' && s.hoveredLayerItem.id === note.id
+  );
 
   const { width, height } = getNoteDimensions(note.noteSize);
 
@@ -267,11 +277,9 @@ export function StickyNote({
 
   const openNoteViewerRef = useRef<() => void>(() => {});
   openNoteViewerRef.current = () => {
-    const drawState = useDrawingsStore.getState();
     if (
       isEditing ||
       useViewerStore.getState().activeViewer !== null ||
-      isBoardItemInertForDrawTool(drawState.activeTool, drawState.spacePanActive) ||
       useNotesStore.getState().editingNoteId !== null ||
       useRopesStore.getState().ropeMode ||
       useBoardStore.getState().draggingHandle !== null ||
@@ -310,23 +318,27 @@ export function StickyNote({
   }, [checkboxTapController]);
 
   const palette = NOTE_PALETTE[note.color];
-  // Strict per-rank Z separation + renderOrder prevents any z-fighting between overlapping notes
-  const noteZ = BOARD_FRONT_Z + 0.018 + stackRank * 0.0025;
-  const baseRenderOrder = 10 + stackRank * 2;
+  // Strict per-rank Z separation + renderOrder prevents any z-fighting within the capped <=0.30u stack
+  const slot = layerSlot(stackRank, 'note', totalLayerCount);
+  const noteZ = slot.z;
+  const baseRenderOrder = slot.baseRenderOrder;
 
   const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     if (useViewerStore.getState().activeViewer !== null) return;
-    const drawState = useDrawingsStore.getState();
-    if (isBoardItemInertForDrawTool(drawState.activeTool, drawState.spacePanActive)) {
+    if (
+      !canInteractWithNoteBody({
+        draggingBoardHandle: useBoardStore.getState().draggingHandle,
+        resizingPhotoId: usePhotosStore.getState().resizingPhotoId,
+        resizingDocumentId: useDocumentsStore.getState().resizingDocumentId,
+        transformingShapeId: useShapesStore.getState().transformingShapeId,
+        ropeMode: useRopesStore.getState().ropeMode,
+      })
+    ) {
       return;
     }
-    if (useBoardStore.getState().draggingHandle !== null) return;
 
     e.stopPropagation();
-    if (drawState.selectedAnnotationIds.length > 0) {
-      drawState.selectAnnotation(null);
-    }
 
     // Mark clicks landing on the note being edited so outside-click detection treats the note itself as INSIDE
     if (isEditing) {
@@ -429,10 +441,6 @@ export function StickyNote({
   };
 
   const handlePointerUp = (e: ThreeEvent<PointerEvent>) => {
-    const drawState = useDrawingsStore.getState();
-    if (isBoardItemInertForDrawTool(drawState.activeTool, drawState.spacePanActive)) {
-      return;
-    }
     e.stopPropagation();
     const down = downPosRef.current;
     downPosRef.current = null;
@@ -456,10 +464,6 @@ export function StickyNote({
   };
 
   const handleDoubleClick = (e: ThreeEvent<MouseEvent>) => {
-    const drawState = useDrawingsStore.getState();
-    if (isBoardItemInertForDrawTool(drawState.activeTool, drawState.spacePanActive)) {
-      return;
-    }
     e.stopPropagation();
     checkboxTapController.cancelAndEdit();
   };
@@ -490,7 +494,7 @@ export function StickyNote({
         geometry={noteGeom}
         castShadow
         receiveShadow
-        renderOrder={baseRenderOrder + 1}
+        renderOrder={baseRenderOrder + 2}
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUp}
         onDoubleClick={handleDoubleClick}
@@ -515,14 +519,19 @@ export function StickyNote({
         </mesh>
       </group>
 
-      {/* Brass outline while selected OR while actively being edited */}
-      {(isSelected || isEditing) && !isViewerOpen && (
+      {/* Brass outline while selected, actively being edited, or hovered in Layers Panel */}
+      {(isSelected || isEditing || isLayerHovered) && !isViewerOpen && (
         <lineSegments
           geometry={outlineGeom}
           position={[0, 0, 0.012]}
-          renderOrder={baseRenderOrder + 2}
+          renderOrder={baseRenderOrder + 4}
+          raycast={() => {}}
         >
-          <lineBasicMaterial color="#C9A46A" />
+          <lineBasicMaterial
+            color={isSelected || isEditing ? '#C9A46A' : '#EAD9B0'}
+            transparent={!(isSelected || isEditing)}
+            opacity={isSelected || isEditing ? 1 : 0.85}
+          />
         </lineSegments>
       )}
 
@@ -570,6 +579,7 @@ export function StickyNote({
               <Pencil className="h-3 w-3" />
               <span>Edit</span>
             </button>
+            <LayerOrderButtons kind="note" id={note.id} />
             <button
               type="button"
               onClick={() => onDelete(note.id)}

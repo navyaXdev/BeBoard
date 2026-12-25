@@ -1,6 +1,8 @@
 import { clampNumber, type BoardBounds, type HandleId } from '../types/board';
 import type { StickyNote } from '../types/note';
+import type { BoardArrow } from '../types/arrow';
 import type { PinnedDocument } from '../types/document';
+import { type BoardShape, SHAPE_BOARD_MARGIN } from '../types/shape';
 import {
   MAX_PHOTO_CAPTION_CHARS,
   PHOTO_BOARD_MARGIN,
@@ -16,6 +18,8 @@ import {
   getNotesRequiredEnvelope,
   mergeBoardEnvelopes,
 } from './noteBounds';
+import { getRotatedShapeHalfExtents } from './shapeBounds';
+import { getArrowsRequiredEnvelope } from './arrowBounds';
 
 export function clampPhotoCaption(caption: string): string {
   return caption.replace(/[\r\n]+/g, ' ').slice(0, MAX_PHOTO_CAPTION_CHARS);
@@ -122,26 +126,59 @@ export function getPhotosRequiredEnvelope(
   return { minLeft, maxRight, minBottom, maxTop };
 }
 
+export function getShapesRequiredEnvelope(
+  shapes: ReadonlyArray<BoardShape>
+): RequiredBoardEnvelope {
+  let minLeft = Infinity;
+  let maxRight = -Infinity;
+  let minBottom = Infinity;
+  let maxTop = -Infinity;
+
+  for (const sh of shapes) {
+    const ext = getRotatedShapeHalfExtents(sh.width, sh.height, sh.rotation);
+    const halfW = ext.halfW + SHAPE_BOARD_MARGIN;
+    const halfH = ext.halfH + SHAPE_BOARD_MARGIN;
+    minLeft = Math.min(minLeft, sh.x - halfW);
+    maxRight = Math.max(maxRight, sh.x + halfW);
+    minBottom = Math.min(minBottom, sh.y - halfH);
+    maxTop = Math.max(maxTop, sh.y + halfH);
+  }
+
+  return { minLeft, maxRight, minBottom, maxTop };
+}
+
 /**
  * Combined board resize clamp ensuring the board never shrinks past any sticky note,
- * pinned photo, or pinned document stack.
+ * pinned photo, pinned document stack, or shape.
  */
 export function clampBoundsForItems(
   candidate: BoardBounds,
   notes: StickyNote[],
   photos: PinnedPhoto[],
   handle?: HandleId,
-  docs: PinnedDocument[] = []
+  docs: PinnedDocument[] = [],
+  shapes: BoardShape[] = [],
+  arrows: BoardArrow[] = []
 ): BoardBounds {
-  if (notes.length === 0 && photos.length === 0 && docs.length === 0) return candidate;
+  if (
+    notes.length === 0 &&
+    photos.length === 0 &&
+    docs.length === 0 &&
+    shapes.length === 0 &&
+    arrows.length === 0
+  ) {
+    return candidate;
+  }
   const notesPhotos = mergeBoardEnvelopes(
     getNotesRequiredEnvelope(notes),
     getPhotosRequiredEnvelope(photos)
   );
-  const merged = mergeBoardEnvelopes(
+  const withDocs = mergeBoardEnvelopes(
     notesPhotos,
     getDocumentsRequiredEnvelope(docs)
   );
+  const withShapes = mergeBoardEnvelopes(withDocs, getShapesRequiredEnvelope(shapes));
+  const merged = mergeBoardEnvelopes(withShapes, getArrowsRequiredEnvelope(arrows));
   return clampBoundsAgainstEnvelope(candidate, merged, handle);
 }
 

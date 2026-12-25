@@ -3,13 +3,16 @@ import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
+import { useArrowsStore } from '../../store/useArrowsStore';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
-import { useDocumentsStore } from '../../store/useDocumentsStore';
-import { useDrawingsStore } from '../../store/useDrawingsStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
+import { useDocumentsStore } from '../../store/useDocumentsStore';
+import { useDrawingsStore } from '../../store/useDrawingsStore';
 import { useRopesStore } from '../../store/useRopesStore';
+import { useShapesStore } from '../../store/useShapesStore';
+import { useTextBoxesStore } from '../../store/useTextBoxesStore';
 import { getBoardDimensions } from '../../types/board';
 import { BOARD_FRONT_Z } from '../../types/note';
 import type { CameraPresetId } from '../../types/camera';
@@ -162,9 +165,17 @@ export function CameraRig() {
   const draggingDocumentId = useDocumentsStore((s) => s.draggingDocumentId);
   const resizingDocumentId = useDocumentsStore((s) => s.resizingDocumentId);
   const isRopeDragging = useRopesStore((s) => s.isRopeDragging);
-  const activeDrawTool = useDrawingsStore((s) => s.activeTool);
-  const spacePanActive = useDrawingsStore((s) => s.spacePanActive);
-  const isDrawingStroke = useDrawingsStore((s) => s.isDrawing);
+  const draggingShapeId = useShapesStore((s) => s.draggingShapeId);
+  const transformingShapeId = useShapesStore((s) => s.transformingShapeId);
+  const draggingArrowId = useArrowsStore((s) => s.draggingArrowId);
+  const editingArrowNode = useArrowsStore((s) => s.editingNodeRef);
+  const arrowInteractionMode = useArrowsStore((s) => s.interactionMode);
+  const isDrawOpen = useDrawingsStore((s) => s.isDrawOpen);
+  const drawMode = useDrawingsStore((s) => s.interactionMode);
+  const isDrawingActive = useDrawingsStore((s) => s.isDrawingActive);
+  const draggingStrokeId = useDrawingsStore((s) => s.draggingStrokeId);
+  const draggingTextBoxId = useTextBoxesStore((s) => s.draggingTextBoxId);
+  const editingTextBoxId = useTextBoxesStore((s) => s.editingTextBoxId);
   const bounds = useBoardStore((s) => s.bounds);
   const cameraCommand = useBoardStore((s) => s.cameraCommand);
   const cameraCommandNonce = useBoardStore((s) => s.cameraCommandNonce);
@@ -502,17 +513,7 @@ export function CameraRig() {
     }
   });
 
-  const isDrawActive =
-    activeDrawTool !== null && activeDrawTool !== 'hand' && !spacePanActive;
-
   const mouseButtons = useMemo(() => {
-    if (isDrawActive) {
-      return {
-        LEFT: undefined as unknown as THREE.MOUSE,
-        MIDDLE: THREE.MOUSE.PAN,
-        RIGHT: mouseMode === 'orbit' || mouseMode === 'locked' ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE,
-      };
-    }
     if (mouseMode === 'orbit') {
       return {
         LEFT: THREE.MOUSE.ROTATE,
@@ -532,15 +533,9 @@ export function CameraRig() {
       MIDDLE: THREE.MOUSE.PAN,
       RIGHT: THREE.MOUSE.ROTATE,
     };
-  }, [mouseMode, isDrawActive]);
+  }, [mouseMode]);
 
   const touches = useMemo(() => {
-    if (isDrawActive) {
-      return {
-        ONE: undefined as unknown as THREE.TOUCH,
-        TWO: THREE.TOUCH.DOLLY_PAN,
-      };
-    }
     if (mouseMode === 'orbit') {
       return {
         ONE: THREE.TOUCH.ROTATE,
@@ -551,7 +546,7 @@ export function CameraRig() {
       ONE: THREE.TOUCH.PAN,
       TWO: THREE.TOUCH.DOLLY_PAN,
     };
-  }, [mouseMode, isDrawActive]);
+  }, [mouseMode]);
 
   return (
     <OrbitControls
@@ -565,7 +560,17 @@ export function CameraRig() {
         !draggingDocumentId &&
         !resizingDocumentId &&
         !isRopeDragging &&
-        !isDrawingStroke
+        !draggingShapeId &&
+        !transformingShapeId &&
+        !draggingArrowId &&
+        !editingArrowNode &&
+        arrowInteractionMode !== 'create' &&
+        arrowInteractionMode !== 'add-branch' &&
+        !isDrawingActive &&
+        !draggingStrokeId &&
+        !(isDrawOpen && drawMode !== 'select') &&
+        !draggingTextBoxId &&
+        !editingTextBoxId
       }
       enableDamping
       dampingFactor={0.085}

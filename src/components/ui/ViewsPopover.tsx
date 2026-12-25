@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useCameraStore } from '../../store/useCameraStore';
-import { useDrawingsStore } from '../../store/useDrawingsStore';
 import { CAMERA_PRESETS, MOUSE_MODES } from '../../types/camera';
 
 interface ViewsPopoverProps {
@@ -16,7 +15,6 @@ export function ViewsPopover({ anchorRef, deckRef }: ViewsPopoverProps) {
   const selectPreset = useCameraStore((s) => s.selectPreset);
   const mouseMode = useCameraStore((s) => s.mouseMode);
   const setMouseMode = useCameraStore((s) => s.setMouseMode);
-  const isDockOpen = useDrawingsStore((s) => s.isDockOpen);
 
   const popoverRef = useRef<HTMLDivElement>(null);
   const [coords, setCoords] = useState<{ left: number; bottom: number } | null>(null);
@@ -95,8 +93,9 @@ export function ViewsPopover({ anchorRef, deckRef }: ViewsPopoverProps) {
           ? { left: `${coords.left}px`, bottom: `${coords.bottom}px` }
           : { left: '12px', bottom: '104px', visibility: 'hidden' }
       }
-      className="hud-paper-sheet hud-paper-curl fixed z-40 w-[min(21.5rem,calc(100vw-24px))] max-h-[calc(100vh-148px)] overflow-y-auto rounded-[4px] p-4"
+      className="fixed z-40 w-[min(21.5rem,calc(100vw-24px))]"
     >
+      <div className="hud-paper-sheet hud-paper-curl max-h-[calc(100vh-148px)] overflow-y-auto rounded-[4px] p-4">
       <span
         aria-hidden="true"
         className="hud-paper-stitch pointer-events-none absolute inset-[3px] rounded-[2px]"
@@ -125,18 +124,17 @@ export function ViewsPopover({ anchorRef, deckRef }: ViewsPopoverProps) {
       {/* 6 Camera Preset Keys */}
       <div className="mt-3">
         <div className="mb-2 font-hud-data text-xs font-bold uppercase tracking-[0.14em] text-[var(--hud-ink-soft)]">
-          {isDockOpen ? 'Presets (Alt+1–6)' : 'Presets (Keys 1–6)'}
+          Presets (Keys 1–6)
         </div>
         <div className="grid grid-cols-2 gap-[8px]">
           {CAMERA_PRESETS.map((preset) => {
             const isActive = activePreset === preset.id;
-            const badge = isDockOpen ? `Alt+${preset.shortcut}` : preset.shortcut;
             return (
               <button
                 key={preset.id}
                 type="button"
                 aria-pressed={isActive}
-                aria-label={`${preset.label} view (Shortcut ${badge})`}
+                aria-label={`${preset.label} view (Shortcut ${preset.shortcut})`}
                 onClick={() => selectPreset(preset.id)}
                 className="hud-key relative flex min-h-[42px] items-center justify-between gap-2 rounded-[3px] px-3 py-1.5 text-left"
               >
@@ -154,7 +152,7 @@ export function ViewsPopover({ anchorRef, deckRef }: ViewsPopoverProps) {
                       : 'border-[var(--hud-ink)]/35 bg-[var(--hud-paper)] text-[var(--hud-ink)]',
                   ].join(' ')}
                 >
-                  {badge}
+                  {preset.shortcut}
                 </kbd>
                 {isActive && (
                   <span
@@ -207,6 +205,7 @@ export function ViewsPopover({ anchorRef, deckRef }: ViewsPopoverProps) {
             );
           })}
         </div>
+      </div>
       </div>
     </div>
   );

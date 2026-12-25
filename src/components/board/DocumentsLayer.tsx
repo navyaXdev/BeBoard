@@ -8,7 +8,9 @@ import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
 import { BOARD_FRONT_Z } from '../../types/note';
 import { getDocumentStackDimensions } from '../../utils/documentBounds';
-import { compareBoardItemsByZ, computeCombinedStackRanks } from '../../utils/zOrder';
+import { clearOtherLayerSelections, makeLayerKey } from '../../utils/layerOrder';
+import { useBoardLayerRanks } from '../../utils/useLayerRanks';
+import { compareBoardItemsByZ } from '../../utils/zOrder';
 import { PinnedDocument } from './PinnedDocument';
 
 const MemoPinnedDocument = memo(PinnedDocument);
@@ -37,16 +39,7 @@ export function DocumentsLayer() {
   );
   const openPickerSession = useDocumentsStore((s) => s.openPickerSession);
 
-  const selectNote = useNotesStore((s) => s.selectNote);
-  const selectPhoto = usePhotosStore((s) => s.selectPhoto);
   const selectRope = useRopesStore((s) => s.selectRope);
-
-  const notesRankKey = useNotesStore((s) =>
-    s.notes.map((n) => `${n.id}:${n.zIndex}`).join('|')
-  );
-  const photosRankKey = usePhotosStore((s) =>
-    s.photos.map((p) => `${p.id}:${p.zIndex}`).join('|')
-  );
 
   const { camera, gl } = useThree();
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
@@ -59,15 +52,7 @@ export function DocumentsLayer() {
     [pinnedDocs]
   );
 
-  const { ranks: globalRanks } = useMemo(
-    () =>
-      computeCombinedStackRanks(
-        useNotesStore.getState().notes,
-        usePhotosStore.getState().photos,
-        pinnedDocs
-      ),
-    [notesRankKey, photosRankKey, pinnedDocs]
-  );
+  const { ranksByKey, totalCount } = useBoardLayerRanks();
 
   const titlesById = useMemo(() => {
     const map = new Map<string, string>();
@@ -188,22 +173,20 @@ export function DocumentsLayer() {
   const handleStartDrag = useCallback(
     (stackId: string, grabOffsetX: number, grabOffsetY: number) => {
       grabOffsetRef.current = { x: grabOffsetX, y: grabOffsetY };
-      selectNote(null);
-      selectPhoto(null);
+      clearOtherLayerSelections('document');
       selectRope(null);
       startDocumentDrag(stackId);
     },
-    [selectNote, selectPhoto, selectRope, startDocumentDrag]
+    [selectRope, startDocumentDrag]
   );
 
   const handleStartResize = useCallback(
     (stackId: string) => {
-      selectNote(null);
-      selectPhoto(null);
+      clearOtherLayerSelections('document');
       selectRope(null);
       startDocumentResize(stackId);
     },
-    [selectNote, selectPhoto, selectRope, startDocumentResize]
+    [selectRope, startDocumentResize]
   );
 
   const handleEditPages = useCallback(
@@ -243,7 +226,8 @@ export function DocumentsLayer() {
           key={doc.id}
           doc={doc}
           title={titlesById.get(doc.documentId) ?? 'Document'}
-          stackRank={globalRanks.get(doc.id) ?? 0}
+          stackRank={ranksByKey.get(makeLayerKey('document', doc.id)) ?? 0}
+          totalLayerCount={totalCount}
           isSelected={selectedDocumentId === doc.id}
           onStartDrag={handleStartDrag}
           onStartResize={handleStartResize}

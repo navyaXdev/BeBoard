@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import type { BoardBounds } from '../types/board';
 import {
   DRAWING_BOARD_MARGIN,
+  type DrawingStroke,
   MAX_POINTS_PER_STROKE,
   type StrokePoint,
+  type StrokeToolKind,
 } from '../types/drawing';
 import { BOARD_FRONT_Z } from '../types/note';
 
@@ -14,7 +16,7 @@ export const BOARD_DRAWING_PLANE = new THREE.Plane(
 
 /**
  * Intersects a Three.js world ray cleanly onto the physical board front plane (`z = BOARD_FRONT_Z`)
- * and returns `{ x, y }` world coordinates, or `null` if parallel/behind camera.
+ * and returns `{ x, y }` world coordinates, or `null` if parallel or behind the camera.
  */
 export function intersectRayWithBoardPlane(
   ray: THREE.Ray,
@@ -28,62 +30,122 @@ export function intersectRayWithBoardPlane(
 }
 
 /**
- * Clamps a world-space point strictly inside the current board boundaries minus frame & stroke radius margin.
+ * Clamps a world-space point inside the current board boundaries minus frame & stroke radius margin.
  */
 export function clampPointToBoardBounds(
   x: number,
   y: number,
   bounds: BoardBounds,
-  strokeWidth: number
-): StrokePoint {
-  const halfW = Math.max(0.005, strokeWidth * 0.5);
+  strokeThickness: number
+): { x: number; y: number } {
+  const halfW = Math.max(0.005, strokeThickness * 0.5);
   const margin = DRAWING_BOARD_MARGIN + halfW;
   const minX = bounds.left + margin;
   const maxX = bounds.right - margin;
   const minY = bounds.bottom + margin;
   const maxY = bounds.top - margin;
 
-  const clampedX =
-    minX > maxX ? (bounds.left + bounds.right) / 2 : Math.max(minX, Math.min(maxX, x));
-  const clampedY =
-    minY > maxY ? (bounds.bottom + bounds.top) / 2 : Math.max(minY, Math.min(maxY, y));
+  return {
+    x: minX > maxX ? (bounds.left + bounds.right) / 2 : Math.max(minX, Math.min(maxX, x)),
+    y: minY > maxY ? (bounds.bottom + bounds.top) / 2 : Math.max(minY, Math.min(maxY, y)),
+  };
+}
 
-  return { x: clampedX, y: clampedY };
+export function normalizeStrokePressure(rawPressure: number | undefined): number | undefined {
+  if (typeof rawPressure !== 'number' || !Number.isFinite(rawPressure)) return undefined;
+  // Standard browsers report 0 or 0.5 on non-pressure mice; preserve actual normalized stylus/touch range
+  const clamped = Math.max(0.15, Math.min(1.0, rawPressure));
+  return Math.round(clamped * 100) / 100;
 }
 
 export function shouldAppendStrokePoint(
   prev: StrokePoint | undefined,
   next: StrokePoint,
-  strokeWidth: number
+  strokeThickness: number
 ): boolean {
   if (!prev) return true;
-  const minStep = Math.max(0.008, Math.min(0.045, strokeWidth * 0.25));
+  const minStep = Math.max(0.008, Math.min(0.042, strokeThickness * 0.24));
   return Math.hypot(next.x - prev.x, next.y - prev.y) >= minStep;
 }
 
+function perpDist(pt: StrokePoint, a: StrokePoint, b: StrokePoint): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 1e-12) return Math.hypot(pt.x - a.x, pt.y - a.y);
+  const t = Math.max(0, Math.min(1, ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / lenSq));
+  return Math.hypot(pt.x - (a.x + t * dx), pt.y - (a.y + t * dy));
+}
+
 /**
- * Applies Chaikin corner-cutting curve smoothing while strictly preserving start and end anchors.
+ * Light Ramer-Douglas-Peucker simplification that preserves sharp corners and stylus pressure data.
+ */
+export function simplifyStrokePoints(
+  points: ReadonlyArray<StrokePoint>,
+  tolerance: number
+): StrokePoint[] {
+  if (points.length <= 2) {
+    return points.map((p) => ({ ...p }));
+  }
+
+  let maxD = 0;
+  let splitIdx = 0;
+  const first = points[0];
+  const last = points[points.length - 1];
+  for (let i = 1; i < points.length - 1; i++) {
+    const d = perpDist(points[i], first, last);
+    if (d > maxD) {
+      maxD = d;
+      splitIdx = i;
+    }
+  }
+
+  if (maxD > tolerance) {
+    const left = simplifyStrokePoints(points.slice(0, splitIdx + 1), tolerance);
+    const right = simplifyStrokePoints(points.slice(splitIdx), tolerance);
+    return [...left.slice(0, -1), ...right];
+  }
+  return [{ ...first }, { ...last }];
+}
+
+function lerpPressure(a: number | undefined, b: number | undefined, t: number): number | undefined {
+  if (a === undefined && b === undefined) return undefined;
+  const pa = a ?? 0.5;
+  const pb = b ?? 0.5;
+  return pa + (pb - pa) * t;
+}
+
+/**
+ * Applies Chaikin corner-cutting smoothing while strictly preserving endpoints and interpolating pressure.
  */
 export function smoothStrokePoints(
   points: ReadonlyArray<StrokePoint>,
   passes = 2
 ): StrokePoint[] {
-  if (points.length <= 2) {
-    return points.map((p) => ({ x: p.x, y: p.y }));
+  if (points.length <= 2 || passes <= 0) {
+    return points.map((p) => ({ ...p }));
   }
 
-  let cur: StrokePoint[] = points.map((p) => ({ x: p.x, y: p.y }));
-  for (let pass = 0; pass < passes; pass++) {
+  let cur: StrokePoint[] = points.map((p) => ({ ...p }));
+  const safePasses = Math.max(0, Math.min(4, Math.round(passes)));
+  for (let pass = 0; pass < safePasses; pass++) {
     if (cur.length >= MAX_POINTS_PER_STROKE * 2) break;
-    const next: StrokePoint[] = [{ x: cur[0].x, y: cur[0].y }];
+    const next: StrokePoint[] = [{ ...cur[0] }];
     for (let i = 0; i < cur.length - 1; i++) {
       const a = cur[i];
       const b = cur[i + 1];
-      next.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 });
-      next.push({ x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 });
+      next.push({
+        x: a.x * 0.75 + b.x * 0.25,
+        y: a.y * 0.75 + b.y * 0.25,
+        pressure: lerpPressure(a.pressure, b.pressure, 0.25),
+      });
+      next.push({
+        x: a.x * 0.25 + b.x * 0.75,
+        y: a.y * 0.25 + b.y * 0.75,
+        pressure: lerpPressure(a.pressure, b.pressure, 0.75),
+      });
     }
-    const last = cur[cur.length - 1];
-    next.push({ x: last.x, y: last.y });
+    next.push({ ...cur[cur.length - 1] });
     cur = next;
   }
   return cur;
@@ -96,47 +158,75 @@ export interface RibbonWriteResult {
   indexCount: number;
 }
 
-/**
- * Estimates maximum vertex/index counts for pre-allocating a live stroke BufferGeometry.
- */
 export function estimateRibbonMaxCounts(maxSmoothPoints: number): {
   maxVertices: number;
   maxIndices: number;
 } {
-  // 2 verts per spine point + start cap + end cap
   const maxVertices = maxSmoothPoints * 2 + (CAP_SEGMENTS + 2) * 2;
   const maxIndices = maxSmoothPoints * 6 + CAP_SEGMENTS * 6;
   return { maxVertices, maxIndices };
 }
 
+function resolvePointHalfWidth(
+  tool: StrokeToolKind,
+  baseHalfWidth: number,
+  point: StrokePoint,
+  arcFraction: number,
+  pressureSensitive: boolean
+): number {
+  let hw = baseHalfWidth;
+  if (pressureSensitive && point.pressure !== undefined) {
+    // Map normalized pressure [0.15..1.0] smoothly around 1.0x
+    const pressureFactor = 0.55 + point.pressure * 0.85;
+    hw *= pressureFactor;
+  }
+  if (tool === 'sketch') {
+    // Natural hand-sketched entry/exit taper + organic subtle cadence
+    const taperStart = Math.min(1, arcFraction / 0.08);
+    const taperEnd = Math.min(1, (1 - arcFraction) / 0.08);
+    const taper = 0.52 + 0.48 * Math.min(taperStart, taperEnd);
+    const organic = 0.92 + 0.08 * Math.sin(arcFraction * Math.PI * 12);
+    hw *= taper * organic;
+  }
+  return Math.max(0.003, hw);
+}
+
 /**
- * Writes a flat, miter-clamped 3D stroke ribbon with round endcaps into typed arrays.
- * UV.x tracks normalized arc length (`arcLen / width`) and UV.y spans `[0, 1]` across thickness.
+ * Writes a continuous variable-width +Z-facing ribbon with smooth round caps into pre-allocated buffers.
  */
 export function writeStrokeRibbonToBuffers(
   rawPoints: ReadonlyArray<StrokePoint>,
-  strokeWidth: number,
+  strokeThickness: number,
   outPos: Float32Array,
   outUv: Float32Array,
   outIndex: Uint32Array | Uint16Array,
-  smoothPasses = 2
+  options: {
+    tool?: StrokeToolKind;
+    smoothing?: number;
+    pressureSensitive?: boolean;
+  } = {}
 ): RibbonWriteResult {
   if (rawPoints.length === 0) {
     return { vertexCount: 0, indexCount: 0 };
   }
 
+  const tool = options.tool ?? 'pen';
+  const smoothing = options.smoothing ?? (tool === 'sketch' ? 0.78 : 0.45);
+  const pressureSensitive = options.pressureSensitive ?? true;
+  const smoothPasses =
+    smoothing <= 0.1 ? 0 : smoothing <= 0.45 ? 1 : smoothing <= 0.8 ? 2 : 3;
+
   const maxAllowedVerts = Math.floor(outPos.length / 3);
   const maxAllowedIdx = outIndex.length;
-  const hw = Math.max(0.004, strokeWidth * 0.5);
-  const wUnit = Math.max(0.008, hw * 2);
+  const baseHalfW = Math.max(0.004, strokeThickness * 0.5);
+  const wUnit = Math.max(0.008, baseHalfW * 2);
 
-  // Single-point tap -> render crisp round circle dot
   if (rawPoints.length === 1) {
     const p = rawPoints[0];
+    const hw = resolvePointHalfWidth(tool, baseHalfW, p, 0.5, pressureSensitive);
     if (maxAllowedVerts < CAP_SEGMENTS + 3 || maxAllowedIdx < CAP_SEGMENTS * 3) {
       return { vertexCount: 0, indexCount: 0 };
     }
-    // Center vertex at index 0
     outPos[0] = p.x;
     outPos[1] = p.y;
     outPos[2] = 0;
@@ -163,158 +253,172 @@ export function writeStrokeRibbonToBuffers(
     return { vertexCount: v, indexCount: idx };
   }
 
-  const pts = smoothStrokePoints(rawPoints, smoothPasses);
-  if (pts.length < 2) {
+  const spine = smoothStrokePoints(rawPoints, smoothPasses);
+  if (spine.length < 2) {
     return { vertexCount: 0, indexCount: 0 };
   }
 
-  let vCount = 0;
-  let iCount = 0;
+  // Compute cumulative arc length once for UVs and sketch entry/exit tapering
+  const cumLen = new Float32Array(spine.length);
+  for (let i = 1; i < spine.length; i++) {
+    cumLen[i] =
+      cumLen[i - 1] + Math.hypot(spine[i].x - spine[i - 1].x, spine[i].y - spine[i - 1].y);
+  }
+  const totalLen = Math.max(1e-5, cumLen[spine.length - 1]);
 
-  const pushVertex = (x: number, y: number, u: number, v: number): number => {
-    if (vCount >= maxAllowedVerts) return maxAllowedVerts - 1;
-    const base3 = vCount * 3;
-    const base2 = vCount * 2;
-    outPos[base3] = x;
-    outPos[base3 + 1] = y;
-    outPos[base3 + 2] = 0;
-    outUv[base2] = u;
-    outUv[base2 + 1] = v;
-    return vCount++;
-  };
-
-  const pushTri = (a: number, b: number, c: number) => {
-    if (iCount + 3 > maxAllowedIdx) return;
-    outIndex[iCount++] = a;
-    outIndex[iCount++] = b;
-    outIndex[iCount++] = c;
-  };
-
-  // Start round semicircle cap
-  const t0x = pts[1].x - pts[0].x;
-  const t0y = pts[1].y - pts[0].y;
-  const len0 = Math.hypot(t0x, t0y) || 1;
-  const dir0x = t0x / len0;
-  const dir0y = t0y / len0;
-  const baseAngle0 = Math.atan2(-dir0y, -dir0x);
-  const startCenter = pushVertex(pts[0].x, pts[0].y, 0, 0.5);
-  let prevCapV = -1;
-  for (let s = 0; s <= CAP_SEGMENTS; s++) {
-    const a = baseAngle0 - Math.PI / 2 + (s / CAP_SEGMENTS) * Math.PI;
-    const cv = pushVertex(
-      pts[0].x + Math.cos(a) * hw,
-      pts[0].y + Math.sin(a) * hw,
-      0,
-      0.5 + 0.5 * (Math.cos(a) * -dir0y + Math.sin(a) * dir0x)
-    );
-    if (prevCapV !== -1) {
-      pushTri(startCenter, prevCapV, cv);
-    }
-    prevCapV = cv;
+  let v = 0;
+  let idx = 0;
+  const maxBodySpine = Math.min(
+    spine.length,
+    Math.floor((maxAllowedVerts - (CAP_SEGMENTS + 2) * 2) / 2)
+  );
+  if (maxBodySpine < 2) {
+    return { vertexCount: 0, indexCount: 0 };
   }
 
-  // Spine ribbon quads with miter clamping
-  let arcLen = 0;
-  let prevLeft = -1;
-  let prevRight = -1;
+  const firstDirRawX = spine[1].x - spine[0].x;
+  const firstDirRawY = spine[1].y - spine[0].y;
+  const firstLen = Math.hypot(firstDirRawX, firstDirRawY) || 1;
+  const startTx = firstDirRawX / firstLen;
+  const startTy = firstDirRawY / firstLen;
+  const startHw = resolvePointHalfWidth(tool, baseHalfW, spine[0], 0, pressureSensitive);
 
-  for (let i = 0; i < pts.length; i++) {
-    if (vCount + 4 >= maxAllowedVerts || iCount + 12 >= maxAllowedIdx) break;
+  // Start round cap (+Z CCW)
+  const startCenterIdx = v++;
+  outPos[startCenterIdx * 3] = spine[0].x;
+  outPos[startCenterIdx * 3 + 1] = spine[0].y;
+  outPos[startCenterIdx * 3 + 2] = 0;
+  outUv[startCenterIdx * 2] = 0;
+  outUv[startCenterIdx * 2 + 1] = 0.5;
 
-    if (i > 0) {
-      arcLen += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+  const startBaseAngle = Math.atan2(startTy, startTx) + Math.PI * 0.5;
+  for (let c = 0; c <= CAP_SEGMENTS; c++) {
+    const a = startBaseAngle + (c / CAP_SEGMENTS) * Math.PI;
+    const vi = v++;
+    outPos[vi * 3] = spine[0].x + Math.cos(a) * startHw;
+    outPos[vi * 3 + 1] = spine[0].y + Math.sin(a) * startHw;
+    outPos[vi * 3 + 2] = 0;
+    outUv[vi * 2] = 0;
+    outUv[vi * 2 + 1] = 0.5 + 0.5 * Math.sin(a - startBaseAngle);
+    if (c > 0 && idx + 3 <= maxAllowedIdx) {
+      outIndex[idx++] = startCenterIdx;
+      outIndex[idx++] = vi - 1;
+      outIndex[idx++] = vi;
+    }
+  }
+
+  let bodyStartVert = v;
+  let lastNx = -startTy;
+  let lastNy = startTx;
+
+  for (let i = 0; i < maxBodySpine; i++) {
+    const cur = spine[i];
+    const prev = i > 0 ? spine[i - 1] : cur;
+    const next = i < maxBodySpine - 1 ? spine[i + 1] : cur;
+
+    let tx = next.x - prev.x;
+    let ty = next.y - prev.y;
+    const tLen = Math.hypot(tx, ty);
+    if (tLen > 1e-6) {
+      tx /= tLen;
+      ty /= tLen;
+      lastNx = -ty;
+      lastNy = tx;
     }
 
-    let nx = 0;
-    let ny = 1;
-    let miterScale = 1;
+    const hw = resolvePointHalfWidth(
+      tool,
+      baseHalfW,
+      cur,
+      cumLen[i] / totalLen,
+      pressureSensitive
+    );
+    const u = cumLen[i] / wUnit;
 
-    if (i === 0) {
-      nx = -dir0y;
-      ny = dir0x;
-    } else if (i === pts.length - 1) {
-      const dx = pts[i].x - pts[i - 1].x;
-      const dy = pts[i].y - pts[i - 1].y;
-      const dl = Math.hypot(dx, dy) || 1;
-      nx = -dy / dl;
-      ny = dx / dl;
-    } else {
-      const ax = pts[i].x - pts[i - 1].x;
-      const ay = pts[i].y - pts[i - 1].y;
-      const al = Math.hypot(ax, ay) || 1;
-      const bx = pts[i + 1].x - pts[i].x;
-      const by = pts[i + 1].y - pts[i].y;
-      const bl = Math.hypot(bx, by) || 1;
+    const lv = v++;
+    const rv = v++;
+    outPos[lv * 3] = cur.x + lastNx * hw;
+    outPos[lv * 3 + 1] = cur.y + lastNy * hw;
+    outPos[lv * 3 + 2] = 0;
+    outUv[lv * 2] = u;
+    outUv[lv * 2 + 1] = 0;
 
-      const n1x = -ay / al;
-      const n1y = ax / al;
-      const n2x = -by / bl;
-      const n2y = bx / bl;
-      const mx = n1x + n2x;
-      const my = n1y + n2y;
-      const ml = Math.hypot(mx, my);
-      if (ml < 1e-4) {
-        nx = n1x;
-        ny = n1y;
-      } else {
-        nx = mx / ml;
-        ny = my / ml;
-        const dot = nx * n1x + ny * n1y;
-        miterScale = dot > 0.25 ? Math.min(1.85, 1 / dot) : 1.85;
+    outPos[rv * 3] = cur.x - lastNx * hw;
+    outPos[rv * 3 + 1] = cur.y - lastNy * hw;
+    outPos[rv * 3 + 2] = 0;
+    outUv[rv * 2] = u;
+    outUv[rv * 2 + 1] = 1;
+
+    if (i > 0 && idx + 6 <= maxAllowedIdx) {
+      const pL = bodyStartVert + (i - 1) * 2;
+      const pR = pL + 1;
+      outIndex[idx++] = pL;
+      outIndex[idx++] = pR;
+      outIndex[idx++] = rv;
+      outIndex[idx++] = pL;
+      outIndex[idx++] = rv;
+      outIndex[idx++] = lv;
+    }
+  }
+
+  // End round cap (+Z CCW)
+  const lastIdx = maxBodySpine - 1;
+  const endPt = spine[lastIdx];
+  const prevEnd = spine[lastIdx - 1];
+  const endDx = endPt.x - prevEnd.x;
+  const endDy = endPt.y - prevEnd.y;
+  const endLen = Math.hypot(endDx, endDy) || 1;
+  const endTx = endDx / endLen;
+  const endTy = endDy / endLen;
+  const endHw = resolvePointHalfWidth(
+    tool,
+    baseHalfW,
+    endPt,
+    cumLen[lastIdx] / totalLen,
+    pressureSensitive
+  );
+
+  if (v + CAP_SEGMENTS + 2 <= maxAllowedVerts && idx + CAP_SEGMENTS * 3 <= maxAllowedIdx) {
+    const endCenterIdx = v++;
+    outPos[endCenterIdx * 3] = endPt.x;
+    outPos[endCenterIdx * 3 + 1] = endPt.y;
+    outPos[endCenterIdx * 3 + 2] = 0;
+    outUv[endCenterIdx * 2] = cumLen[lastIdx] / wUnit;
+    outUv[endCenterIdx * 2 + 1] = 0.5;
+
+    const endBaseAngle = Math.atan2(endTy, endTx) - Math.PI * 0.5;
+    for (let c = 0; c <= CAP_SEGMENTS; c++) {
+      const a = endBaseAngle + (c / CAP_SEGMENTS) * Math.PI;
+      const vi = v++;
+      outPos[vi * 3] = endPt.x + Math.cos(a) * endHw;
+      outPos[vi * 3 + 1] = endPt.y + Math.sin(a) * endHw;
+      outPos[vi * 3 + 2] = 0;
+      outUv[vi * 2] = cumLen[lastIdx] / wUnit;
+      outUv[vi * 2 + 1] = 0.5;
+      if (c > 0) {
+        outIndex[idx++] = endCenterIdx;
+        outIndex[idx++] = vi - 1;
+        outIndex[idx++] = vi;
       }
     }
-
-    const u = arcLen / wUnit;
-    const rx = nx * hw * miterScale;
-    const ry = ny * hw * miterScale;
-    const lv = pushVertex(pts[i].x + rx, pts[i].y + ry, u, 1);
-    const rv = pushVertex(pts[i].x - rx, pts[i].y - ry, u, 0);
-
-    if (prevLeft !== -1 && prevRight !== -1) {
-      pushTri(prevLeft, prevRight, lv);
-      pushTri(prevRight, rv, lv);
-    }
-    prevLeft = lv;
-    prevRight = rv;
   }
 
-  // End round semicircle cap
-  const nLast = pts.length - 1;
-  const texEnd = pts[nLast].x - pts[nLast - 1].x;
-  const teyEnd = pts[nLast].y - pts[nLast - 1].y;
-  const lenEnd = Math.hypot(texEnd, teyEnd) || 1;
-  const dirEx = texEnd / lenEnd;
-  const dirEy = teyEnd / lenEnd;
-  const baseAngleEnd = Math.atan2(dirEy, dirEx);
-  const endU = arcLen / wUnit;
-  const endCenter = pushVertex(pts[nLast].x, pts[nLast].y, endU, 0.5);
-  let prevEndV = -1;
-  for (let s = 0; s <= CAP_SEGMENTS; s++) {
-    const a = baseAngleEnd - Math.PI / 2 + (s / CAP_SEGMENTS) * Math.PI;
-    const cv = pushVertex(
-      pts[nLast].x + Math.cos(a) * hw,
-      pts[nLast].y + Math.sin(a) * hw,
-      endU,
-      0.5 + 0.5 * (Math.cos(a) * -dirEy + Math.sin(a) * dirEx)
-    );
-    if (prevEndV !== -1) {
-      pushTri(endCenter, prevEndV, cv);
-    }
-    prevEndV = cv;
-  }
-
-  return { vertexCount: vCount, indexCount: iCount };
+  return { vertexCount: v, indexCount: idx };
 }
 
-/**
- * Builds an exact-sized static THREE.BufferGeometry for one committed board stroke.
- */
 export function buildStaticStrokeGeometry(
   rawPoints: ReadonlyArray<StrokePoint>,
-  strokeWidth: number
+  strokeThickness: number,
+  options: {
+    tool?: StrokeToolKind;
+    smoothing?: number;
+    pressureSensitive?: boolean;
+  } = {}
 ): THREE.BufferGeometry {
+  const smoothedMult =
+    (options.smoothing ?? 0.45) > 0.8 ? 8 : (options.smoothing ?? 0.45) > 0.45 ? 4 : 2;
   const smoothedCount =
-    rawPoints.length <= 2 ? rawPoints.length : rawPoints.length * 4 + 4;
+    rawPoints.length <= 2 ? rawPoints.length : rawPoints.length * smoothedMult + 8;
   const { maxVertices, maxIndices } = estimateRibbonMaxCounts(smoothedCount);
 
   const tmpPos = new Float32Array(maxVertices * 3);
@@ -324,11 +428,11 @@ export function buildStaticStrokeGeometry(
 
   const { vertexCount, indexCount } = writeStrokeRibbonToBuffers(
     rawPoints,
-    strokeWidth,
+    strokeThickness,
     tmpPos,
     tmpUv,
     tmpIdx,
-    2
+    options
   );
 
   const geom = new THREE.BufferGeometry();
@@ -349,6 +453,120 @@ export function buildStaticStrokeGeometry(
   return geom;
 }
 
+export function getStrokeBoundingBox(stroke: Pick<DrawingStroke, 'points' | 'thickness'>): {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  centerX: number;
+  centerY: number;
+} {
+  if (stroke.points.length === 0) {
+    return { minX: 0, maxX: 0, minY: 0, maxY: 0, centerX: 0, centerY: 0 };
+  }
+  const pad = Math.max(0.02, stroke.thickness * 0.6);
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of stroke.points) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  minX -= pad;
+  maxX += pad;
+  minY -= pad;
+  maxY += pad;
+  return {
+    minX,
+    maxX,
+    minY,
+    maxY,
+    centerX: (minX + maxX) / 2,
+    centerY: (minY + maxY) / 2,
+  };
+}
+
+export function translateStrokePointsClamped(
+  points: ReadonlyArray<StrokePoint>,
+  dx: number,
+  dy: number,
+  bounds: BoardBounds,
+  strokeThickness: number
+): StrokePoint[] {
+  if (points.length === 0) return [];
+  const halfW = Math.max(0.005, strokeThickness * 0.5);
+  const margin = DRAWING_BOARD_MARGIN + halfW;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of points) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+
+  const availMinDx = bounds.left + margin - minX;
+  const availMaxDx = bounds.right - margin - maxX;
+  const availMinDy = bounds.bottom + margin - minY;
+  const availMaxDy = bounds.top - margin - maxY;
+
+  const safeDx =
+    availMinDx > availMaxDx ? 0 : Math.max(availMinDx, Math.min(availMaxDx, dx));
+  const safeDy =
+    availMinDy > availMaxDy ? 0 : Math.max(availMinDy, Math.min(availMaxDy, dy));
+
+  return points.map((p) => ({
+    x: p.x + safeDx,
+    y: p.y + safeDy,
+    ...(p.pressure !== undefined ? { pressure: p.pressure } : {}),
+  }));
+}
+
+export function findHitStroke(
+  strokes: ReadonlyArray<DrawingStroke>,
+  worldX: number,
+  worldY: number,
+  extraHitRadius = 0.14
+): DrawingStroke | null {
+  // Iterate front-to-back (highest zIndex first)
+  const ordered = [...strokes].sort(
+    (a, b) => b.zIndex - a.zIndex || b.createdAt - a.createdAt
+  );
+  for (const stroke of ordered) {
+    const r = Math.max(0.05, stroke.thickness * 0.65 + extraHitRadius);
+    const rSq = r * r;
+    const pts = stroke.points;
+    if (pts.length === 1) {
+      const dx = worldX - pts[0].x;
+      const dy = worldY - pts[0].y;
+      if (dx * dx + dy * dy <= rSq) return stroke;
+      continue;
+    }
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      const vx = b.x - a.x;
+      const vy = b.y - a.y;
+      const lenSq = vx * vx + vy * vy;
+      const t =
+        lenSq <= 1e-10
+          ? 0
+          : Math.max(0, Math.min(1, ((worldX - a.x) * vx + (worldY - a.y) * vy) / lenSq));
+      const px = a.x + t * vx;
+      const py = a.y + t * vy;
+      const dx = worldX - px;
+      const dy = worldY - py;
+      if (dx * dx + dy * dy <= rSq) return stroke;
+    }
+  }
+  return null;
+}
+
 export interface DrawingStrokeSession {
   start: (params: {
     pointerId: number;
@@ -357,23 +575,26 @@ export interface DrawingStrokeSession {
     isPrimary: boolean;
     x: number;
     y: number;
+    pressure?: number;
     bounds: BoardBounds;
-    strokeWidth: number;
+    strokeThickness: number;
   }) => boolean;
-  registerExtraPointerDown: (pointerId: number) => boolean; // returns true if stroke cancelled for pinch
+  registerExtraPointerDown: (pointerId: number) => boolean;
   move: (params: {
     pointerId: number;
     x: number;
     y: number;
+    pressure?: number;
     bounds: BoardBounds;
-    strokeWidth: number;
+    strokeThickness: number;
   }) => boolean;
   finish: (params: {
     pointerId: number;
     x: number;
     y: number;
+    pressure?: number;
     bounds: BoardBounds;
-    strokeWidth: number;
+    strokeThickness: number;
   }) => StrokePoint[] | null;
   cancel: (pointerId?: number) => boolean;
   getPoints: () => ReadonlyArray<StrokePoint>;
@@ -382,8 +603,8 @@ export interface DrawingStrokeSession {
 
 /**
  * Pure pointer session controller for freehand strokes:
- * rejects right/middle/non-primary/pinch touches, clamps samples strictly to bounds,
- * and cleans up cleanly on pointer cancellation or canvas exit.
+ * rejects right/middle/non-primary/pinch touches, clamps samples to bounds,
+ * preserves stylus/touch pressure when reported, and clears safely on cancel/Escape.
  */
 export function createDrawingStrokeSession(): DrawingStrokeSession {
   let activePointerId: number | null = null;
@@ -403,9 +624,10 @@ export function createDrawingStrokeSession(): DrawingStrokeSession {
           return false;
         }
       }
-      const clamped = clampPointToBoardBounds(p.x, p.y, p.bounds, p.strokeWidth);
+      const clamped = clampPointToBoardBounds(p.x, p.y, p.bounds, p.strokeThickness);
+      const normP = p.pointerType === 'mouse' ? undefined : normalizeStrokePressure(p.pressure);
       activePointerId = p.pointerId;
-      points = [clamped];
+      points = [normP !== undefined ? { ...clamped, pressure: normP } : clamped];
       return true;
     },
     registerExtraPointerDown: (pointerId) => {
@@ -420,24 +642,34 @@ export function createDrawingStrokeSession(): DrawingStrokeSession {
     move: (p) => {
       if (activePointerId === null || p.pointerId !== activePointerId) return false;
       if (points.length >= MAX_POINTS_PER_STROKE) return false;
-      const clamped = clampPointToBoardBounds(p.x, p.y, p.bounds, p.strokeWidth);
+      const clamped = clampPointToBoardBounds(p.x, p.y, p.bounds, p.strokeThickness);
       const last = points[points.length - 1];
-      if (!shouldAppendStrokePoint(last, clamped, p.strokeWidth)) {
+      if (!shouldAppendStrokePoint(last, clamped, p.strokeThickness)) {
         return false;
       }
-      points.push(clamped);
+      const normP = normalizeStrokePressure(p.pressure);
+      points.push(
+        normP !== undefined && (last?.pressure !== undefined || Math.abs(normP - 0.5) > 0.04)
+          ? { ...clamped, pressure: normP }
+          : clamped
+      );
       return true;
     },
     finish: (p) => {
       if (activePointerId === null || p.pointerId !== activePointerId) return null;
-      const clamped = clampPointToBoardBounds(p.x, p.y, p.bounds, p.strokeWidth);
+      const clamped = clampPointToBoardBounds(p.x, p.y, p.bounds, p.strokeThickness);
       const last = points[points.length - 1];
       if (
         points.length < MAX_POINTS_PER_STROKE &&
         last &&
         Math.hypot(clamped.x - last.x, clamped.y - last.y) >= 0.002
       ) {
-        points.push(clamped);
+        const normP = normalizeStrokePressure(p.pressure);
+        points.push(
+          normP !== undefined && last.pressure !== undefined
+            ? { ...clamped, pressure: normP }
+            : clamped
+        );
       }
       const completed = points.slice();
       activePointerId = null;

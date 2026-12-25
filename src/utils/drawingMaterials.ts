@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { DrawingTool } from '../types/drawing';
+import type { StrokeToolKind } from '../types/drawing';
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -19,20 +19,21 @@ interface TextureEntry {
 
 interface MaterialEntry {
   key: string;
-  tool: DrawingTool;
+  tool: StrokeToolKind;
   material: THREE.Material;
   refCount: number;
 }
 
-const toolTextureCache = new Map<DrawingTool, TextureEntry>();
+const toolTextureCache = new Map<StrokeToolKind, TextureEntry>();
 const strokeMaterialCache = new Map<string, MaterialEntry>();
 
 /**
- * Creates a seamless tileable `256 x 64` grayscale alphaMap tailored per drawing tool.
- * UV.x tiles smoothly along stroke length; UV.y spans [0, 1] across stroke thickness.
+ * Generates a seamless tileable `256 x 64` grayscale alphaMap tailored per stroke tool:
+ * - `'pen'`: crisp high-contrast ink with tight 10% anti-aliased edge feather
+ * - `'sketch'`: textured graphite / chalk grain streaks + board tooth clearly distinct from Pen
  */
 function createToolAlphaTexture(
-  tool: DrawingTool,
+  tool: StrokeToolKind,
   maxAniso: number
 ): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
@@ -47,9 +48,8 @@ function createToolAlphaTexture(
 
   const img = ctx.createImageData(w, h);
   const data = img.data;
-  const rand = mulberry32(tool === 'pen' ? 101 : tool === 'pencil' ? 202 : 303);
+  const rand = mulberry32(tool === 'pen' ? 101 : 307);
 
-  // Precompute seamless 1D streaks along U so horizontal wrapping never shows a seam
   const streakRows = new Float32Array(h);
   for (let y = 0; y < h; y++) {
     streakRows[y] = rand();
@@ -57,7 +57,7 @@ function createToolAlphaTexture(
 
   for (let y = 0; y < h; y++) {
     const v = y / (h - 1);
-    const distFromCenter = Math.abs(v - 0.5) * 2; // 0 center .. 1 edge
+    const distFromCenter = Math.abs(v - 0.5) * 2;
     const streak = streakRows[y];
 
     for (let x = 0; x < w; x++) {
@@ -65,41 +65,29 @@ function createToolAlphaTexture(
       let alpha = 255;
 
       if (tool === 'pen') {
-        // Crisp ink with tight smooth anti-aliased edge feather over outermost 10%
         const edge =
           distFromCenter <= 0.86
             ? 1
             : Math.max(0, 1 - (distFromCenter - 0.86) / 0.14);
         alpha = Math.round(edge * edge * 255);
-      } else if (tool === 'pencil') {
-        // Graphite grain streaks + subtle felt paper tooth (fine & crisp at all zoom levels)
-        const edge =
-          distFromCenter <= 0.72
-            ? 1
-            : Math.max(0, 1 - (distFromCenter - 0.72) / 0.28);
-        const longitudinal =
-          0.72 +
-          0.16 * Math.sin(uAngle * 3 + streak * 6.28) +
-          0.12 * Math.cos(uAngle * 7 + y * 0.45);
-        const tooth = 0.74 + 0.26 * rand();
-        const combined = Math.max(0, Math.min(1, edge * longitudinal * tooth));
-        alpha = Math.round(combined * 245);
       } else {
-        // Chalk: soft fibrous borders + board micro-stipple allowing chalkboard texture peek-through
-        const roughEdge = 0.64 + 0.16 * Math.sin(uAngle * 5 + streak * 6.28);
+        // Sketch: fibrous pencil/chalk grain streaks + organic board tooth
+        const roughEdge = 0.62 + 0.18 * Math.sin(uAngle * 5 + streak * 6.28);
         const edge =
           distFromCenter <= roughEdge
             ? 1
             : Math.max(0, 1 - (distFromCenter - roughEdge) / Math.max(0.12, 1 - roughEdge));
-        const chalkPore = rand();
-        const dryGrain = chalkPore > 0.12 ? 0.65 + 0.35 * chalkPore : 0.28;
-        const streakMod = 0.84 + 0.16 * Math.sin(uAngle * 4 + y * 0.31);
+        const tooth = rand();
+        const dryGrain = tooth > 0.14 ? 0.66 + 0.34 * tooth : 0.28;
+        const streakMod =
+          0.78 +
+          0.14 * Math.sin(uAngle * 4 + y * 0.35) +
+          0.08 * Math.cos(uAngle * 9 + streak * 6.28);
         const combined = Math.max(0, Math.min(1, edge * dryGrain * streakMod));
-        alpha = Math.round(combined * 250);
+        alpha = Math.round(combined * 246);
       }
 
       const idx = (y * w + x) * 4;
-      // AlphaMap in Three.js reads the green channel (write pure luminance RGB for clarity)
       data[idx] = alpha;
       data[idx + 1] = alpha;
       data[idx + 2] = alpha;
@@ -121,7 +109,7 @@ function createToolAlphaTexture(
 }
 
 function retainToolAlphaTexture(
-  tool: DrawingTool,
+  tool: StrokeToolKind,
   maxAniso: number
 ): THREE.CanvasTexture | null {
   const existing = toolTextureCache.get(tool);
@@ -135,7 +123,7 @@ function retainToolAlphaTexture(
   return tex;
 }
 
-function releaseToolAlphaTexture(tool: DrawingTool): void {
+function releaseToolAlphaTexture(tool: StrokeToolKind): void {
   const existing = toolTextureCache.get(tool);
   if (!existing) return;
   existing.refCount = Math.max(0, existing.refCount - 1);
@@ -146,7 +134,7 @@ function releaseToolAlphaTexture(tool: DrawingTool): void {
 }
 
 export function getStrokeMaterialKey(
-  tool: DrawingTool,
+  tool: StrokeToolKind,
   color: string,
   opacity: number
 ): string {
@@ -154,11 +142,11 @@ export function getStrokeMaterialKey(
 }
 
 /**
- * Acquires a ref-counted shared material for `(tool, color, opacity)` without duplicating
- * materials or textures across multiple strokes. Disposes cleanly only when `refCount === 0`.
+ * Acquires a ref-counted shared material per `(tool, color, opacity)` so many strokes
+ * share GPU shaders/textures without duplication and dispose cleanly at `refCount === 0`.
  */
 export function acquireStrokeMaterial(
-  tool: DrawingTool,
+  tool: StrokeToolKind,
   color: string,
   opacity: number,
   maxAniso = 4
@@ -171,47 +159,32 @@ export function acquireStrokeMaterial(
   }
 
   const alphaMap = retainToolAlphaTexture(tool, maxAniso);
-
-  let material: THREE.Material;
-  if (tool === 'pen') {
-    material = new THREE.MeshBasicMaterial({
-      color,
-      alphaMap: alphaMap ?? undefined,
-      transparent: true,
-      opacity,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    });
-  } else if (tool === 'pencil') {
-    material = new THREE.MeshBasicMaterial({
-      color,
-      alphaMap: alphaMap ?? undefined,
-      transparent: true,
-      opacity,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    });
-  } else {
-    // Chalk reacts slightly to board lighting while staying bright and matte on green felt
-    material = new THREE.MeshStandardMaterial({
-      color,
-      emissive: color,
-      emissiveIntensity: 0.22,
-      roughness: 0.96,
-      metalness: 0.0,
-      alphaMap: alphaMap ?? undefined,
-      transparent: true,
-      opacity,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    });
-  }
+  const material =
+    tool === 'pen'
+      ? new THREE.MeshBasicMaterial({
+          color,
+          alphaMap: alphaMap ?? undefined,
+          transparent: true,
+          opacity,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        })
+      : new THREE.MeshStandardMaterial({
+          color,
+          emissive: color,
+          emissiveIntensity: 0.25,
+          roughness: 0.94,
+          metalness: 0.0,
+          alphaMap: alphaMap ?? undefined,
+          transparent: true,
+          opacity,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        });
 
   strokeMaterialCache.set(key, {
     key,
@@ -239,7 +212,7 @@ export function getStrokeMaterialRefCount(key: string): number {
   return strokeMaterialCache.get(key)?.refCount ?? 0;
 }
 
-export function getToolTextureRefCount(tool: DrawingTool): number {
+export function getToolTextureRefCount(tool: StrokeToolKind): number {
   return toolTextureCache.get(tool)?.refCount ?? 0;
 }
 

@@ -30,11 +30,18 @@ import {
   defaultDocumentStorage,
 } from '../utils/documentStorage';
 import {
+  RAISE_ON_INTERACT,
+  allocateDuplicateLayerZ,
+  allocateTopLayerZ,
+  registerLayerStoreAdapter,
+} from '../utils/layerOrder';
+import {
   allocateNextZIndex,
   notifyItemDeleted,
   peekZOrderWatermark,
   syncZOrderWatermark,
 } from '../utils/zOrder';
+import { emitConnectorObjectChanged } from '../utils/connectorAnchors';
 import { useDocumentFlipStore } from './useDocumentFlipStore';
 
 export interface ParsedDocumentFilesResult {
@@ -349,7 +356,7 @@ interface DocumentsStoreState {
   requestDeleteFileConfirm: (docId: string | null) => void;
   deleteDocumentFile: (docId: string, storage?: DocumentBlobStore) => Promise<void>;
 
-  renormalizeZIndices: (map: Map<string, number>) => void;
+  renormalizeZIndices: (map: Map<string, number>) => boolean;
   hydrateDocuments: () => void;
   runStartupOrphanCleanup: (storage?: DocumentBlobStore) => Promise<string[]>;
 }
@@ -495,7 +502,7 @@ export const useDocumentsStore = create<DocumentsStoreState>((set, get) => ({
         y: pos.y,
         width,
         rotation: tilt,
-        zIndex: allocateNextZIndex(pinnedDocs),
+        zIndex: allocateTopLayerZ(pinnedDocs),
         createdAt,
       };
       nextPinned = [...pinnedDocs, createdStack];
@@ -573,7 +580,7 @@ export const useDocumentsStore = create<DocumentsStoreState>((set, get) => ({
       y: pos.y,
       width,
       rotation: tilt,
-      zIndex: allocateNextZIndex(pinnedDocs),
+      zIndex: allocateTopLayerZ(pinnedDocs),
       createdAt: Date.now(),
     };
 
@@ -627,7 +634,7 @@ export const useDocumentsStore = create<DocumentsStoreState>((set, get) => ({
     const { pinnedDocs } = get();
     const target = pinnedDocs.find((d) => d.id === stackId);
     if (!target) return;
-    if (target.zIndex >= peekZOrderWatermark()) {
+    if (!RAISE_ON_INTERACT || target.zIndex >= peekZOrderWatermark()) {
       set({ selectedDocumentId: stackId });
       return;
     }
@@ -645,6 +652,14 @@ export const useDocumentsStore = create<DocumentsStoreState>((set, get) => ({
     const { pinnedDocs } = get();
     const target = pinnedDocs.find((d) => d.id === stackId);
     if (!target) return;
+
+    if (!RAISE_ON_INTERACT) {
+      set({
+        selectedDocumentId: stackId,
+        draggingDocumentId: stackId,
+      });
+      return;
+    }
 
     const nextPinned =
       target.zIndex >= peekZOrderWatermark()
@@ -679,6 +694,7 @@ export const useDocumentsStore = create<DocumentsStoreState>((set, get) => ({
         d.id === stackId ? { ...d, x: clamped.x, y: clamped.y } : d
       ),
     }));
+    emitConnectorObjectChanged('document', stackId);
   },
 
   endDocumentDrag: () => {
@@ -706,6 +722,7 @@ export const useDocumentsStore = create<DocumentsStoreState>((set, get) => ({
     );
     savePinnedDocsToStorage(nextPinned);
     set({ pinnedDocs: nextPinned });
+    emitConnectorObjectChanged('document', selectedDocumentId);
   },
 
   startDocumentResize: (stackId) => {
@@ -733,6 +750,7 @@ export const useDocumentsStore = create<DocumentsStoreState>((set, get) => ({
           : d
       ),
     }));
+    emitConnectorObjectChanged('document', stackId);
   },
 
   endDocumentResize: () => {
@@ -773,11 +791,12 @@ export const useDocumentsStore = create<DocumentsStoreState>((set, get) => ({
       x: pos.x,
       y: pos.y,
       rotation: tilt,
-      zIndex: allocateNextZIndex(pinnedDocs),
+      zIndex: allocateDuplicateLayerZ('document', stackId, pinnedDocs),
       createdAt: Date.now(),
     };
 
-    const nextPinned = [...pinnedDocs, copy];
+    const refreshedPinned = get().pinnedDocs;
+    const nextPinned = [...refreshedPinned, copy];
     savePinnedDocsToStorage(nextPinned);
     set({
       pinnedDocs: nextPinned,
@@ -886,9 +905,11 @@ export const useDocumentsStore = create<DocumentsStoreState>((set, get) => ({
       return d;
     });
     if (changed) {
-      savePinnedDocsToStorage(nextPinned);
+      const saved = savePinnedDocsToStorage(nextPinned);
+      if (!saved) return false;
       set({ pinnedDocs: nextPinned });
     }
+    return true;
   },
 
   hydrateDocuments: () => {
@@ -908,3 +929,11 @@ export const useDocumentsStore = create<DocumentsStoreState>((set, get) => ({
     return cleanupOrphanDocumentBlobs(storage, files, filesParsedOk);
   },
 }));
+
+registerLayerStoreAdapter({
+  kind: 'document',
+  getItems: () => useDocumentsStore.getState().pinnedDocs,
+  applyZMap: (map) => useDocumentsStore.getState().renormalizeZIndices(map),
+  getSelectedId: () => useDocumentsStore.getState().selectedDocumentId,
+  selectItem: (id) => useDocumentsStore.getState().selectDocument(id),
+});

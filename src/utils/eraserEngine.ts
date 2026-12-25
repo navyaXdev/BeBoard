@@ -1,65 +1,29 @@
-import {
-  type BoardAnnotation,
-  ERASER_SIZE_PRESETS,
-  type EraserSizePreset,
-  type FreehandStroke,
-  type StrokePoint,
-} from '../types/drawing';
+import type { DrawingStroke, StrokePoint } from '../types/drawing';
 
-const MIN_ERASER_WORLD_RADIUS = 0.045;
-const MAX_ERASER_WORLD_RADIUS = 1.8;
-
-/**
- * Computes a zoom-predictable world-unit eraser radius from camera distance and vertical FOV,
- * ensuring small details can be erased cleanly zoomed in and sweeping strokes feels responsive zoomed out.
- */
-export function computeEffectiveEraserRadius(
-  presetId: EraserSizePreset,
-  cameraDistance?: number,
-  verticalFovDeg = 42
-): number {
-  const preset =
-    ERASER_SIZE_PRESETS.find((p) => p.id === presetId) ?? ERASER_SIZE_PRESETS[1];
-  if (
-    typeof cameraDistance !== 'number' ||
-    !Number.isFinite(cameraDistance) ||
-    cameraDistance <= 0
-  ) {
-    return preset.fallbackWorldRadius;
-  }
-  const halfFovRad = (Math.max(10, Math.min(120, verticalFovDeg)) * Math.PI) / 360;
-  const visibleHeight = 2 * cameraDistance * Math.tan(halfFovRad);
-  const raw = visibleHeight * preset.screenFraction;
-  return Math.max(MIN_ERASER_WORLD_RADIUS, Math.min(MAX_ERASER_WORLD_RADIUS, raw));
-}
-
-export function pointToSegmentDistanceSq(
+function pointToSegmentDistanceSq(
   px: number,
   py: number,
   ax: number,
   ay: number,
   bx: number,
   by: number
-): { distSq: number; t: number } {
+): number {
   const vx = bx - ax;
   const vy = by - ay;
   const lenSq = vx * vx + vy * vy;
   if (lenSq <= 1e-10) {
     const dx = px - ax;
     const dy = py - ay;
-    return { distSq: dx * dx + dy * dy, t: 0 };
+    return dx * dx + dy * dy;
   }
   const t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / lenSq));
   const cx = ax + t * vx;
   const cy = ay + t * vy;
   const dx = px - cx;
   const dy = py - cy;
-  return { distSq: dx * dx + dy * dy, t };
+  return dx * dx + dy * dy;
 }
 
-/**
- * Computes exact parametric interval [t0, t1] within [0, 1] where segment AB lies inside circle (cx, cy, r).
- */
 function segmentCircleIntersectionInterval(
   ax: number,
   ay: number,
@@ -117,7 +81,18 @@ function computePolylineLength(pts: ReadonlyArray<StrokePoint>): number {
   return len;
 }
 
-function createSplitId(baseId: string, partIndex: number): string {
+function lerpOptPressure(
+  a: number | undefined,
+  b: number | undefined,
+  t: number
+): number | undefined {
+  if (a === undefined && b === undefined) return undefined;
+  const pa = a ?? 0.5;
+  const pb = b ?? 0.5;
+  return Math.round((pa + (pb - pa) * t) * 100) / 100;
+}
+
+function createSplitStrokeId(baseId: string, partIndex: number): string {
   const suffix =
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID().slice(0, 8)
@@ -126,28 +101,25 @@ function createSplitId(baseId: string, partIndex: number): string {
 }
 
 /**
- * Partially erases a single FreehandStroke along a swept circular capsule between `segA` and `segB`.
- * Returns:
- * - `[stroke]` (exact original reference) if untouched
- * - `[]` if wholly erased or reduced to a negligible sub-threshold splinter
- * - split `FreehandStroke[]` segments preserving original `tool`, `color`, `size`, `opacity`, and `createdAt`
+ * Partially erases a `DrawingStroke` along a swept circular capsule `(segA, segB)` at `eraserRadius`.
+ * Untouched strokes return the exact same object reference (`changed: false`); partially erased
+ * strokes split into valid surviving fragments retaining tool/style/pressure/layer rank cleanly.
  */
 export function eraseStrokeWithSweptCapsule(
-  stroke: FreehandStroke,
+  stroke: DrawingStroke,
   segA: StrokePoint,
   segB: StrokePoint,
   eraserRadius: number
-): { result: FreehandStroke[]; changed: boolean } {
-  const effectiveR = Math.max(0.01, eraserRadius + stroke.size * 0.42);
+): { result: DrawingStroke[]; changed: boolean } {
+  const effectiveR = Math.max(0.01, eraserRadius + stroke.thickness * 0.42);
 
-  // Sample centers along the swept drag segment closely enough to form a continuous capsule
   const sweepDx = segB.x - segA.x;
   const sweepDy = segB.y - segA.y;
   const sweepLen = Math.hypot(sweepDx, sweepDy);
   const stepMax = Math.max(0.008, eraserRadius * 0.35);
   const steps = Math.max(1, Math.ceil(sweepLen / stepMax));
 
-  const capsuleCenters: StrokePoint[] = [];
+  const capsuleCenters: Array<{ x: number; y: number }> = [];
   for (let s = 0; s <= steps; s++) {
     const t = steps === 0 ? 0 : s / steps;
     capsuleCenters.push({
@@ -156,11 +128,10 @@ export function eraseStrokeWithSweptCapsule(
     });
   }
 
-  // Handle single-point dots
   if (stroke.points.length === 1) {
     const p = stroke.points[0];
-    const hit = pointToSegmentDistanceSq(p.x, p.y, segA.x, segA.y, segB.x, segB.y);
-    if (hit.distSq <= effectiveR * effectiveR) {
+    const distSq = pointToSegmentDistanceSq(p.x, p.y, segA.x, segA.y, segB.x, segB.y);
+    if (distSq <= effectiveR * effectiveR) {
       return { result: [], changed: true };
     }
     return { result: [stroke], changed: false };
@@ -190,18 +161,16 @@ export function eraseStrokeWithSweptCapsule(
     }
 
     if (clipped.length === 0) {
-      // Entire segment survives cleanly
       if (activeRun.length === 0) {
-        activeRun.push({ x: a.x, y: a.y });
+        activeRun.push({ ...a });
       }
-      activeRun.push({ x: b.x, y: b.y });
+      activeRun.push({ ...b });
       continue;
     }
 
     anyErased = true;
     const merged = mergeSortedIntervals(clipped);
 
-    // Collect complement surviving intervals in [0, 1]
     let cursor = 0;
     const keepIntervals: Array<[number, number]> = [];
     for (const [killStart, killEnd] of merged) {
@@ -218,11 +187,22 @@ export function eraseStrokeWithSweptCapsule(
     const dy = b.y - a.y;
 
     for (const [k0, k1] of keepIntervals) {
-      const p0 = { x: a.x + dx * k0, y: a.y + dy * k0 };
-      const p1 = { x: a.x + dx * k1, y: a.y + dy * k1 };
+      const p0: StrokePoint = {
+        x: a.x + dx * k0,
+        y: a.y + dy * k0,
+        ...(lerpOptPressure(a.pressure, b.pressure, k0) !== undefined
+          ? { pressure: lerpOptPressure(a.pressure, b.pressure, k0) }
+          : {}),
+      };
+      const p1: StrokePoint = {
+        x: a.x + dx * k1,
+        y: a.y + dy * k1,
+        ...(lerpOptPressure(a.pressure, b.pressure, k1) !== undefined
+          ? { pressure: lerpOptPressure(a.pressure, b.pressure, k1) }
+          : {}),
+      };
 
       if (k0 <= 1e-4 && activeRun.length > 0) {
-        // Continues seamlessly from previous segment
         activeRun.push(p1);
       } else {
         if (activeRun.length >= 2) {
@@ -255,22 +235,19 @@ export function eraseStrokeWithSweptCapsule(
     return { result: [stroke], changed: false };
   }
 
-  // Drop tiny negligible fragments below stroke visual scale to prevent orphan dots after erasing
-  const minFragmentLen = Math.max(0.015, stroke.size * 0.35);
-  const cleaned: FreehandStroke[] = [];
+  const minFragmentLen = Math.max(0.015, stroke.thickness * 0.35);
+  const cleaned: DrawingStroke[] = [];
   for (let idx = 0; idx < survivingRuns.length; idx++) {
     const run = survivingRuns[idx];
     if (run.length < 2) continue;
     if (computePolylineLength(run) < minFragmentLen) continue;
     cleaned.push({
-      id: cleaned.length === 0 && survivingRuns.length === 1 ? stroke.id : createSplitId(stroke.id, idx),
-      kind: 'freehand',
-      tool: stroke.tool,
-      color: stroke.color,
-      size: stroke.size,
-      opacity: stroke.opacity,
+      ...stroke,
+      id:
+        cleaned.length === 0 && survivingRuns.length === 1
+          ? stroke.id
+          : createSplitStrokeId(stroke.id, idx),
       points: run,
-      createdAt: stroke.createdAt,
     });
   }
 
@@ -278,25 +255,22 @@ export function eraseStrokeWithSweptCapsule(
 }
 
 /**
- * Applies partial swept-capsule erasing across an annotation list.
- * Erases ONLY `kind === 'freehand'` strokes; shapes, arrows, and text boxes remain untouched.
+ * Erases ONLY `DrawingStroke[]` items across a swept eraser segment.
+ * Other board objects (Notes, Photos, Documents, TextBoxes, Shapes, Arrows) are never affected.
  */
-export function eraseAnnotationsWithCapsule(
-  annotations: ReadonlyArray<BoardAnnotation>,
+export function eraseStrokesWithCapsule(
+  strokes: ReadonlyArray<DrawingStroke>,
   segA: StrokePoint,
   segB: StrokePoint,
-  eraserRadius: number
-): { annotations: BoardAnnotation[]; changed: boolean } {
+  eraserThickness: number
+): { strokes: DrawingStroke[]; changed: boolean } {
+  const eraserRadius = Math.max(0.02, eraserThickness * 0.5);
   let anyChanged = false;
-  const next: BoardAnnotation[] = [];
+  const next: DrawingStroke[] = [];
 
-  for (const item of annotations) {
-    if (item.kind !== 'freehand') {
-      next.push(item);
-      continue;
-    }
-    const { result, changed } = eraseStrokeBySweptWrapper(
-      item,
+  for (const stroke of strokes) {
+    const { result, changed } = eraseStrokeWithSweptCapsule(
+      stroke,
       segA,
       segB,
       eraserRadius
@@ -308,15 +282,6 @@ export function eraseAnnotationsWithCapsule(
   }
 
   return anyChanged
-    ? { annotations: next, changed: true }
-    : { annotations: annotations as BoardAnnotation[], changed: false };
-}
-
-function eraseStrokeBySweptWrapper(
-  stroke: FreehandStroke,
-  segA: StrokePoint,
-  segB: StrokePoint,
-  eraserRadius: number
-) {
-  return eraseStrokeWithSweptCapsule(stroke, segA, segB, eraserRadius);
+    ? { strokes: next, changed: true }
+    : { strokes: strokes as DrawingStroke[], changed: false };
 }

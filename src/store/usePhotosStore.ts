@@ -23,11 +23,18 @@ import {
   findPhotoSpawnPosition,
 } from '../utils/photoBounds';
 import {
+  RAISE_ON_INTERACT,
+  allocateDuplicateLayerZ,
+  allocateTopLayerZ,
+  registerLayerStoreAdapter,
+} from '../utils/layerOrder';
+import {
   allocateNextZIndex,
   notifyItemDeleted,
   peekZOrderWatermark,
   syncZOrderWatermark,
 } from '../utils/zOrder';
+import { emitConnectorObjectChanged } from '../utils/connectorAnchors';
 
 export interface ParsedPhotosResult {
   photos: PinnedPhoto[];
@@ -173,7 +180,7 @@ interface PhotosStoreState {
   duplicatePhoto: (id: string, bounds: BoardBounds, occupiedPositions?: ReadonlyArray<{ x: number; y: number }>) => string | null;
   deletePhoto: (id: string, imageStore?: ImageBlobStore) => Promise<void>;
 
-  renormalizeZIndices: (map: Map<string, number>) => void;
+  renormalizeZIndices: (map: Map<string, number>) => boolean;
   runStartupOrphanCleanup: (imageStore?: ImageBlobStore) => Promise<string[]>;
 }
 
@@ -292,7 +299,7 @@ export const usePhotosStore = create<PhotosStoreState>((set, get) => ({
       width,
       aspect: payload.aspect,
       rotation,
-      zIndex: allocateNextZIndex(latestPhotos),
+      zIndex: allocateTopLayerZ(latestPhotos),
       createdAt,
     };
 
@@ -324,6 +331,15 @@ export const usePhotosStore = create<PhotosStoreState>((set, get) => ({
     const { photos } = get();
     const target = photos.find((p) => p.id === id);
     if (!target) return;
+
+    if (!RAISE_ON_INTERACT) {
+      set({
+        selectedPhotoId: id,
+        focusedPhotoId: id,
+        confirmDeletePhotoId: null,
+      });
+      return;
+    }
 
     const topKnown = peekZOrderWatermark();
     const nextPhotos =
@@ -380,12 +396,23 @@ export const usePhotosStore = create<PhotosStoreState>((set, get) => ({
     );
     savePhotosToStorage(nextPhotos);
     set({ photos: nextPhotos });
+    emitConnectorObjectChanged('photo', selectedPhotoId);
   },
 
   startPhotoDrag: (id) => {
     const { photos } = get();
     const target = photos.find((p) => p.id === id);
     if (!target) return;
+
+    if (!RAISE_ON_INTERACT) {
+      set({
+        selectedPhotoId: id,
+        focusedPhotoId: id,
+        draggingPhotoId: id,
+        confirmDeletePhotoId: null,
+      });
+      return;
+    }
 
     const topKnown = peekZOrderWatermark();
     const nextPhotos =
@@ -421,6 +448,7 @@ export const usePhotosStore = create<PhotosStoreState>((set, get) => ({
         p.id === id ? { ...p, x: clamped.x, y: clamped.y } : p
       ),
     }));
+    emitConnectorObjectChanged('photo', id);
   },
 
   endPhotoDrag: () => {
@@ -458,6 +486,7 @@ export const usePhotosStore = create<PhotosStoreState>((set, get) => ({
         p.id === id ? { ...p, width: res.width, x: res.x, y: res.y } : p
       ),
     }));
+    emitConnectorObjectChanged('photo', id);
   },
 
   endPhotoResize: () => {
@@ -534,11 +563,12 @@ export const usePhotosStore = create<PhotosStoreState>((set, get) => ({
       x: pos.x,
       y: pos.y,
       rotation: randomTiltRad(),
-      zIndex: allocateNextZIndex(photos),
+      zIndex: allocateDuplicateLayerZ('photo', id, photos),
       createdAt: Date.now(),
     };
 
-    const nextPhotos = [...photos, copy];
+    const refreshedPhotos = get().photos;
+    const nextPhotos = [...refreshedPhotos, copy];
     savePhotosToStorage(nextPhotos);
     set({
       photos: nextPhotos,
@@ -593,9 +623,11 @@ export const usePhotosStore = create<PhotosStoreState>((set, get) => ({
       return p;
     });
     if (changed) {
-      savePhotosToStorage(nextPhotos);
+      const saved = savePhotosToStorage(nextPhotos);
+      if (!saved) return false;
       set({ photos: nextPhotos });
     }
+    return true;
   },
 
   runStartupOrphanCleanup: async (imageStore = defaultImageStorage) => {
@@ -604,3 +636,11 @@ export const usePhotosStore = create<PhotosStoreState>((set, get) => ({
     return cleanupOrphanImages(imageStore, referenced, metadataParsedOk);
   },
 }));
+
+registerLayerStoreAdapter({
+  kind: 'photo',
+  getItems: () => usePhotosStore.getState().photos,
+  applyZMap: (map) => usePhotosStore.getState().renormalizeZIndices(map),
+  getSelectedId: () => usePhotosStore.getState().selectedPhotoId,
+  selectItem: (id) => usePhotosStore.getState().selectPhoto(id),
+});

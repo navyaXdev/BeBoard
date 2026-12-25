@@ -39,11 +39,18 @@ import {
   findNoteSpawnPosition,
 } from '../utils/noteBounds';
 import {
+  RAISE_ON_INTERACT,
+  allocateDuplicateLayerZ,
+  allocateTopLayerZ,
+  registerLayerStoreAdapter,
+} from '../utils/layerOrder';
+import {
   allocateNextZIndex,
   notifyItemDeleted,
   peekZOrderWatermark,
   syncZOrderWatermark,
 } from '../utils/zOrder';
+import { emitConnectorObjectChanged } from '../utils/connectorAnchors';
 
 export const NOTES_STORAGE_KEY = 'beboard.notes.v1';
 
@@ -155,12 +162,13 @@ export function loadNotesFromStorage(): StickyNote[] {
   return loadNotesFromStorageWithStatus().notes;
 }
 
-function saveNotesToStorage(notes: StickyNote[]): void {
+function saveNotesToStorage(notes: StickyNote[]): boolean {
   try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
+    if (typeof window === 'undefined' || !window.localStorage) return false;
     window.localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(notes));
+    return true;
   } catch {
-    // Ignore storage quota or private-mode errors gracefully
+    return false;
   }
 }
 
@@ -228,7 +236,7 @@ interface NotesStoreState {
   deleteNote: (id: string) => void;
   clearSelection: () => void;
   hydrateNotes: () => void;
-  renormalizeZIndices: (map: Map<string, number>) => void;
+  renormalizeZIndices: (map: Map<string, number>) => boolean;
 }
 
 const initialNotesLoad = loadNotesFromStorageWithStatus();
@@ -277,7 +285,7 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
       x: pos.x,
       y: pos.y,
       rotation: randomTiltRad(),
-      zIndex: nextMaxZ(cleanedNotes),
+      zIndex: allocateTopLayerZ(cleanedNotes),
       createdAt: Date.now(),
       ...NEW_NOTE_FORMAT,
       runs: [],
@@ -304,6 +312,11 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
     const target = notes.find((n) => n.id === id);
     if (!target) return;
 
+    if (!RAISE_ON_INTERACT) {
+      set({ selectedNoteId: id });
+      return;
+    }
+
     const nextNotes =
       target.zIndex >= peekZOrderWatermark()
         ? notes
@@ -325,10 +338,11 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
     const target = notes.find((n) => n.id === id);
     if (!target) return;
     if (target.zIndex >= peekZOrderWatermark()) return;
-    const topZ = nextMaxZ(notes);
+    const topZ = allocateTopLayerZ(notes);
     const nextNotes = notes.map((n) => (n.id === id ? { ...n, zIndex: topZ } : n));
     saveNotesToStorage(nextNotes);
     set({ notes: nextNotes });
+    emitConnectorObjectChanged('note', id);
   },
 
   startEditing: (id) => {
@@ -340,11 +354,14 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
     const target = working.find((n) => n.id === id);
     if (!target) return;
 
-    const topZ = target.zIndex >= peekZOrderWatermark() ? target.zIndex : nextMaxZ(working);
-    const nextNotes = working.map((n) =>
-      n.id === id ? { ...n, zIndex: topZ } : n
-    );
-    saveNotesToStorage(nextNotes);
+    const shouldBump = RAISE_ON_INTERACT && target.zIndex < peekZOrderWatermark();
+    const topZ = shouldBump ? nextMaxZ(working) : target.zIndex;
+    const nextNotes = shouldBump
+      ? working.map((n) => (n.id === id ? { ...n, zIndex: topZ } : n))
+      : working;
+    if (nextNotes !== notes) {
+      saveNotesToStorage(nextNotes);
+    }
     set({
       notes: nextNotes,
       selectedNoteId: id,
@@ -488,6 +505,7 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
 
     saveNotesToStorage(nextNotes);
     set({ notes: nextNotes });
+    emitConnectorObjectChanged('note', id);
   },
 
   updateNoteText: (id, text) => {
@@ -530,6 +548,7 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
     );
     saveNotesToStorage(nextNotes);
     set({ notes: nextNotes });
+    emitConnectorObjectChanged('note', id);
   },
 
   uncheckAllNoteChecks: (id) => {
@@ -542,6 +561,7 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
     );
     saveNotesToStorage(nextNotes);
     set({ notes: nextNotes });
+    emitConnectorObjectChanged('note', id);
   },
 
   deleteDoneNoteLines: (id) => {
@@ -561,6 +581,7 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
     );
     saveNotesToStorage(nextNotes);
     set({ notes: nextNotes });
+    emitConnectorObjectChanged('note', id);
   },
 
   duplicateNote: (id, bounds, currentDraftText, currentTextColor, currentRuns, currentBlocks) => {
@@ -616,11 +637,12 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
       x: pos.x,
       y: pos.y,
       rotation: randomTiltRad(),
-      zIndex: nextMaxZ(baseNotes),
+      zIndex: allocateDuplicateLayerZ('note', id, baseNotes),
       createdAt: Date.now(),
     };
 
-    const nextNotes = [...baseNotes, copy];
+    const refreshedBase = get().notes.map((n) => (n.id === id ? updatedOriginal : n));
+    const nextNotes = [...refreshedBase, copy];
     saveNotesToStorage(nextNotes);
     set({
       notes: nextNotes,
@@ -635,6 +657,14 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
     const { notes } = get();
     const target = notes.find((n) => n.id === id);
     if (!target) return;
+
+    if (!RAISE_ON_INTERACT) {
+      set({
+        selectedNoteId: id,
+        draggingNoteId: id,
+      });
+      return;
+    }
 
     const nextNotes =
       target.zIndex >= peekZOrderWatermark()
@@ -659,6 +689,7 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
         n.id === id ? { ...n, x: clamped.x, y: clamped.y } : n
       ),
     }));
+    emitConnectorObjectChanged('note', id);
   },
 
   endNoteDrag: () => {
@@ -710,8 +741,24 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
       return n;
     });
     if (changed) {
-      saveNotesToStorage(nextNotes);
+      const saved = saveNotesToStorage(nextNotes);
+      if (!saved) return false;
       set({ notes: nextNotes });
     }
+    return true;
   },
 }));
+
+registerLayerStoreAdapter({
+  kind: 'note',
+  getItems: () => useNotesStore.getState().notes,
+  applyZMap: (map) => useNotesStore.getState().renormalizeZIndices(map),
+  getSelectedId: () => useNotesStore.getState().selectedNoteId,
+  selectItem: (id) => {
+    if (id === null) {
+      useNotesStore.getState().clearSelection();
+    } else {
+      useNotesStore.getState().selectNote(id);
+    }
+  },
+});

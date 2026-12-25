@@ -2,12 +2,14 @@ import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useThree } from '@react-three/fiber';
 import { useBoardStore } from '../../store/useBoardStore';
-import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
+import { useRopesStore } from '../../store/useRopesStore';
 import { BOARD_FRONT_Z } from '../../types/note';
 import { getPhotoDimensions } from '../../types/photo';
-import { compareBoardItemsByZ, computeCombinedStackRanks } from '../../utils/zOrder';
+import { clearOtherLayerSelections, makeLayerKey } from '../../utils/layerOrder';
+import { useBoardLayerRanks } from '../../utils/useLayerRanks';
+import { compareBoardItemsByZ } from '../../utils/zOrder';
 import { PinnedPhoto } from './PinnedPhoto';
 
 const MemoPinnedPhoto = memo(PinnedPhoto);
@@ -19,11 +21,6 @@ const BOARD_FRONT_PLANE = new THREE.Plane(
 
 export function PhotosLayer() {
   const photos = usePhotosStore((s) => s.photos);
-  const notes = useNotesStore((s) => s.notes);
-  // Subscribe only to document stack ids + zIndex so moving, resizing, or flipping never triggers photo re-renders
-  const docsRankKey = useDocumentsStore((s) =>
-    s.pinnedDocs.map((d) => `${d.id}:${d.zIndex}`).join('|')
-  );
   const selectedPhotoId = usePhotosStore((s) => s.selectedPhotoId);
   const draggingPhotoId = usePhotosStore((s) => s.draggingPhotoId);
   const resizingPhotoId = usePhotosStore((s) => s.resizingPhotoId);
@@ -38,7 +35,6 @@ export function PhotosLayer() {
   const startCaptionEditing = usePhotosStore((s) => s.startCaptionEditing);
   const duplicatePhoto = usePhotosStore((s) => s.duplicatePhoto);
   const requestDeleteConfirm = usePhotosStore((s) => s.requestDeleteConfirm);
-  const selectNote = useNotesStore((s) => s.selectNote);
 
   const bounds = useBoardStore((s) => s.bounds);
   const { camera, gl } = useThree();
@@ -53,15 +49,7 @@ export function PhotosLayer() {
     [photos]
   );
 
-  const { ranks: globalRanks } = useMemo(
-    () =>
-      computeCombinedStackRanks(
-        notes,
-        photos,
-        useDocumentsStore.getState().pinnedDocs
-      ),
-    [notes, photos, docsRankKey]
-  );
+  const { ranksByKey, totalCount } = useBoardLayerRanks();
 
   // Cursor state during photo move drag
   useEffect(() => {
@@ -157,20 +145,20 @@ export function PhotosLayer() {
   const handleStartDrag = useCallback(
     (photoId: string, grabOffsetX: number, grabOffsetY: number) => {
       grabOffsetRef.current = { x: grabOffsetX, y: grabOffsetY };
-      selectNote(null);
-      useDocumentsStore.getState().clearDocumentSelection();
+      clearOtherLayerSelections('photo');
+      useRopesStore.getState().selectRope(null);
       startPhotoDrag(photoId);
     },
-    [selectNote, startPhotoDrag]
+    [startPhotoDrag]
   );
 
   const handleStartResize = useCallback(
     (photoId: string) => {
-      selectNote(null);
-      useDocumentsStore.getState().clearDocumentSelection();
+      clearOtherLayerSelections('photo');
+      useRopesStore.getState().selectRope(null);
       startPhotoResize(photoId);
     },
-    [selectNote, startPhotoResize]
+    [startPhotoResize]
   );
 
   const handleDuplicate = useCallback(
@@ -188,7 +176,8 @@ export function PhotosLayer() {
         <MemoPinnedPhoto
           key={photo.id}
           photo={photo}
-          stackRank={globalRanks.get(photo.id) ?? 0}
+          stackRank={ranksByKey.get(makeLayerKey('photo', photo.id)) ?? 0}
+          totalLayerCount={totalCount}
           isSelected={selectedPhotoId === photo.id}
           isEditingCaption={editingCaptionPhotoId === photo.id}
           onStartDrag={handleStartDrag}
