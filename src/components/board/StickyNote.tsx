@@ -13,6 +13,10 @@ import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
 import { useShapesStore } from '../../store/useShapesStore';
 import { useViewerStore } from '../../store/useViewerStore';
+import {
+  FLOATING_TOOLBAR_Z_INDEX_RANGE,
+  useIsAnyDialogOpen,
+} from '../../utils/floatingToolbar';
 import { canInteractWithNoteBody } from '../../utils/inputPriority';
 import { projectItemScreenRect } from '../../utils/viewerMath';
 import {
@@ -96,6 +100,7 @@ export function StickyNote({
   const toggleNoteCheck = useNotesStore((s) => s.toggleNoteCheck);
   const zoomToNote = useCameraStore((s) => s.zoomToNote);
   const isViewerOpen = useViewerStore((s) => s.activeViewer !== null);
+  const isAnyDialogOpen = useIsAnyDialogOpen();
   const isLayerHovered = useLayerHistoryStore(
     (s) => s.hoveredLayerItem?.kind === 'note' && s.hoveredLayerItem.id === note.id
   );
@@ -535,15 +540,17 @@ export function StickyNote({
         </lineSegments>
       )}
 
-      {isSelected && !isEditing && !isViewerOpen && (
+      {isSelected && !isEditing && !isViewerOpen && !isAnyDialogOpen && (
         <Html
           position={[width / 2 - 0.06, height / 2 + 0.18, 0.08]}
           center
+          zIndexRange={FLOATING_TOOLBAR_Z_INDEX_RANGE}
           style={{ pointerEvents: 'auto' }}
         >
           <div
+            data-beboard-item-toolbar="true"
             onPointerDown={(e) => e.stopPropagation()}
-            className="flex items-center gap-1 rounded-[3px] border border-[#2B2118] bg-[#D8C49A] px-1.5 py-1 shadow-[0_3px_10px_rgba(0,0,0,0.45)]"
+            className="flex w-max max-w-[calc(100vw-16px)] flex-wrap items-center justify-center gap-1 rounded-[3px] border border-[#2B2118] bg-[#D8C49A] px-1.5 py-1 shadow-[0_3px_10px_rgba(0,0,0,0.45)]"
           >
               <button
               type="button"

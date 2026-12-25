@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { X } from 'lucide-react';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
+import { ConfirmDeleteDialog } from './ConfirmDeleteDialog';
 
 export function DocumentDeleteDialog() {
   const confirmStackId = useDocumentsStore((s) => s.confirmDeleteStackId);
@@ -24,103 +25,51 @@ export function DocumentDeleteDialog() {
     : null;
 
   const isOpen = stack !== null || file !== null;
-  const confirmBtnRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const prevActive = document.activeElement as HTMLElement | null;
-    confirmBtnRef.current?.focus();
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-        if (stack) requestDeleteStackConfirm(null);
-        if (file) requestDeleteFileConfirm(null);
-        prevActive?.focus?.();
-      } else if (e.key === 'Enter') {
-        e.preventDefault();
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-        if (stack) {
-          deletePinnedStack(stack.id);
-        } else if (file) {
-          void deleteDocumentFile(file.id);
-        }
-        prevActive?.focus?.();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [
-    isOpen,
-    stack?.id,
-    file?.id,
-    requestDeleteStackConfirm,
-    requestDeleteFileConfirm,
-    deletePinnedStack,
-    deleteDocumentFile,
-  ]);
-
-  if (!isOpen) return null;
-
+  const stackFile = stack
+    ? files.find((f) => f.id === stack.documentId) ?? null
+    : null;
   const title = stack
-    ? files.find((f) => f.id === stack.documentId)?.title ?? 'Document'
+    ? stackFile?.title ?? 'Document'
     : file?.title ?? 'Document';
 
-  return (
-    <div
-      role="alertdialog"
-      aria-modal="true"
-      aria-label={stack ? `Remove stack ${title}` : `Delete PDF ${title}`}
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4"
-    >
-      <div className="hud-paper-sheet hud-paper-curl relative w-[min(22rem,calc(100vw-24px))] rounded-[4px] p-4">
-        <span
-          aria-hidden="true"
-          className="hud-paper-stitch pointer-events-none absolute inset-[3px] rounded-[2px]"
-        />
-        <span aria-hidden="true" className="hud-brass-rivet absolute left-1.5 top-1.5" />
-        <span aria-hidden="true" className="hud-brass-rivet absolute right-1.5 top-1.5" />
+  const affectedStacks = file
+    ? pinnedDocs.filter((d) => d.documentId === file.id).length
+    : 0;
 
-        <div className="relative space-y-3">
-          <h2 className="font-hud-heading text-sm text-[var(--hud-ink)]">
-            {stack ? `Remove "${title}" Stack?` : `Delete "${title}" From Library?`}
-          </h2>
-          <p className="font-hud-data text-sm text-[var(--hud-ink-soft)]">
-            {stack
-              ? 'This removes the stack from the board. The PDF stays saved in your library.'
-              : 'This deletes the PDF from your library and removes any stacks using it from the board.'}
-          </p>
-          <div className="flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                if (stack) requestDeleteStackConfirm(null);
-                if (file) requestDeleteFileConfirm(null);
-              }}
-              aria-label="Cancel delete"
-              className="hud-key min-h-[36px] rounded-[2px] px-3 font-hud-heading text-xs leading-none"
-            >
-              Cancel
-            </button>
-            <button
-              ref={confirmBtnRef}
-              type="button"
-              onClick={() => {
-                if (stack) deletePinnedStack(stack.id);
-                else if (file) void deleteDocumentFile(file.id);
-              }}
-              aria-label={stack ? `Confirm remove stack ${title}` : `Confirm delete PDF ${title}`}
-              className="min-h-[36px] rounded-[2px] border border-[#5A1B15] bg-[#8E2F25] px-3 font-hud-heading text-xs leading-none text-[#EADBB8] shadow-[0_2px_0_#4F1711] hover:bg-[#A0352A] focus-visible:outline-2 focus-visible:outline-[#2B2118] focus-visible:outline-offset-2"
-            >
-              Delete
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+  const itemMeta = stack
+    ? `${stack.pages.length} ${stack.pages.length === 1 ? 'pinned page' : 'pinned pages'}`
+    : file
+      ? affectedStacks > 0
+        ? `${file.pageCount} ${file.pageCount === 1 ? 'page' : 'pages'} · ${affectedStacks} ${affectedStacks === 1 ? 'stack' : 'stacks'} on board will also be removed`
+        : `${file.pageCount} ${file.pageCount === 1 ? 'page' : 'pages'} · not currently pinned on the board`
+      : null;
+
+  return (
+    <ConfirmDeleteDialog
+      isOpen={isOpen}
+      zIndexClass="z-[60]"
+      heading={stack ? 'Remove Stack From Board?' : 'Delete PDF From Library?'}
+      itemLabel={title}
+      itemMeta={itemMeta}
+      description={
+        stack
+          ? 'This removes the pinned page stack from the board. The original PDF stays safely saved in your library.'
+          : 'This permanently removes the PDF from your local library along with any pinned stacks using it on the board.'
+      }
+      confirmLabel={stack ? 'Remove' : 'Delete PDF'}
+      confirmAriaLabel={
+        stack ? `Confirm remove stack ${title}` : `Confirm delete PDF ${title}`
+      }
+      cancelAriaLabel="Cancel delete"
+      onCancel={() => {
+        if (stack) requestDeleteStackConfirm(null);
+        if (file) requestDeleteFileConfirm(null);
+      }}
+      onConfirm={() => {
+        if (stack) deletePinnedStack(stack.id);
+        else if (file) void deleteDocumentFile(file.id);
+      }}
+    />
   );
 }
 

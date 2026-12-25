@@ -20,6 +20,11 @@ import {
   clampRopeLabel,
 } from '../../types/rope';
 import { buildLiveConnectableSnapshot, makeConnectableKey } from '../../utils/connectables';
+import {
+  type ScreenRect,
+  resolveFloatingBadgePosition,
+  useIsAnyDialogOpen,
+} from '../../utils/floatingToolbar';
 import { computeRopePointAt, computeRopeSag } from '../../utils/ropeGeometry';
 
 const THICKNESS_LABELS: Record<RopeThickness, string> = {
@@ -304,19 +309,31 @@ export function SelectedItemRopeBadge() {
   const pinnedDocs = useDocumentsStore((s) => s.pinnedDocs);
   const projectWorldToScreen = useCameraStore((s) => s.projectWorldToScreen);
   const isViewerOpen = useViewerStore((s) => s.activeViewer !== null);
+  const isAnyDialogOpen = useIsAnyDialogOpen();
 
+  const badgeRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
 
   const selectedNote =
-    !ropeMode && !isViewerOpen && selectedNoteId && editingNoteId === null
+    !ropeMode && !isViewerOpen && !isAnyDialogOpen && selectedNoteId && editingNoteId === null
       ? notes.find((n) => n.id === selectedNoteId) ?? null
       : null;
   const selectedPhoto =
-    !ropeMode && !isViewerOpen && !selectedNote && selectedPhotoId && editingCaptionPhotoId === null
+    !ropeMode &&
+    !isViewerOpen &&
+    !isAnyDialogOpen &&
+    !selectedNote &&
+    selectedPhotoId &&
+    editingCaptionPhotoId === null
       ? photos.find((p) => p.id === selectedPhotoId) ?? null
       : null;
   const selectedDoc =
-    !ropeMode && !isViewerOpen && !selectedNote && !selectedPhoto && selectedDocumentId
+    !ropeMode &&
+    !isViewerOpen &&
+    !isAnyDialogOpen &&
+    !selectedNote &&
+    !selectedPhoto &&
+    selectedDocumentId
       ? pinnedDocs.find((d) => d.id === selectedDocumentId) ?? null
       : null;
 
@@ -359,47 +376,105 @@ export function SelectedItemRopeBadge() {
     ? countRopesForItem(ropes, targetItem.kind, targetItem.id)
     : 0;
 
+  const targetX = targetItem?.x ?? 0;
+  const targetY = targetItem?.y ?? 0;
+  const targetW = targetItem?.width ?? 0;
+  const targetH = targetItem?.height ?? 0;
+  const targetActive = Boolean(targetItem);
+
   useLayoutEffect(() => {
-    if (!targetItem) {
+    if (!targetActive || !projectWorldToScreen) {
       setPos(null);
       return;
     }
+
+    let rafId = 0;
     const place = () => {
-      if (!projectWorldToScreen) return;
-      const pt = projectWorldToScreen(
-        targetItem.x - targetItem.width / 2,
-        targetItem.y + targetItem.height / 2 + 0.16
+      const topLeft = projectWorldToScreen(
+        targetX - targetW / 2,
+        targetY + targetH / 2 + 0.14
       );
-      if (!pt) {
-        setPos(null);
+      const bottomLeft = projectWorldToScreen(
+        targetX - targetW / 2,
+        targetY - targetH / 2
+      );
+      const bottomRight = projectWorldToScreen(
+        targetX + targetW / 2,
+        targetY - targetH / 2
+      );
+
+      if (!topLeft || !bottomLeft) {
+        setPos((prev) => (prev === null ? prev : null));
         return;
       }
-      setPos({
-        left: Math.max(12, Math.min(window.innerWidth - 132, pt.x)),
-        top: Math.max(12, Math.min(window.innerHeight - 105, pt.y - 16)),
+
+      const avoidRects: ScreenRect[] = [];
+      const toolbarEls = document.querySelectorAll<HTMLElement>(
+        '[data-beboard-item-toolbar="true"]'
+      );
+      toolbarEls.forEach((el) => {
+        const rect = el.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          avoidRects.push({
+            left: rect.left,
+            top: rect.top,
+            right: rect.right,
+            bottom: rect.bottom,
+          });
+        }
       });
+
+      const badgeEl = badgeRef.current;
+      const badgeWidth = badgeEl ? badgeEl.offsetWidth : 108;
+      const badgeHeight = badgeEl ? badgeEl.offsetHeight : 24;
+      const marginBottom = window.innerWidth < 800 ? 128 : 96;
+
+      const next = resolveFloatingBadgePosition({
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+        badgeWidth,
+        badgeHeight,
+        itemTopLeft: topLeft,
+        itemBottomLeft: bottomLeft,
+        itemBottomRight: bottomRight ?? undefined,
+        avoidRects,
+        gap: 8,
+        marginX: 12,
+        marginTop: 12,
+        marginBottom,
+      });
+
+      setPos((prev) =>
+        prev && prev.left === next.left && prev.top === next.top ? prev : next
+      );
     };
+
+    const tick = () => {
+      place();
+      rafId = window.requestAnimationFrame(tick);
+    };
+
     place();
+    rafId = window.requestAnimationFrame(tick);
     window.addEventListener('resize', place);
-    window.addEventListener('pointerup', place);
-    window.addEventListener('wheel', place, { passive: true });
     return () => {
+      window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', place);
-      window.removeEventListener('pointerup', place);
-      window.removeEventListener('wheel', place);
     };
-  }, [targetItem?.id, targetItem?.x, targetItem?.y, targetItem?.width, targetItem?.height, projectWorldToScreen]);
+  }, [targetActive, targetX, targetY, targetW, targetH, count, projectWorldToScreen]);
 
   if (!targetItem || !pos) return null;
 
   return (
     <div
+      ref={badgeRef}
       role="status"
       aria-label={`Connected ropes: ${count}`}
+      data-beboard-rope-badge="true"
       style={{ left: `${pos.left}px`, top: `${pos.top}px` }}
-      className="hud-paper-sheet pointer-events-none fixed z-20 flex items-center gap-1 rounded-[3px] border border-[#2B2118]/75 px-2 py-0.5 shadow-[0_3px_8px_rgba(0,0,0,0.4)]"
+      className="hud-paper-sheet pointer-events-none fixed z-[19] flex items-center gap-1 whitespace-nowrap rounded-[3px] border border-[#2B2118]/75 px-2 py-0.5 shadow-[0_3px_8px_rgba(0,0,0,0.4)]"
     >
-      <Link2 className="h-3 w-3 text-[#8E2F25]" />
+      <Link2 className="h-3 w-3 shrink-0 text-[#8E2F25]" />
       <span className="font-hud-data text-xs font-bold text-[var(--hud-ink)]">
         Connected: {count}
       </span>

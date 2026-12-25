@@ -4,6 +4,7 @@ import { useCameraStore } from '../../store/useCameraStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { MAX_PHOTO_CAPTION_CHARS, getPhotoDimensions } from '../../types/photo';
 import { clampPhotoCaption } from '../../utils/photoBounds';
+import { ConfirmDeleteDialog } from './ConfirmDeleteDialog';
 
 export function PhotoCaptionOverlay() {
   const editingId = usePhotosStore((s) => s.editingCaptionPhotoId);
@@ -148,77 +149,23 @@ export function PhotoDeleteDialog() {
   const requestDeleteConfirm = usePhotosStore((s) => s.requestDeleteConfirm);
 
   const photo = confirmId ? photos.find((p) => p.id === confirmId) ?? null : null;
-  const confirmBtnRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!photo) return;
-    const prevActive = document.activeElement as HTMLElement | null;
-    confirmBtnRef.current?.focus();
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        requestDeleteConfirm(null);
-        prevActive?.focus?.();
-      } else if (e.key === 'Enter') {
-        e.preventDefault();
-        e.stopPropagation();
-        void deletePhoto(photo.id);
-        prevActive?.focus?.();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [photo?.id, deletePhoto, requestDeleteConfirm]);
-
-  if (!photo) return null;
 
   return (
-    <div
-      role="alertdialog"
-      aria-modal="true"
-      aria-label="Confirm delete photo"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4"
-    >
-      <div className="hud-paper-sheet hud-paper-curl relative w-[min(21rem,calc(100vw-24px))] rounded-[4px] p-4">
-        <span
-          aria-hidden="true"
-          className="hud-paper-stitch pointer-events-none absolute inset-[3px] rounded-[2px]"
-        />
-        <span aria-hidden="true" className="hud-brass-rivet absolute left-1.5 top-1.5" />
-        <span aria-hidden="true" className="hud-brass-rivet absolute right-1.5 top-1.5" />
-
-        <div className="relative space-y-3">
-          <h2 className="font-hud-heading text-sm text-[var(--hud-ink)]">
-            Remove Photo From Board?
-          </h2>
-          <p className="font-hud-data text-sm text-[var(--hud-ink-soft)]">
-            There is no undo for photos yet.
-            {photo.caption ? ` Caption: "${photo.caption}"` : ''}
-          </p>
-          <div className="flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => requestDeleteConfirm(null)}
-              aria-label="Cancel delete photo"
-              className="hud-key min-h-[36px] rounded-[2px] px-3 font-hud-heading text-xs leading-none"
-            >
-              Cancel
-            </button>
-            <button
-              ref={confirmBtnRef}
-              type="button"
-              onClick={() => void deletePhoto(photo.id)}
-              aria-label="Confirm delete photo"
-              className="min-h-[36px] rounded-[2px] border border-[#5A1B15] bg-[#8E2F25] px-3 font-hud-heading text-xs leading-none text-[#EADBB8] shadow-[0_2px_0_#4F1711] hover:bg-[#A0352A] focus-visible:outline-2 focus-visible:outline-[#2B2118] focus-visible:outline-offset-2"
-            >
-              Delete
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+    <ConfirmDeleteDialog
+      isOpen={photo !== null}
+      zIndexClass="z-50"
+      heading="Remove Photo From Board?"
+      itemLabel={photo?.caption ? `"${photo.caption}"` : 'Untitled evidence photo'}
+      itemMeta={photo ? 'There is no undo for photos yet.' : null}
+      description="This removes the pinned photo and any connecting strings attached to it."
+      confirmLabel="Remove"
+      confirmAriaLabel="Confirm delete photo"
+      cancelAriaLabel="Cancel delete photo"
+      onCancel={() => requestDeleteConfirm(null)}
+      onConfirm={() => {
+        if (photo) void deletePhoto(photo.id);
+      }}
+    />
   );
 }
 
