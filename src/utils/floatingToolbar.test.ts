@@ -8,14 +8,19 @@ import photoOverlaysSource from '../components/ui/PhotoOverlays.tsx?raw';
 import documentOverlaysSource from '../components/ui/DocumentOverlays.tsx?raw';
 import confirmDeleteDialogSource from '../components/ui/ConfirmDeleteDialog.tsx?raw';
 import ropeOverlaysSource from '../components/ui/RopeOverlays.tsx?raw';
+import cameraRigSource from '../components/board/CameraRig.tsx?raw';
 import shapeInspectorSource from '../components/ui/ShapeInspector.tsx?raw';
 import viewerModalSource from '../components/ui/ViewerModal.tsx?raw';
 import { useDocumentsStore } from '../store/useDocumentsStore';
 import { usePhotosStore } from '../store/usePhotosStore';
 import { useViewerStore } from '../store/useViewerStore';
 import {
+  FLOATING_TOOLBAR_GAP_PX,
   FLOATING_TOOLBAR_Z_INDEX_RANGE,
   type FloatingToolbarSuppressionState,
+  computeScreenRectFromPoints,
+  getItemToolbarWorldAnchor,
+  getRotatedItemCorners,
   isAnyModalDialogOpen,
   resolveFloatingBadgePosition,
   shouldHideFloatingToolbar,
@@ -327,7 +332,7 @@ describe('resolveFloatingBadgePosition collision avoidance', () => {
     });
 
     expect(pos.left).toBe(300);
-    expect(pos.top).toBe(232);
+    expect(pos.top).toBe(228);
   });
 
   it('moves the badge below the item when the toolbar is pinned near the top viewport edge', () => {
@@ -350,8 +355,128 @@ describe('resolveFloatingBadgePosition collision avoidance', () => {
 
   it('keeps RopeOverlays using the collision-avoidance solver and dialog suppression', () => {
     expect(ropeOverlaysSource).toContain('resolveFloatingBadgePosition');
+    expect(ropeOverlaysSource).toContain('getRotatedItemCorners');
+    expect(ropeOverlaysSource).toContain('getItemToolbarWorldAnchor');
+    expect(ropeOverlaysSource).toContain('ESTIMATED_TOOLBAR_SIZE');
+    expect(ropeOverlaysSource).toContain('previousSlotRef');
+    expect(ropeOverlaysSource).toContain('translate3d(');
+    expect(ropeOverlaysSource).toContain('useDocumentsStore.getState().pinnedDocs');
     expect(ropeOverlaysSource).toContain('useIsAnyDialogOpen()');
     expect(ropeOverlaysSource).toContain('Connected: {count}');
+  });
+
+  it('keeps CameraRig projection zero-allocation and behind-camera safe', () => {
+    expect(cameraRigSource).toContain('scratchProjVec');
+    expect(cameraRigSource).toContain('scratchProjVec.z < -1 ||');
+    expect(cameraRigSource).toContain('scratchProjVec.z > 1');
+  });
+
+  it('computes rotated item corners and exact toolbar world anchors for note, photo, and document', () => {
+    const corners = getRotatedItemCorners(10, 5, 4, 2, 0);
+    expect(corners.topLeft).toEqual({ x: 8, y: 6 });
+    expect(corners.bottomRight).toEqual({ x: 12, y: 4 });
+
+    const rotated = getRotatedItemCorners(0, 0, 4, 2, Math.PI / 2);
+    expect(rotated.topLeft.x).toBeCloseTo(-1, 5);
+    expect(rotated.topLeft.y).toBeCloseTo(-2, 5);
+
+    const bounds = computeScreenRectFromPoints([
+      { x: 100, y: 50 },
+      { x: 220, y: 80 },
+      { x: 90, y: 200 },
+      { x: 210, y: 210 },
+    ]);
+    expect(bounds).toEqual({ left: 90, top: 50, right: 220, bottom: 210 });
+
+    const docAnchor = getItemToolbarWorldAnchor('document', 0, 0, 4, 6, 0);
+    expect(docAnchor.x).toBeCloseTo(1.92, 5);
+    expect(docAnchor.y).toBeCloseTo(3.24, 5);
+    expect(docAnchor.localZ).toBe(0.08);
+
+    const noteAnchor = getItemToolbarWorldAnchor('note', 0, 0, 3.2, 3.2, 0);
+    expect(noteAnchor.x).toBeCloseTo(1.54, 5);
+    expect(noteAnchor.y).toBeCloseTo(1.78, 5);
+
+    const photoAnchor = getItemToolbarWorldAnchor('photo', 0, 0, 3.0, 3.6, 0);
+    expect(photoAnchor.x).toBeCloseTo(1.44, 5);
+    expect(photoAnchor.y).toBeCloseTo(1.98, 5);
+  });
+
+  it('prevents rapid slot flickering with hysteresis during small pan/zoom shifts', () => {
+    const toolbarRect = { left: 420, top: 220, right: 860, bottom: 256 };
+    const first = resolveFloatingBadgePosition({
+      viewportWidth: 1440,
+      viewportHeight: 900,
+      badgeWidth: 108,
+      badgeHeight: 24,
+      itemTopLeft: { x: 470, y: 240 },
+      itemBottomLeft: { x: 470, y: 520 },
+      itemBoundsRect: { left: 470, top: 240, right: 720, bottom: 520 },
+      avoidRects: [toolbarRect],
+      gap: FLOATING_TOOLBAR_GAP_PX,
+    });
+    expect(first.slot).toBe('above-toolbar');
+
+    // Shift item slightly closer to toolbar (within 4px hysteresis buffer)
+    const sticky = resolveFloatingBadgePosition({
+      viewportWidth: 1440,
+      viewportHeight: 900,
+      badgeWidth: 108,
+      badgeHeight: 24,
+      itemTopLeft: { x: 470, y: 242 },
+      itemBottomLeft: { x: 470, y: 522 },
+      itemBoundsRect: { left: 470, top: 242, right: 720, bottom: 522 },
+      avoidRects: [{ left: 420, top: 222, right: 860, bottom: 258 }],
+      previousSlot: first.slot,
+      hysteresisPx: 4,
+      gap: FLOATING_TOOLBAR_GAP_PX,
+    });
+    expect(sticky.slot).toBe(first.slot);
+  });
+
+  it('keeps badge clear of multiple overlapping toolbars across desktop and tablet edges', () => {
+    const viewports = [
+      { w: 1920, h: 1080, mb: 96 },
+      { w: 1440, h: 900, mb: 96 },
+      { w: 1366, h: 768, mb: 96 },
+      { w: 1280, h: 720, mb: 96 },
+      { w: 1024, h: 768, mb: 96 },
+      { w: 768, h: 1024, mb: 128 },
+    ];
+
+    for (const vp of viewports) {
+      const tbA = { left: vp.w - 460, top: 18, right: vp.w - 20, bottom: 54 };
+      const tbB = { left: vp.w - 340, top: 24, right: vp.w - 40, bottom: 60 };
+      const res = resolveFloatingBadgePosition({
+        viewportWidth: vp.w,
+        viewportHeight: vp.h,
+        badgeWidth: 108,
+        badgeHeight: 24,
+        itemTopLeft: { x: vp.w - 290, y: 40 },
+        itemBottomLeft: { x: vp.w - 290, y: 290 },
+        itemBottomRight: { x: vp.w - 60, y: 290 },
+        itemBoundsRect: { left: vp.w - 290, top: 40, right: vp.w - 60, bottom: 290 },
+        avoidRects: [tbA, tbB],
+        gap: FLOATING_TOOLBAR_GAP_PX,
+        marginX: 12,
+        marginTop: 12,
+        marginBottom: vp.mb,
+      });
+
+      expect(res.left).toBeGreaterThanOrEqual(12);
+      expect(res.left + 108).toBeLessThanOrEqual(vp.w - 12);
+      expect(res.top).toBeGreaterThanOrEqual(12);
+      expect(res.top + 24).toBeLessThanOrEqual(vp.h - vp.mb);
+
+      for (const tb of [tbA, tbB]) {
+        const overlaps =
+          res.left < tb.right + FLOATING_TOOLBAR_GAP_PX &&
+          res.left + 108 > tb.left - FLOATING_TOOLBAR_GAP_PX &&
+          res.top < tb.bottom + FLOATING_TOOLBAR_GAP_PX &&
+          res.top + 24 > tb.top - FLOATING_TOOLBAR_GAP_PX;
+        expect(overlaps).toBe(false);
+      }
+    }
   });
 });
 

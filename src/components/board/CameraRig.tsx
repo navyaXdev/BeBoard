@@ -218,8 +218,9 @@ export function CameraRig() {
     []
   );
   const centerNdc = useMemo(() => new THREE.Vector2(0, 0), []);
+  const scratchProjVec = useMemo(() => new THREE.Vector3(), []);
 
-  // Register screen-center raycaster & world-to-screen projector for sticky notes
+  // Register screen-center raycaster & zero-allocation world-to-screen projector
   useEffect(() => {
     const getCenter = () => {
       centerRaycaster.setFromCamera(centerNdc, camera);
@@ -231,18 +232,35 @@ export function CameraRig() {
       return ctrl ? { x: ctrl.target.x, y: ctrl.target.y } : { x: 0, y: 0 };
     };
 
-    const project = (x: number, y: number) => {
-      const vec = new THREE.Vector3(x, y, BOARD_FRONT_Z).project(camera);
+    const project = (x: number, y: number, z: number = BOARD_FRONT_Z) => {
+      scratchProjVec.set(x, y, z).project(camera);
+      if (
+        !Number.isFinite(scratchProjVec.x) ||
+        !Number.isFinite(scratchProjVec.y) ||
+        !Number.isFinite(scratchProjVec.z) ||
+        scratchProjVec.z < -1 ||
+        scratchProjVec.z > 1
+      ) {
+        return null;
+      }
       const rect = gl.domElement.getBoundingClientRect();
       return {
-        x: rect.left + ((vec.x + 1) / 2) * rect.width,
-        y: rect.top + ((-vec.y + 1) / 2) * rect.height,
+        x: rect.left + ((scratchProjVec.x + 1) / 2) * rect.width,
+        y: rect.top + ((-scratchProjVec.y + 1) / 2) * rect.height,
       };
     };
 
     registerCameraProjectors(getCenter, project);
     return () => registerCameraProjectors(null, null);
-  }, [camera, gl, centerRaycaster, centerNdc, frontPlane, registerCameraProjectors]);
+  }, [
+    camera,
+    gl,
+    centerRaycaster,
+    centerNdc,
+    frontPlane,
+    scratchProjVec,
+    registerCameraProjectors,
+  ]);
 
   const beginTransitionTo = useCallback(
     (endPose: SphericalPose, minDistLimit: number = MIN_DISTANCE) => {
