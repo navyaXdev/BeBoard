@@ -43,6 +43,7 @@ import {
 import { useShapesStore } from './store/useShapesStore';
 import { useArrowsStore } from './store/useArrowsStore';
 import { useTextBoxesStore } from './store/useTextBoxesStore';
+import { ensureDefaultConnectorAdaptersRegistered } from './utils/connectorAdapters';
 import { useViewerStore } from './store/useViewerStore';
 import { getNoteDimensions } from './types/note';
 import { getPhotoDimensions } from './types/photo';
@@ -181,6 +182,10 @@ export function App() {
       useShapesStore.getState().renormalizeZIndices(map);
       useArrowsStore.getState().renormalizeZIndices(map);
       emitCompactRenormalization(map);
+    }
+    ensureDefaultConnectorAdaptersRegistered();
+    if (allStoresParsedOk) {
+      useArrowsStore.getState().reconcileMissingConnections();
     }
     void photosState.runStartupOrphanCleanup();
     void docsState.runStartupOrphanCleanup();

@@ -115,7 +115,9 @@ export function ArrowsPopover({ anchorRef, deckRef }: ArrowsPopoverProps) {
   const setArrowsPopoverOpen = useArrowsStore((s) => s.setArrowsPopoverOpen);
   const activeCreationMode = useArrowsStore((s) => s.activeCreationMode);
   const interactionMode = useArrowsStore((s) => s.interactionMode);
+  const snapEnabled = useArrowsStore((s) => s.snapEnabled);
   const setActiveCreationMode = useArrowsStore((s) => s.setActiveCreationMode);
+  const setSnapEnabled = useArrowsStore((s) => s.setSnapEnabled);
   const cancelActiveTool = useArrowsStore((s) => s.cancelActiveTool);
 
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -283,20 +285,26 @@ export function ArrowsPopover({ anchorRef, deckRef }: ArrowsPopoverProps) {
           </div>
         </div>
 
-        {(interactionMode === 'create' || interactionMode === 'add-branch') && (
-          <div className="relative z-10 mt-2 flex shrink-0 items-center justify-between gap-2 border-t border-dashed border-[#7E6544]/60 pt-2">
-            <span className="font-hud-data text-[11px] font-bold text-[#2B2118]">
-              Active tool: {activeCreationMode ?? 'branch'}
-            </span>
+        <div className="relative z-10 mt-2 flex shrink-0 items-center justify-between gap-2 border-t border-dashed border-[#7E6544]/60 pt-2">
+          <button
+            type="button"
+            aria-pressed={snapEnabled}
+            onClick={() => setSnapEnabled(!snapEnabled)}
+            title="Toggle magnetic object connector snapping"
+            className="hud-key rounded-[2px] px-2 py-1 font-hud-data text-[11px] font-bold"
+          >
+            Magnetic Snap: {snapEnabled ? 'ON' : 'OFF'}
+          </button>
+          {(interactionMode === 'create' || interactionMode === 'add-branch') && (
             <button
               type="button"
               onClick={cancelActiveTool}
               className="hud-key rounded-[2px] px-2 py-1 font-hud-data text-[11px] font-bold"
             >
-              Return to Select
+              Done ({activeCreationMode ?? 'branch'})
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </div>
   );

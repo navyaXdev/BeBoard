@@ -36,6 +36,11 @@ import {
 } from '../utils/shapeBounds';
 import { validateAndSanitizeSvg } from '../utils/svgShapeSanitizer';
 import { syncZOrderWatermark } from '../utils/zOrder';
+import {
+  emitConnectorObjectChanged,
+  emitConnectorObjectDeleted,
+  emitConnectorSnapshotDiff,
+} from '../utils/connectorAnchors';
 
 export const MAX_SHAPE_HISTORY = 50;
 
@@ -707,6 +712,7 @@ export const useShapesStore = create<ShapesStoreState>((set, get) => ({
         return { ...sh, x: clamped.x, y: clamped.y };
       }),
     }));
+    emitConnectorObjectChanged('shape', id);
   },
 
   endShapeDrag: () => {
@@ -730,6 +736,7 @@ export const useShapesStore = create<ShapesStoreState>((set, get) => ({
         draggingShapeId: null,
         gestureBeforeSnapshot: null,
       });
+      emitConnectorObjectChanged('shape', draggingShapeId);
     }
   },
 
@@ -783,6 +790,7 @@ export const useShapesStore = create<ShapesStoreState>((set, get) => ({
           : sh
       ),
     }));
+    emitConnectorObjectChanged('shape', id);
   },
 
   rotateShapeTo: (id, rotationRad) => {
@@ -792,6 +800,7 @@ export const useShapesStore = create<ShapesStoreState>((set, get) => ({
         sh.id === id && !sh.locked ? { ...sh, rotation: normalized } : sh
       ),
     }));
+    emitConnectorObjectChanged('shape', id);
   },
 
   endShapeTransform: () => {
@@ -815,6 +824,7 @@ export const useShapesStore = create<ShapesStoreState>((set, get) => ({
         transformingShapeId: null,
         gestureBeforeSnapshot: null,
       });
+      emitConnectorObjectChanged('shape', transformingShapeId);
     }
   },
 
@@ -846,6 +856,7 @@ export const useShapesStore = create<ShapesStoreState>((set, get) => ({
       past: [...past, prevSnapshot].slice(-MAX_SHAPE_HISTORY),
       future: [],
     });
+    emitConnectorObjectChanged('shape', selectedShapeId);
   },
 
   updateShapeStyle: (id, patch, bounds, options) => {
@@ -989,6 +1000,7 @@ export const useShapesStore = create<ShapesStoreState>((set, get) => ({
         : past,
       future: recordHistory ? [] : get().future,
     });
+    emitConnectorObjectChanged('shape', id);
   },
 
   flipShapeDirection: (id) => {
@@ -1070,6 +1082,7 @@ export const useShapesStore = create<ShapesStoreState>((set, get) => ({
       draggingShapeId: draggingShapeId === id ? null : draggingShapeId,
       transformingShapeId: transformingShapeId === id ? null : transformingShapeId,
     });
+    emitConnectorObjectDeleted('shape', id);
     return true;
   },
 
@@ -1094,6 +1107,7 @@ export const useShapesStore = create<ShapesStoreState>((set, get) => ({
       transformingShapeId: null,
       gestureBeforeSnapshot: null,
     });
+    emitConnectorSnapshotDiff('shape', currentSnapshot, prev);
     return true;
   },
 
@@ -1118,6 +1132,7 @@ export const useShapesStore = create<ShapesStoreState>((set, get) => ({
       transformingShapeId: null,
       gestureBeforeSnapshot: null,
     });
+    emitConnectorSnapshotDiff('shape', currentSnapshot, next);
     return true;
   },
 

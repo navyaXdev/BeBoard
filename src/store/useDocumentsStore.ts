@@ -41,6 +41,7 @@ import {
   peekZOrderWatermark,
   syncZOrderWatermark,
 } from '../utils/zOrder';
+import { emitConnectorObjectChanged } from '../utils/connectorAnchors';
 import { useDocumentFlipStore } from './useDocumentFlipStore';
 
 export interface ParsedDocumentFilesResult {
@@ -693,6 +694,7 @@ export const useDocumentsStore = create<DocumentsStoreState>((set, get) => ({
         d.id === stackId ? { ...d, x: clamped.x, y: clamped.y } : d
       ),
     }));
+    emitConnectorObjectChanged('document', stackId);
   },
 
   endDocumentDrag: () => {
@@ -720,6 +722,7 @@ export const useDocumentsStore = create<DocumentsStoreState>((set, get) => ({
     );
     savePinnedDocsToStorage(nextPinned);
     set({ pinnedDocs: nextPinned });
+    emitConnectorObjectChanged('document', selectedDocumentId);
   },
 
   startDocumentResize: (stackId) => {
@@ -747,6 +750,7 @@ export const useDocumentsStore = create<DocumentsStoreState>((set, get) => ({
           : d
       ),
     }));
+    emitConnectorObjectChanged('document', stackId);
   },
 
   endDocumentResize: () => {

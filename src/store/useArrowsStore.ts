@@ -25,6 +25,19 @@ import {
   MIN_ARROWHEAD_SIZE,
 } from '../types/arrow';
 import {
+  ALL_CONNECTOR_ANCHOR_IDS,
+  ARROW_SNAP_PREFS_STORAGE_KEY,
+  type ArrowEndpointAttachment,
+  type ArrowRoutingMode,
+  type ConnectorAnchorId,
+  type ConnectorAnchorPoint,
+  type ConnectorTargetBounds,
+  type ConnectorTargetKind,
+  DEFAULT_CONNECTOR_SNAP_RADIUS,
+  MAX_CONNECTOR_SNAP_RADIUS,
+  MIN_CONNECTOR_SNAP_RADIUS,
+} from '../types/connector';
+import {
   clampArrowPointToBoard,
   clampNumber,
   computeDefaultCurvedHandles,
@@ -41,6 +54,16 @@ import {
   translateArrowNodesClamped,
   type Vec2,
 } from '../utils/arrowPath';
+import {
+  buildEndpointAttachment,
+  getConnectorTargetBounds,
+  listAllConnectorTargets,
+  resolveBoundaryPointAtPerimeterT,
+  resolveTargetAnchorPoint,
+  subscribeConnectorObjectEvents,
+} from '../utils/connectorAnchors';
+import { ensureDefaultConnectorAdaptersRegistered } from '../utils/connectorAdapters';
+import { routeConnectedArrowPath } from '../utils/connectorRouting';
 import {
   RAISE_ON_INTERACT,
   allocateDuplicateLayerZ,
@@ -74,6 +97,76 @@ const VALID_HEAD_STYLES = new Set<ArrowheadStyle>([
   'none',
 ]);
 
+const VALID_ROUTING_MODES = new Set<ArrowRoutingMode>([
+  'direct',
+  'elbow',
+  'curved',
+  'manual',
+]);
+
+function cloneEndpointAttachment(
+  att: ArrowEndpointAttachment | null | undefined
+): ArrowEndpointAttachment | null {
+  return att ? { ...att } : null;
+}
+
+function endpointAttachmentsEqual(
+  a: ArrowEndpointAttachment | null | undefined,
+  b: ArrowEndpointAttachment | null | undefined
+): boolean {
+  const aa = a ?? null;
+  const bb = b ?? null;
+  if ((aa === null) !== (bb === null)) return false;
+  if (!aa || !bb) return true;
+  return (
+    aa.targetId === bb.targetId &&
+    aa.targetKind === bb.targetKind &&
+    aa.anchorId === bb.anchorId &&
+    Math.abs(aa.localOffsetX - bb.localOffsetX) <= 1e-6 &&
+    Math.abs(aa.localOffsetY - bb.localOffsetY) <= 1e-6 &&
+    Math.abs(aa.lastValidX - bb.lastValidX) <= 1e-6 &&
+    Math.abs(aa.lastValidY - bb.lastValidY) <= 1e-6
+  );
+}
+
+function parseEndpointAttachment(raw: unknown): ArrowEndpointAttachment | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  if (
+    typeof o.targetId !== 'string' ||
+    !o.targetId ||
+    typeof o.targetKind !== 'string' ||
+    !o.targetKind ||
+    typeof o.anchorId !== 'string' ||
+    !ALL_CONNECTOR_ANCHOR_IDS.has(o.anchorId as ConnectorAnchorId) ||
+    typeof o.lastValidX !== 'number' ||
+    !Number.isFinite(o.lastValidX) ||
+    typeof o.lastValidY !== 'number' ||
+    !Number.isFinite(o.lastValidY)
+  ) {
+    return null;
+  }
+  return {
+    targetId: o.targetId,
+    targetKind: o.targetKind as ConnectorTargetKind,
+    anchorId: o.anchorId as ConnectorAnchorId,
+    localOffsetX:
+      typeof o.localOffsetX === 'number' && Number.isFinite(o.localOffsetX)
+        ? clampNumber(o.localOffsetX, -0.5, 0.5)
+        : 0,
+    localOffsetY:
+      typeof o.localOffsetY === 'number' && Number.isFinite(o.localOffsetY)
+        ? clampNumber(o.localOffsetY, -0.5, 0.5)
+        : 0,
+    boundaryT:
+      typeof o.boundaryT === 'number' && Number.isFinite(o.boundaryT)
+        ? (((o.boundaryT % 1) + 1) % 1)
+        : undefined,
+    lastValidX: o.lastValidX,
+    lastValidY: o.lastValidY,
+  };
+}
+
 function cloneNode(n: ArrowPathNode): ArrowPathNode {
   return {
     id: n.id,
@@ -90,6 +183,8 @@ function cloneArrow(arrow: BoardArrow): BoardArrow {
     nodes: arrow.nodes.map(cloneNode),
     segments: arrow.segments.map((s) => ({ ...s })),
     attachment: arrow.attachment ? { ...arrow.attachment } : null,
+    startConnection: cloneEndpointAttachment(arrow.startConnection),
+    endConnection: cloneEndpointAttachment(arrow.endConnection),
   };
 }
 
@@ -108,6 +203,7 @@ function arrowsEqual(
     if (
       aa.id !== bb.id ||
       aa.mode !== bb.mode ||
+      aa.routingMode !== bb.routingMode ||
       aa.color !== bb.color ||
       aa.strokeWidth !== bb.strokeWidth ||
       aa.opacity !== bb.opacity ||
@@ -122,6 +218,12 @@ function arrowsEqual(
       aa.zIndex !== bb.zIndex ||
       aa.nodes.length !== bb.nodes.length ||
       aa.segments.length !== bb.segments.length
+    ) {
+      return false;
+    }
+    if (
+      !endpointAttachmentsEqual(aa.startConnection, bb.startConnection) ||
+      !endpointAttachmentsEqual(aa.endConnection, bb.endConnection)
     ) {
       return false;
     }
@@ -359,14 +461,36 @@ export function loadArrowsFromStorage(): {
           ? (obj.mode as ArrowCreationMode)
           : 'straight';
 
+      const startConnection = attachment ? null : parseEndpointAttachment(obj.startConnection);
+      const endConnection = parseEndpointAttachment(obj.endConnection);
+
+      const defaultRouting: ArrowRoutingMode =
+        mode === 'elbow'
+          ? 'elbow'
+          : mode === 'curved'
+            ? 'curved'
+            : mode === 'multi-point' || mode === 'freeform'
+              ? 'manual'
+              : startConnection || endConnection
+                ? 'direct'
+                : 'manual';
+      const routingMode: ArrowRoutingMode =
+        typeof obj.routingMode === 'string' &&
+        VALID_ROUTING_MODES.has(obj.routingMode as ArrowRoutingMode)
+          ? (obj.routingMode as ArrowRoutingMode)
+          : defaultRouting;
+
       seen.add(obj.id);
       valid.push({
         id: obj.id,
         mode,
+        routingMode,
         label: typeof obj.label === 'string' ? obj.label.slice(0, 48) : undefined,
         nodes,
         segments,
         attachment,
+        startConnection,
+        endConnection,
         color:
           (typeof obj.color === 'string' && normalizeHexColor(obj.color)) ||
           DEFAULT_ARROW_COLOR,
@@ -453,6 +577,152 @@ function saveArrowsToStorage(arrows: ReadonlyArray<BoardArrow>): boolean {
   }
 }
 
+export function loadSnapPrefsFromStorage(): {
+  snapEnabled: boolean;
+  snapRadius: number;
+} {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return { snapEnabled: true, snapRadius: DEFAULT_CONNECTOR_SNAP_RADIUS };
+    }
+    const raw = window.localStorage.getItem(ARROW_SNAP_PREFS_STORAGE_KEY);
+    if (!raw) {
+      return { snapEnabled: true, snapRadius: DEFAULT_CONNECTOR_SNAP_RADIUS };
+    }
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    return {
+      snapEnabled: typeof parsed.snapEnabled === 'boolean' ? parsed.snapEnabled : true,
+      snapRadius:
+        typeof parsed.snapRadius === 'number' && Number.isFinite(parsed.snapRadius)
+          ? clampNumber(
+              parsed.snapRadius,
+              MIN_CONNECTOR_SNAP_RADIUS,
+              MAX_CONNECTOR_SNAP_RADIUS
+            )
+          : DEFAULT_CONNECTOR_SNAP_RADIUS,
+    };
+  } catch {
+    return { snapEnabled: true, snapRadius: DEFAULT_CONNECTOR_SNAP_RADIUS };
+  }
+}
+
+function saveSnapPrefsToStorage(snapEnabled: boolean, snapRadius: number): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(
+      ARROW_SNAP_PREFS_STORAGE_KEY,
+      JSON.stringify({ snapEnabled, snapRadius })
+    );
+  } catch {
+    // Ignore localStorage quota failures for lightweight snap preferences
+  }
+}
+
+/**
+ * Re-evaluates connected endpoint positions & routing from live board objects
+ * without polling in any render loop.
+ */
+function resolveArrowWithConnections(
+  arrow: BoardArrow,
+  forceReroute = false
+): BoardArrow {
+  if (arrow.nodes.length < 2) return arrow;
+  ensureDefaultConnectorAdaptersRegistered();
+
+  const rawStartConn = arrow.attachment ? null : arrow.startConnection;
+  const rawEndConn = arrow.endConnection;
+
+  const startTarget: ConnectorTargetBounds | null = rawStartConn
+    ? getConnectorTargetBounds(rawStartConn.targetKind, rawStartConn.targetId)
+    : null;
+  const endTarget: ConnectorTargetBounds | null = rawEndConn
+    ? getConnectorTargetBounds(rawEndConn.targetKind, rawEndConn.targetId)
+    : null;
+
+  let startAnchor: ConnectorAnchorPoint | null = null;
+  let nextStartConn = rawStartConn;
+  if (rawStartConn && startTarget) {
+    startAnchor = resolveTargetAnchorPoint(
+      startTarget,
+      rawStartConn.anchorId,
+      rawStartConn.localOffsetX,
+      rawStartConn.localOffsetY,
+      rawStartConn.boundaryT
+    );
+    nextStartConn = buildEndpointAttachment(startTarget, startAnchor);
+  }
+
+  let endAnchor: ConnectorAnchorPoint | null = null;
+  let nextEndConn = rawEndConn;
+  if (rawEndConn && endTarget) {
+    endAnchor = resolveTargetAnchorPoint(
+      endTarget,
+      rawEndConn.anchorId,
+      rawEndConn.localOffsetX,
+      rawEndConn.localOffsetY,
+      rawEndConn.boundaryT
+    );
+    nextEndConn = buildEndpointAttachment(endTarget, endAnchor);
+  }
+
+  const updateStartCoord = Boolean(startAnchor);
+  const updateEndCoord = Boolean(endAnchor);
+
+  if (!updateStartCoord && !updateEndCoord && !forceReroute) {
+    if (
+      endpointAttachmentsEqual(arrow.startConnection, nextStartConn) &&
+      endpointAttachmentsEqual(arrow.endConnection, nextEndConn)
+    ) {
+      return arrow;
+    }
+    return {
+      ...arrow,
+      startConnection: nextStartConn,
+      endConnection: nextEndConn,
+    };
+  }
+
+  const startPoint = startAnchor
+    ? { x: startAnchor.x, y: startAnchor.y }
+    : { x: arrow.nodes[0].x, y: arrow.nodes[0].y };
+  const lastIdx = arrow.nodes.length - 1;
+  const endPoint = endAnchor
+    ? { x: endAnchor.x, y: endAnchor.y }
+    : { x: arrow.nodes[lastIdx].x, y: arrow.nodes[lastIdx].y };
+
+  // Preserve 2-node interactive elbow geometry when unconnected in elbow mode
+  if (
+    arrow.routingMode === 'elbow' &&
+    !startTarget &&
+    !endTarget &&
+    !forceReroute
+  ) {
+    return arrow;
+  }
+
+  const routed = routeConnectedArrowPath({
+    routingMode: arrow.routingMode,
+    existingNodes: arrow.nodes,
+    existingSegments: arrow.segments,
+    startPoint,
+    endPoint,
+    startAnchor,
+    endAnchor,
+    startTarget,
+    endTarget,
+    updateStartCoord,
+    updateEndCoord,
+  });
+
+  return {
+    ...arrow,
+    nodes: routed.nodes,
+    segments: routed.segments,
+    startConnection: nextStartConn,
+    endConnection: nextEndConn,
+  };
+}
+
 export type ArrowStyleUpdatePatch = Partial<
   Pick<
     BoardArrow,
@@ -475,9 +745,12 @@ export type ArrowStyleUpdatePatch = Partial<
 
 export interface CreateArrowParams {
   mode: ArrowCreationMode;
+  routingMode?: ArrowRoutingMode;
   nodes: ArrowPathNode[];
   segments?: ArrowSegmentSpec[];
   attachment?: ArrowBranchAttachment | null;
+  startConnection?: ArrowEndpointAttachment | null;
+  endConnection?: ArrowEndpointAttachment | null;
   bounds: BoardBounds;
   color?: string;
   strokeWidth?: number;
@@ -498,6 +771,9 @@ interface ArrowsStoreState {
   past: BoardArrow[][];
   future: BoardArrow[][];
   metadataParsedOk: boolean;
+
+  snapEnabled: boolean;
+  snapRadius: number;
 
   isArrowsPopoverOpen: boolean;
   activeCreationMode: ArrowCreationMode | null;
@@ -524,6 +800,29 @@ interface ArrowsStoreState {
   cancelActiveTool: () => void;
   clearStatusMessage: () => void;
 
+  setSnapEnabled: (enabled: boolean) => void;
+  setSnapRadius: (radius: number) => void;
+  setRoutingMode: (arrowId: string, mode: ArrowRoutingMode) => boolean;
+  connectArrowEndpoint: (
+    arrowId: string,
+    endpoint: 'start' | 'end',
+    targetKind: ConnectorTargetKind,
+    targetId: string,
+    anchorId: ConnectorAnchorId,
+    options?: {
+      localOffsetX?: number;
+      localOffsetY?: number;
+      boundaryT?: number;
+    }
+  ) => boolean;
+  detachArrowEndpoint: (arrowId: string, endpoint: 'start' | 'end') => boolean;
+  syncArrowsForTarget: (targetKind: ConnectorTargetKind, targetId: string) => void;
+  detachArrowsForDeletedTarget: (
+    targetKind: ConnectorTargetKind,
+    targetId: string
+  ) => void;
+  reconcileMissingConnections: () => void;
+
   selectArrow: (id: string | null, nodeIndex?: number | null) => void;
   clearArrowSelection: () => void;
   setSelectedNodeIndex: (nodeIndex: number | null) => void;
@@ -534,13 +833,22 @@ interface ArrowsStoreState {
     mode: ArrowCreationMode,
     startPt: Vec2,
     endPt: Vec2,
-    bounds: BoardBounds
+    bounds: BoardBounds,
+    options?: {
+      startConnection?: ArrowEndpointAttachment | null;
+      endConnection?: ArrowEndpointAttachment | null;
+      routingMode?: ArrowRoutingMode;
+    }
   ) => BoardArrow | null;
   createBranchArrow: (
     parentArrowId: string,
     clickPoint: Vec2,
     endPoint: Vec2,
-    bounds: BoardBounds
+    bounds: BoardBounds,
+    options?: {
+      endConnection?: ArrowEndpointAttachment | null;
+      routingMode?: ArrowRoutingMode;
+    }
   ) => BoardArrow | null;
   createFreeformArrow: (
     rawPoints: ReadonlyArray<Vec2>,
@@ -575,7 +883,8 @@ interface ArrowsStoreState {
     kind: ArrowNodeEditKind,
     worldX: number,
     worldY: number,
-    bounds: BoardBounds
+    bounds: BoardBounds,
+    snapOverride?: ArrowEndpointAttachment | null
   ) => void;
   endNodeEdit: () => void;
 
@@ -592,12 +901,16 @@ interface ArrowsStoreState {
 }
 
 const initialLoaded = loadArrowsFromStorage();
+const initialSnapPrefs = loadSnapPrefsFromStorage();
 
 export const useArrowsStore = create<ArrowsStoreState>((set, get) => ({
   arrows: initialLoaded.arrows,
   past: [],
   future: [],
   metadataParsedOk: initialLoaded.parsedOk,
+
+  snapEnabled: initialSnapPrefs.snapEnabled,
+  snapRadius: initialSnapPrefs.snapRadius,
 
   isArrowsPopoverOpen: false,
   activeCreationMode: null,
@@ -660,6 +973,265 @@ export const useArrowsStore = create<ArrowsStoreState>((set, get) => ({
 
   clearStatusMessage: () => {
     set({ statusMessage: null });
+  },
+
+  setSnapEnabled: (enabled) => {
+    const snapRadius = get().snapRadius;
+    saveSnapPrefsToStorage(enabled, snapRadius);
+    set({ snapEnabled: enabled });
+  },
+
+  setSnapRadius: (radius) => {
+    const clamped = clampNumber(
+      radius,
+      MIN_CONNECTOR_SNAP_RADIUS,
+      MAX_CONNECTOR_SNAP_RADIUS
+    );
+    saveSnapPrefsToStorage(get().snapEnabled, clamped);
+    set({ snapRadius: clamped });
+  },
+
+  setRoutingMode: (arrowId, nextRouting) => {
+    const { arrows, past } = get();
+    const target = arrows.find((a) => a.id === arrowId);
+    if (!target || target.locked) return false;
+    if (target.routingMode === nextRouting && (nextRouting === 'manual' || Boolean(target.startConnection || target.endConnection))) {
+      return false;
+    }
+
+    const prevSnapshot = cloneArrows(arrows);
+    let updated: BoardArrow = { ...target, routingMode: nextRouting };
+
+    if (
+      nextRouting === 'elbow' &&
+      !updated.startConnection &&
+      !updated.endConnection &&
+      updated.nodes.length === 2
+    ) {
+      const a = updated.nodes[0];
+      const b = updated.nodes[1];
+      updated = {
+        ...updated,
+        segments: [
+          {
+            id: updated.segments[0]?.id ?? makeArrowUid('seg'),
+            kind: 'elbow',
+            elbowRatio: 0.5,
+            elbowFirstAxis:
+              Math.abs(b.x - a.x) >= Math.abs(b.y - a.y) ? 'h' : 'v',
+          },
+        ],
+      };
+    } else if (nextRouting !== 'manual') {
+      updated = resolveArrowWithConnections(updated, true);
+    }
+
+    const nextArrows = syncAllBranchRoots(
+      arrows.map((a) => (a.id === arrowId ? updated : a))
+    );
+    saveArrowsToStorage(nextArrows);
+    set({
+      arrows: nextArrows,
+      past: [...past, prevSnapshot].slice(-MAX_ARROW_HISTORY),
+      future: [],
+    });
+    return true;
+  },
+
+  connectArrowEndpoint: (
+    arrowId,
+    endpoint,
+    targetKind,
+    targetId,
+    anchorId,
+    options
+  ) => {
+    const { arrows, past } = get();
+    const target = arrows.find((a) => a.id === arrowId);
+    if (!target || target.locked) return false;
+    if (endpoint === 'start' && target.attachment) return false;
+
+    ensureDefaultConnectorAdaptersRegistered();
+    const targetBounds = getConnectorTargetBounds(targetKind, targetId);
+    if (!targetBounds) return false;
+
+    const anchor =
+      anchorId === 'boundary' && options?.boundaryT !== undefined
+        ? resolveBoundaryPointAtPerimeterT(targetBounds, options.boundaryT)
+        : resolveTargetAnchorPoint(
+            targetBounds,
+            anchorId,
+            options?.localOffsetX,
+            options?.localOffsetY,
+            options?.boundaryT
+          );
+    const attachmentObj = buildEndpointAttachment(targetBounds, anchor);
+
+    const prevSnapshot = cloneArrows(arrows);
+    const nextNodes = target.nodes.map(cloneNode);
+    if (endpoint === 'start') {
+      nextNodes[0] = { ...nextNodes[0], x: anchor.x, y: anchor.y };
+    } else {
+      const last = nextNodes.length - 1;
+      nextNodes[last] = { ...nextNodes[last], x: anchor.x, y: anchor.y };
+    }
+
+    let updated: BoardArrow = {
+      ...target,
+      nodes: nextNodes,
+      startConnection:
+        endpoint === 'start' ? attachmentObj : target.startConnection,
+      endConnection: endpoint === 'end' ? attachmentObj : target.endConnection,
+    };
+
+    if (updated.routingMode !== 'manual') {
+      updated = resolveArrowWithConnections(updated, true);
+    }
+
+    const nextArrows = syncAllBranchRoots(
+      arrows.map((a) => (a.id === arrowId ? updated : a))
+    );
+    saveArrowsToStorage(nextArrows);
+    set({
+      arrows: nextArrows,
+      past: [...past, prevSnapshot].slice(-MAX_ARROW_HISTORY),
+      future: [],
+    });
+    return true;
+  },
+
+  detachArrowEndpoint: (arrowId, endpoint) => {
+    const { arrows, past } = get();
+    const target = arrows.find((a) => a.id === arrowId);
+    if (!target || target.locked) return false;
+    if (endpoint === 'start' && !target.startConnection) return false;
+    if (endpoint === 'end' && !target.endConnection) return false;
+
+    const prevSnapshot = cloneArrows(arrows);
+    const nextArrows = arrows.map((a) =>
+      a.id === arrowId
+        ? {
+            ...a,
+            startConnection: endpoint === 'start' ? null : a.startConnection,
+            endConnection: endpoint === 'end' ? null : a.endConnection,
+          }
+        : a
+    );
+    saveArrowsToStorage(nextArrows);
+    set({
+      arrows: nextArrows,
+      past: [...past, prevSnapshot].slice(-MAX_ARROW_HISTORY),
+      future: [],
+    });
+    return true;
+  },
+
+  syncArrowsForTarget: (targetKind, targetId) => {
+    const { arrows } = get();
+    let anyMatch = false;
+    const mapped = arrows.map((a) => {
+      const matchesStart =
+        !a.attachment &&
+        a.startConnection?.targetKind === targetKind &&
+        a.startConnection?.targetId === targetId;
+      const matchesEnd =
+        a.endConnection?.targetKind === targetKind &&
+        a.endConnection?.targetId === targetId;
+      if (!matchesStart && !matchesEnd) return a;
+      anyMatch = true;
+      return resolveArrowWithConnections(a, false);
+    });
+    if (!anyMatch) return;
+
+    const synced = syncAllBranchRoots(mapped);
+    if (arrowsEqual(arrows, synced)) return;
+    saveArrowsToStorage(synced);
+    set({ arrows: synced });
+  },
+
+  detachArrowsForDeletedTarget: (targetKind, targetId) => {
+    const { arrows } = get();
+    let anyMatch = false;
+    const updated = arrows.map((a) => {
+      const matchesStart =
+        a.startConnection?.targetKind === targetKind &&
+        a.startConnection?.targetId === targetId;
+      const matchesEnd =
+        a.endConnection?.targetKind === targetKind &&
+        a.endConnection?.targetId === targetId;
+      if (!matchesStart && !matchesEnd) return a;
+      anyMatch = true;
+
+      const nextNodes = a.nodes.map(cloneNode);
+      if (matchesStart && a.startConnection) {
+        nextNodes[0].x = a.startConnection.lastValidX;
+        nextNodes[0].y = a.startConnection.lastValidY;
+      }
+      if (matchesEnd && a.endConnection) {
+        const last = nextNodes.length - 1;
+        nextNodes[last].x = a.endConnection.lastValidX;
+        nextNodes[last].y = a.endConnection.lastValidY;
+      }
+      return {
+        ...a,
+        nodes: nextNodes,
+        startConnection: matchesStart ? null : a.startConnection,
+        endConnection: matchesEnd ? null : a.endConnection,
+      };
+    });
+    if (!anyMatch) return;
+
+    const synced = syncAllBranchRoots(updated);
+    saveArrowsToStorage(synced);
+    set({ arrows: synced });
+  },
+
+  reconcileMissingConnections: () => {
+    ensureDefaultConnectorAdaptersRegistered();
+    const { arrows } = get();
+    const targets = listAllConnectorTargets();
+    const existingKeys = new Set(targets.map((t) => `${t.kind}:${t.id}`));
+
+    let changed = false;
+    const reconciled = arrows.map((a) => {
+      let nextStart = a.startConnection;
+      let nextEnd = a.endConnection;
+      const nextNodes = a.nodes.map(cloneNode);
+
+      if (nextStart && !existingKeys.has(`${nextStart.targetKind}:${nextStart.targetId}`)) {
+        nextNodes[0].x = nextStart.lastValidX;
+        nextNodes[0].y = nextStart.lastValidY;
+        nextStart = null;
+        changed = true;
+      }
+      if (nextEnd && !existingKeys.has(`${nextEnd.targetKind}:${nextEnd.targetId}`)) {
+        const last = nextNodes.length - 1;
+        nextNodes[last].x = nextEnd.lastValidX;
+        nextNodes[last].y = nextEnd.lastValidY;
+        nextEnd = null;
+        changed = true;
+      }
+
+      const base: BoardArrow =
+        nextStart !== a.startConnection || nextEnd !== a.endConnection
+          ? {
+              ...a,
+              nodes: nextNodes,
+              startConnection: nextStart,
+              endConnection: nextEnd,
+            }
+          : a;
+
+      if (base.startConnection || base.endConnection) {
+        return resolveArrowWithConnections(base, false);
+      }
+      return base;
+    });
+
+    const synced = syncAllBranchRoots(reconciled);
+    if (!changed && arrowsEqual(arrows, synced)) return;
+    saveArrowsToStorage(synced);
+    set({ arrows: synced });
   },
 
   selectArrow: (id, nodeIndex = null) => {
@@ -789,12 +1361,31 @@ export const useArrowsStore = create<ArrowsStoreState>((set, get) => ({
       ? allocateDuplicateLayerZ('arrow', attachment.parentArrowId, s.arrows)
       : allocateTopLayerZ(s.arrows);
 
-    const created: BoardArrow = {
+    const startConnection = attachment
+      ? null
+      : cloneEndpointAttachment(params.startConnection);
+    const endConnection = cloneEndpointAttachment(params.endConnection);
+    const routingMode: ArrowRoutingMode =
+      params.routingMode ??
+      (params.mode === 'elbow'
+        ? 'elbow'
+        : params.mode === 'curved'
+          ? 'curved'
+          : params.mode === 'multi-point' || params.mode === 'freeform'
+            ? 'manual'
+            : startConnection || endConnection
+              ? 'direct'
+              : 'manual');
+
+    const baseCreated: BoardArrow = {
       id: makeArrowUid('arrow'),
       mode: params.mode,
+      routingMode,
       nodes: clampedNodes,
       segments: segs,
       attachment,
+      startConnection,
+      endConnection,
       color: (params.color && normalizeHexColor(params.color)) || DEFAULT_ARROW_COLOR,
       strokeWidth: clampNumber(
         params.strokeWidth ?? DEFAULT_ARROW_STROKE_WIDTH,
@@ -818,6 +1409,11 @@ export const useArrowsStore = create<ArrowsStoreState>((set, get) => ({
       createdAt: Date.now(),
     };
 
+    const created =
+      baseCreated.startConnection || baseCreated.endConnection
+        ? resolveArrowWithConnections(baseCreated, true)
+        : baseCreated;
+
     const prevSnapshot = cloneArrows(s.arrows);
     const nextArrows = syncAllBranchRoots([...s.arrows, created]);
     if (!saveArrowsToStorage(nextArrows)) {
@@ -838,10 +1434,14 @@ export const useArrowsStore = create<ArrowsStoreState>((set, get) => ({
     return created;
   },
 
-  createSimpleArrow: (mode, startPt, endPt, bounds) => {
+  createSimpleArrow: (mode, startPt, endPt, bounds, options) => {
     const a = clampArrowPointToBoard(startPt.x, startPt.y, bounds);
     let b = clampArrowPointToBoard(endPt.x, endPt.y, bounds);
-    if (Math.hypot(b.x - a.x, b.y - a.y) < 0.25) {
+    if (
+      !options?.startConnection &&
+      !options?.endConnection &&
+      Math.hypot(b.x - a.x, b.y - a.y) < 0.25
+    ) {
       b = clampArrowPointToBoard(a.x + 1.8, a.y, bounds);
     }
 
@@ -849,11 +1449,14 @@ export const useArrowsStore = create<ArrowsStoreState>((set, get) => ({
       const { handleOut, handleIn } = computeDefaultCurvedHandles(a, b, 1);
       return get().createArrowFromPoints({
         mode: 'curved',
+        routingMode: options?.routingMode ?? 'curved',
         nodes: [
           { id: makeArrowUid('node'), x: a.x, y: a.y, handleIn: null, handleOut },
           { id: makeArrowUid('node'), x: b.x, y: b.y, handleIn, handleOut: null },
         ],
         segments: [{ id: makeArrowUid('seg'), kind: 'curved' }],
+        startConnection: options?.startConnection,
+        endConnection: options?.endConnection,
         bounds,
       });
     }
@@ -861,6 +1464,7 @@ export const useArrowsStore = create<ArrowsStoreState>((set, get) => ({
     if (mode === 'elbow') {
       return get().createArrowFromPoints({
         mode: 'elbow',
+        routingMode: options?.routingMode ?? 'elbow',
         nodes: [
           { id: makeArrowUid('node'), x: a.x, y: a.y },
           { id: makeArrowUid('node'), x: b.x, y: b.y },
@@ -873,12 +1477,17 @@ export const useArrowsStore = create<ArrowsStoreState>((set, get) => ({
             elbowFirstAxis: Math.abs(b.x - a.x) >= Math.abs(b.y - a.y) ? 'h' : 'v',
           },
         ],
+        startConnection: options?.startConnection,
+        endConnection: options?.endConnection,
         bounds,
       });
     }
 
     return get().createArrowFromPoints({
       mode,
+      routingMode:
+        options?.routingMode ??
+        (options?.startConnection || options?.endConnection ? 'direct' : 'manual'),
       nodes: [
         { id: makeArrowUid('node'), x: a.x, y: a.y },
         { id: makeArrowUid('node'), x: b.x, y: b.y },
@@ -886,11 +1495,13 @@ export const useArrowsStore = create<ArrowsStoreState>((set, get) => ({
       segments: [{ id: makeArrowUid('seg'), kind: 'straight' }],
       startHead: mode === 'double' ? 'triangle' : 'none',
       endHead: 'triangle',
+      startConnection: options?.startConnection,
+      endConnection: options?.endConnection,
       bounds,
     });
   },
 
-  createBranchArrow: (parentArrowId, clickPoint, endPoint, bounds) => {
+  createBranchArrow: (parentArrowId, clickPoint, endPoint, bounds, options) => {
     const s = get();
     const parent = s.arrows.find((a) => a.id === parentArrowId);
     if (!parent) return null;
@@ -899,12 +1510,17 @@ export const useArrowsStore = create<ArrowsStoreState>((set, get) => ({
     if (!hit) return null;
 
     let tip = clampArrowPointToBoard(endPoint.x, endPoint.y, bounds);
-    if (Math.hypot(tip.x - hit.point.x, tip.y - hit.point.y) < 0.28) {
+    if (
+      !options?.endConnection &&
+      Math.hypot(tip.x - hit.point.x, tip.y - hit.point.y) < 0.28
+    ) {
       tip = clampArrowPointToBoard(hit.point.x + 1.2, hit.point.y + 1.0, bounds);
     }
 
     return s.createArrowFromPoints({
       mode: 'branch',
+      routingMode:
+        options?.routingMode ?? (options?.endConnection ? 'direct' : 'manual'),
       nodes: [
         { id: makeArrowUid('node'), x: hit.point.x, y: hit.point.y },
         { id: makeArrowUid('node'), x: tip.x, y: tip.y },
@@ -915,6 +1531,7 @@ export const useArrowsStore = create<ArrowsStoreState>((set, get) => ({
         segmentIndex: hit.segmentIndex,
         t: hit.t,
       },
+      endConnection: options?.endConnection,
       startHead: 'none',
       endHead: 'triangle',
       color: parent.color,
@@ -1020,7 +1637,9 @@ export const useArrowsStore = create<ArrowsStoreState>((set, get) => ({
     const prevSnapshot = cloneArrows(arrows);
     const nextArrows = syncAllBranchRoots(
       arrows.map((a) =>
-        a.id === arrowId ? { ...a, nodes: nextNodes, segments: nextSegments } : a
+        a.id === arrowId
+          ? { ...a, nodes: nextNodes, segments: nextSegments, endConnection: null }
+          : a
       )
     );
     saveArrowsToStorage(nextArrows);
@@ -1208,6 +1827,8 @@ export const useArrowsStore = create<ArrowsStoreState>((set, get) => ({
           segments: reversedSegs,
           startHead: target.endHead,
           endHead: target.startHead,
+          startConnection: a.attachment ? null : cloneEndpointAttachment(target.endConnection),
+          endConnection: cloneEndpointAttachment(target.startConnection),
         };
       }
       if (a.attachment?.parentArrowId === arrowId) {
@@ -1262,7 +1883,14 @@ export const useArrowsStore = create<ArrowsStoreState>((set, get) => ({
 
     set((s) => {
       const updated = s.arrows.map((a) =>
-        a.id === id ? { ...a, nodes: translated } : a
+        a.id === id
+          ? {
+              ...a,
+              nodes: translated,
+              startConnection: null,
+              endConnection: null,
+            }
+          : a
       );
       return { arrows: syncAllBranchRoots(updated) };
     });
@@ -1304,7 +1932,15 @@ export const useArrowsStore = create<ArrowsStoreState>((set, get) => ({
     });
   },
 
-  moveNodeOrHandle: (arrowId, nodeIndex, kind, worldX, worldY, bounds) => {
+  moveNodeOrHandle: (
+    arrowId,
+    nodeIndex,
+    kind,
+    worldX,
+    worldY,
+    bounds,
+    snapOverride
+  ) => {
     const target = get().arrows.find((a) => a.id === arrowId);
     if (!target || target.locked) return;
     const clamped = clampArrowPointToBoard(worldX, worldY, bounds);
@@ -1362,20 +1998,67 @@ export const useArrowsStore = create<ArrowsStoreState>((set, get) => ({
               ? { ...seg, elbowRatio: clampNumber(rawRatio, 0.08, 0.92) }
               : seg
           );
-          return { ...a, segments: nextSegs };
+          return { ...a, routingMode: 'manual' as const, segments: nextSegs };
         }
 
-        const nextNodes = a.nodes.map((n, idx) => {
-          if (idx !== nodeIndex) return n;
-          if (kind === 'node') {
-            return { ...n, x: clamped.x, y: clamped.y };
+        if (kind === 'handleIn' || kind === 'handleOut') {
+          const nextNodes = a.nodes.map((n, idx) => {
+            if (idx !== nodeIndex) return n;
+            if (kind === 'handleIn') {
+              return { ...n, handleIn: { dx: clamped.x - n.x, dy: clamped.y - n.y } };
+            }
+            return { ...n, handleOut: { dx: clamped.x - n.x, dy: clamped.y - n.y } };
+          });
+          return { ...a, routingMode: 'manual' as const, nodes: nextNodes };
+        }
+
+        // Moving an actual path node
+        const isFirst = nodeIndex === 0 && !a.attachment;
+        const isLast = nodeIndex === a.nodes.length - 1;
+        let nextStartConn = a.startConnection;
+        let nextEndConn = a.endConnection;
+        let nodePoint = clamped;
+
+        if (isFirst) {
+          nextStartConn = snapOverride ? cloneEndpointAttachment(snapOverride) : null;
+          if (nextStartConn) {
+            nodePoint = clampArrowPointToBoard(
+              nextStartConn.lastValidX,
+              nextStartConn.lastValidY,
+              bounds
+            );
           }
-          if (kind === 'handleIn') {
-            return { ...n, handleIn: { dx: clamped.x - n.x, dy: clamped.y - n.y } };
+        } else if (isLast) {
+          nextEndConn = snapOverride ? cloneEndpointAttachment(snapOverride) : null;
+          if (nextEndConn) {
+            nodePoint = clampArrowPointToBoard(
+              nextEndConn.lastValidX,
+              nextEndConn.lastValidY,
+              bounds
+            );
           }
-          return { ...n, handleOut: { dx: clamped.x - n.x, dy: clamped.y - n.y } };
-        });
-        return { ...a, nodes: nextNodes };
+        }
+
+        const nextNodes = a.nodes.map((n, idx) =>
+          idx === nodeIndex ? { ...n, x: nodePoint.x, y: nodePoint.y } : n
+        );
+
+        const nextArrow: BoardArrow = {
+          ...a,
+          nodes: nextNodes,
+          startConnection: nextStartConn,
+          endConnection: nextEndConn,
+        };
+
+        if (
+          (isFirst || isLast) &&
+          nextArrow.routingMode !== 'manual' &&
+          (nextArrow.startConnection || nextArrow.endConnection)
+        ) {
+          return resolveArrowWithConnections(nextArrow, true);
+        }
+
+        return nextArrow;
       });
       return { arrows: syncAllBranchRoots(updated) };
     });
@@ -1415,7 +2098,9 @@ export const useArrowsStore = create<ArrowsStoreState>((set, get) => ({
     const prevSnapshot = cloneArrows(arrows);
     const nextArrows = syncAllBranchRoots(
       arrows.map((a) =>
-        a.id === selectedArrowId ? { ...a, nodes: movedNodes } : a
+        a.id === selectedArrowId
+          ? { ...a, nodes: movedNodes, startConnection: null, endConnection: null }
+          : a
       )
     );
     if (arrowsEqual(prevSnapshot, nextArrows)) return;
@@ -1516,6 +2201,8 @@ export const useArrowsStore = create<ArrowsStoreState>((set, get) => ({
       nodes: offsetNodes,
       segments: orig.segments.map((s) => ({ ...s, id: makeArrowUid('seg') })),
       attachment: null,
+      startConnection: null,
+      endConnection: null,
       locked: false,
       zIndex: allocateDuplicateLayerZ('arrow', id, arrows),
       createdAt: Date.now(),
@@ -1637,9 +2324,12 @@ export const useArrowsStore = create<ArrowsStoreState>((set, get) => ({
 
   hydrateFromStorage: () => {
     const loaded = loadArrowsFromStorage();
+    const prefs = loadSnapPrefsFromStorage();
     set({
       arrows: loaded.arrows,
       metadataParsedOk: loaded.parsedOk,
+      snapEnabled: prefs.snapEnabled,
+      snapRadius: prefs.snapRadius,
       past: [],
       future: [],
       selectedArrowId: null,
@@ -1650,6 +2340,16 @@ export const useArrowsStore = create<ArrowsStoreState>((set, get) => ({
     });
   },
 }));
+
+// Event-driven reactive synchronization: only arrows attached to a changed or deleted
+// object recalculate or detach cleanly; unconnected arrows and idle frames do zero work.
+subscribeConnectorObjectEvents((event) => {
+  if (event.type === 'deleted') {
+    useArrowsStore.getState().detachArrowsForDeletedTarget(event.kind, event.id);
+  } else {
+    useArrowsStore.getState().syncArrowsForTarget(event.kind, event.id);
+  }
+});
 
 /**
  * Helper returning an arrow plus all descendant branch IDs so shared Layer Management moves them together cleanly.

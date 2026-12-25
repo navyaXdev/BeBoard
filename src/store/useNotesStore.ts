@@ -50,6 +50,7 @@ import {
   peekZOrderWatermark,
   syncZOrderWatermark,
 } from '../utils/zOrder';
+import { emitConnectorObjectChanged } from '../utils/connectorAnchors';
 
 export const NOTES_STORAGE_KEY = 'beboard.notes.v1';
 
@@ -341,6 +342,7 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
     const nextNotes = notes.map((n) => (n.id === id ? { ...n, zIndex: topZ } : n));
     saveNotesToStorage(nextNotes);
     set({ notes: nextNotes });
+    emitConnectorObjectChanged('note', id);
   },
 
   startEditing: (id) => {
@@ -503,6 +505,7 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
 
     saveNotesToStorage(nextNotes);
     set({ notes: nextNotes });
+    emitConnectorObjectChanged('note', id);
   },
 
   updateNoteText: (id, text) => {
@@ -545,6 +548,7 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
     );
     saveNotesToStorage(nextNotes);
     set({ notes: nextNotes });
+    emitConnectorObjectChanged('note', id);
   },
 
   uncheckAllNoteChecks: (id) => {
@@ -557,6 +561,7 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
     );
     saveNotesToStorage(nextNotes);
     set({ notes: nextNotes });
+    emitConnectorObjectChanged('note', id);
   },
 
   deleteDoneNoteLines: (id) => {
@@ -576,6 +581,7 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
     );
     saveNotesToStorage(nextNotes);
     set({ notes: nextNotes });
+    emitConnectorObjectChanged('note', id);
   },
 
   duplicateNote: (id, bounds, currentDraftText, currentTextColor, currentRuns, currentBlocks) => {
@@ -683,6 +689,7 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
         n.id === id ? { ...n, x: clamped.x, y: clamped.y } : n
       ),
     }));
+    emitConnectorObjectChanged('note', id);
   },
 
   endNoteDrag: () => {

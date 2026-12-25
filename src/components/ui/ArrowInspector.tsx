@@ -1,8 +1,10 @@
+import { useMemo } from 'react';
 import {
   ArrowLeftRight,
   Copy,
   GitBranch,
   Lock,
+  Magnet,
   Minus,
   Plus,
   Redo2,
@@ -12,10 +14,16 @@ import {
   Trash2,
   Undo2,
   Unlock,
+  Unlink,
   X,
 } from 'lucide-react';
 import { useArrowsStore } from '../../store/useArrowsStore';
 import { useBoardStore } from '../../store/useBoardStore';
+import { useDocumentsStore } from '../../store/useDocumentsStore';
+import { useNotesStore } from '../../store/useNotesStore';
+import { usePhotosStore } from '../../store/usePhotosStore';
+import { useShapesStore } from '../../store/useShapesStore';
+import { useTextBoxesStore } from '../../store/useTextBoxesStore';
 import { useViewerStore } from '../../store/useViewerStore';
 import {
   ARROWHEAD_STYLES,
@@ -29,7 +37,17 @@ import {
   MIN_ARROWHEAD_SIZE,
   MIN_ARROW_STROKE_WIDTH,
 } from '../../types/arrow';
+import {
+  CONNECTOR_ANCHOR_SPECS,
+  MAX_CONNECTOR_SNAP_RADIUS,
+  MIN_CONNECTOR_SNAP_RADIUS,
+  type ArrowRoutingMode,
+  type ConnectorAnchorId,
+  type ConnectorTargetKind,
+} from '../../types/connector';
 import { getArrowBoundingBox } from '../../utils/arrowPath';
+import { listAllConnectorTargets } from '../../utils/connectorAnchors';
+import { ensureDefaultConnectorAdaptersRegistered } from '../../utils/connectorAdapters';
 import { LayerOrderButtons } from './LayerOrderButtons';
 import { ShapeColorControl } from './ShapeColorControl';
 
@@ -42,8 +60,15 @@ export function ArrowInspector() {
   const canUndo = useArrowsStore((s) => s.past.length > 0);
   const canRedo = useArrowsStore((s) => s.future.length > 0);
   const statusMessage = useArrowsStore((s) => s.statusMessage);
+  const snapEnabled = useArrowsStore((s) => s.snapEnabled);
+  const snapRadius = useArrowsStore((s) => s.snapRadius);
 
   const setInteractionMode = useArrowsStore((s) => s.setInteractionMode);
+  const setSnapEnabled = useArrowsStore((s) => s.setSnapEnabled);
+  const setSnapRadius = useArrowsStore((s) => s.setSnapRadius);
+  const setRoutingMode = useArrowsStore((s) => s.setRoutingMode);
+  const connectArrowEndpoint = useArrowsStore((s) => s.connectArrowEndpoint);
+  const detachArrowEndpoint = useArrowsStore((s) => s.detachArrowEndpoint);
   const convertSegmentKind = useArrowsStore((s) => s.convertSegmentKind);
   const convertAllSegmentsKind = useArrowsStore((s) => s.convertAllSegmentsKind);
   const appendPointToArrow = useArrowsStore((s) => s.appendPointToArrow);
@@ -60,6 +85,23 @@ export function ArrowInspector() {
   const undo = useArrowsStore((s) => s.undo);
   const redo = useArrowsStore((s) => s.redo);
   const bounds = useBoardStore((s) => s.bounds);
+
+  // Subscribe to board objects so connector target pickers stay up-to-date reactively
+  const notes = useNotesStore((s) => s.notes);
+  const photos = usePhotosStore((s) => s.photos);
+  const pinnedDocs = useDocumentsStore((s) => s.pinnedDocs);
+  const textBoxes = useTextBoxesStore((s) => s.textBoxes);
+  const shapes = useShapesStore((s) => s.shapes);
+
+  const availableTargets = useMemo(() => {
+    void notes;
+    void photos;
+    void pinnedDocs;
+    void textBoxes;
+    void shapes;
+    ensureDefaultConnectorAdaptersRegistered();
+    return listAllConnectorTargets();
+  }, [notes, photos, pinnedDocs, textBoxes, shapes]);
 
   const arrow = selectedArrowId
     ? arrows.find((a) => a.id === selectedArrowId) ?? null
@@ -200,6 +242,322 @@ export function ArrowInspector() {
               {statusMessage}
             </p>
           )}
+
+          {/* 0. MAGNETIC CONNECTORS SECTION */}
+          <section
+            aria-label="Magnetic connector controls"
+            className="flex flex-col gap-2 border-b border-dashed border-[#7E6544]/50 pb-2.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-hud-heading text-[11px] tracking-[0.08em] text-[#574433]">
+                Magnetic Connectors
+              </span>
+              <button
+                type="button"
+                aria-pressed={snapEnabled}
+                onClick={() => setSnapEnabled(!snapEnabled)}
+                title="Toggle automatic magnetic snapping to object anchors"
+                className="hud-key flex h-6 items-center gap-1 rounded-[2px] px-1.5 text-[10px] font-bold"
+              >
+                <Magnet className="h-3 w-3" />
+                <span>Snap: {snapEnabled ? 'ON' : 'OFF'}</span>
+              </button>
+            </div>
+
+            <label className="flex flex-col gap-0.5 font-bold">
+              <span>Snap Radius ({snapRadius.toFixed(2)}u)</span>
+              <input
+                type="range"
+                min={MIN_CONNECTOR_SNAP_RADIUS}
+                max={MAX_CONNECTOR_SNAP_RADIUS}
+                step={0.05}
+                value={snapRadius}
+                onChange={(e) => setSnapRadius(Number(e.target.value))}
+                className="accent-[#2B2118]"
+              />
+            </label>
+
+            <div
+              className={
+                arrow.locked ? 'opacity-50 pointer-events-none flex flex-col gap-2' : 'flex flex-col gap-2'
+              }
+            >
+              <div className="flex flex-col gap-1">
+                <span className="font-bold">Routing Mode</span>
+                <div className="grid grid-cols-4 gap-1">
+                  {(['direct', 'elbow', 'curved', 'manual'] as ArrowRoutingMode[]).map(
+                    (modeOption) => (
+                      <button
+                        key={modeOption}
+                        type="button"
+                        aria-pressed={arrow.routingMode === modeOption}
+                        onClick={() => setRoutingMode(arrow.id, modeOption)}
+                        className="hud-key h-6 rounded-[2px] px-1 text-[10px] font-bold capitalize"
+                      >
+                        {modeOption}
+                      </button>
+                    )
+                  )}
+                </div>
+              </div>
+
+              {/* Start Endpoint Connection */}
+              <div className="flex flex-col gap-1 rounded-[2px] border border-[#7E6544]/40 bg-[#EADBB8]/45 p-1.5">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-bold">Start Anchor</span>
+                  {arrow.startConnection && !isBranch && (
+                    <button
+                      type="button"
+                      onClick={() => detachArrowEndpoint(arrow.id, 'start')}
+                      title="Detach start endpoint from object"
+                      className="hud-key flex h-5 items-center gap-0.5 rounded-[2px] px-1.5 text-[10px] font-bold text-[#8E2F25]"
+                    >
+                      <Unlink className="h-2.5 w-2.5" />
+                      <span>Detach</span>
+                    </button>
+                  )}
+                </div>
+
+                {isBranch && arrow.attachment ? (
+                  <p className="text-[10px] font-bold text-[#1C5E36]">
+                    Branch Root: Attached to parent arrow (Seg #
+                    {arrow.attachment.segmentIndex + 1},{' '}
+                    {Math.round(arrow.attachment.t * 100)}%)
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-2 gap-1">
+                    <select
+                      aria-label="Start target object"
+                      value={
+                        arrow.startConnection
+                          ? `${arrow.startConnection.targetKind}::${arrow.startConnection.targetId}`
+                          : ''
+                      }
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (!val) {
+                          detachArrowEndpoint(arrow.id, 'start');
+                          return;
+                        }
+                        const sepIdx = val.indexOf('::');
+                        if (sepIdx === -1) return;
+                        const kind = val.slice(0, sepIdx) as ConnectorTargetKind;
+                        const targetId = val.slice(sepIdx + 2);
+                        const anchorId: ConnectorAnchorId =
+                          arrow.startConnection?.anchorId ?? 'boundary';
+                        connectArrowEndpoint(
+                          arrow.id,
+                          'start',
+                          kind,
+                          targetId,
+                          anchorId,
+                          arrow.startConnection
+                            ? {
+                                localOffsetX: arrow.startConnection.localOffsetX,
+                                localOffsetY: arrow.startConnection.localOffsetY,
+                                boundaryT: arrow.startConnection.boundaryT ?? 0,
+                              }
+                            : { boundaryT: 0.75 }
+                        );
+                      }}
+                      className="rounded-[2px] border border-[#2B2118] bg-[#EADBB8] px-1 py-0.5 text-[11px] font-bold text-[#2B2118]"
+                    >
+                      <option value="">Free (Unattached)</option>
+                      {availableTargets.map((t) => (
+                        <option key={`st-${t.kind}-${t.id}`} value={`${t.kind}::${t.id}`}>
+                          [{t.kind}] {t.label}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      aria-label="Start anchor point"
+                      disabled={!arrow.startConnection}
+                      value={arrow.startConnection?.anchorId ?? 'boundary'}
+                      onChange={(e) => {
+                        if (!arrow.startConnection) return;
+                        const nextAnchor = e.target.value as ConnectorAnchorId;
+                        connectArrowEndpoint(
+                          arrow.id,
+                          'start',
+                          arrow.startConnection.targetKind,
+                          arrow.startConnection.targetId,
+                          nextAnchor,
+                          nextAnchor === 'boundary'
+                            ? {
+                                localOffsetX: arrow.startConnection.localOffsetX,
+                                localOffsetY: arrow.startConnection.localOffsetY,
+                                boundaryT: arrow.startConnection.boundaryT ?? 0,
+                              }
+                            : undefined
+                        );
+                      }}
+                      className="rounded-[2px] border border-[#2B2118] bg-[#EADBB8] px-1 py-0.5 text-[11px] font-bold text-[#2B2118] disabled:opacity-50"
+                    >
+                      <option value="boundary">Boundary (Anywhere)</option>
+                      {CONNECTOR_ANCHOR_SPECS.map((sp) => (
+                        <option key={`sa-${sp.id}`} value={sp.id}>
+                          {sp.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {arrow.startConnection && !isBranch && (
+                  <label className="mt-1 flex items-center justify-between gap-2 text-[10px] font-bold text-[#574433]">
+                    <span>
+                      Perimeter ({Math.round((arrow.startConnection.boundaryT ?? 0) * 100)}%)
+                    </span>
+                    <input
+                      type="range"
+                      aria-label="Start boundary perimeter position"
+                      min={0}
+                      max={99}
+                      step={1}
+                      value={Math.round((arrow.startConnection.boundaryT ?? 0) * 100)}
+                      onChange={(e) => {
+                        if (!arrow.startConnection) return;
+                        connectArrowEndpoint(
+                          arrow.id,
+                          'start',
+                          arrow.startConnection.targetKind,
+                          arrow.startConnection.targetId,
+                          'boundary',
+                          { boundaryT: Number(e.target.value) / 100 }
+                        );
+                      }}
+                      className="w-28 accent-[#2B2118]"
+                    />
+                  </label>
+                )}
+              </div>
+
+              {/* End Endpoint Connection */}
+              <div className="flex flex-col gap-1 rounded-[2px] border border-[#7E6544]/40 bg-[#EADBB8]/45 p-1.5">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[11px] font-bold">End Anchor</span>
+                  {arrow.endConnection && (
+                    <button
+                      type="button"
+                      onClick={() => detachArrowEndpoint(arrow.id, 'end')}
+                      title="Detach end endpoint from object"
+                      className="hud-key flex h-5 items-center gap-0.5 rounded-[2px] px-1.5 text-[10px] font-bold text-[#8E2F25]"
+                    >
+                      <Unlink className="h-2.5 w-2.5" />
+                      <span>Detach</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-1">
+                  <select
+                    aria-label="End target object"
+                    value={
+                      arrow.endConnection
+                        ? `${arrow.endConnection.targetKind}::${arrow.endConnection.targetId}`
+                        : ''
+                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (!val) {
+                        detachArrowEndpoint(arrow.id, 'end');
+                        return;
+                      }
+                      const sepIdx = val.indexOf('::');
+                      if (sepIdx === -1) return;
+                      const kind = val.slice(0, sepIdx) as ConnectorTargetKind;
+                      const targetId = val.slice(sepIdx + 2);
+                      const anchorId: ConnectorAnchorId =
+                        arrow.endConnection?.anchorId ?? 'boundary';
+                      connectArrowEndpoint(
+                        arrow.id,
+                        'end',
+                        kind,
+                        targetId,
+                        anchorId,
+                        arrow.endConnection
+                          ? {
+                              localOffsetX: arrow.endConnection.localOffsetX,
+                              localOffsetY: arrow.endConnection.localOffsetY,
+                              boundaryT: arrow.endConnection.boundaryT ?? 0,
+                            }
+                          : { boundaryT: 0.25 }
+                      );
+                    }}
+                    className="rounded-[2px] border border-[#2B2118] bg-[#EADBB8] px-1 py-0.5 text-[11px] font-bold text-[#2B2118]"
+                  >
+                    <option value="">Free (Unattached)</option>
+                    {availableTargets.map((t) => (
+                      <option key={`et-${t.kind}-${t.id}`} value={`${t.kind}::${t.id}`}>
+                        [{t.kind}] {t.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="End anchor point"
+                    disabled={!arrow.endConnection}
+                    value={arrow.endConnection?.anchorId ?? 'boundary'}
+                    onChange={(e) => {
+                      if (!arrow.endConnection) return;
+                      const nextAnchor = e.target.value as ConnectorAnchorId;
+                      connectArrowEndpoint(
+                        arrow.id,
+                        'end',
+                        arrow.endConnection.targetKind,
+                        arrow.endConnection.targetId,
+                        nextAnchor,
+                        nextAnchor === 'boundary'
+                          ? {
+                              localOffsetX: arrow.endConnection.localOffsetX,
+                              localOffsetY: arrow.endConnection.localOffsetY,
+                              boundaryT: arrow.endConnection.boundaryT ?? 0,
+                            }
+                          : undefined
+                      );
+                    }}
+                    className="rounded-[2px] border border-[#2B2118] bg-[#EADBB8] px-1 py-0.5 text-[11px] font-bold text-[#2B2118] disabled:opacity-50"
+                  >
+                    <option value="boundary">Boundary (Anywhere)</option>
+                    {CONNECTOR_ANCHOR_SPECS.map((sp) => (
+                      <option key={`ea-${sp.id}`} value={sp.id}>
+                        {sp.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {arrow.endConnection && (
+                  <label className="mt-1 flex items-center justify-between gap-2 text-[10px] font-bold text-[#574433]">
+                    <span>
+                      Perimeter ({Math.round((arrow.endConnection.boundaryT ?? 0) * 100)}%)
+                    </span>
+                    <input
+                      type="range"
+                      aria-label="End boundary perimeter position"
+                      min={0}
+                      max={99}
+                      step={1}
+                      value={Math.round((arrow.endConnection.boundaryT ?? 0) * 100)}
+                      onChange={(e) => {
+                        if (!arrow.endConnection) return;
+                        connectArrowEndpoint(
+                          arrow.id,
+                          'end',
+                          arrow.endConnection.targetKind,
+                          arrow.endConnection.targetId,
+                          'boundary',
+                          { boundaryT: Number(e.target.value) / 100 }
+                        );
+                      }}
+                      className="w-28 accent-[#2B2118]"
+                    />
+                  </label>
+                )}
+              </div>
+            </div>
+          </section>
 
           {/* 1. PATH SECTION */}
           <section

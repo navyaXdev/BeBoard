@@ -113,6 +113,8 @@ export function computeRenormalizedZMap(
   return map;
 }
 
+import { emitConnectorObjectDeleted } from './connectorAnchors';
+
 export type ItemDeletedListener = (kind: 'note' | 'photo' | 'document', id: string) => void;
 
 const itemDeletedListeners = new Set<ItemDeletedListener>();
@@ -128,4 +130,5 @@ export function notifyItemDeleted(kind: 'note' | 'photo' | 'document', id: strin
   for (const listener of Array.from(itemDeletedListeners)) {
     listener(kind, id);
   }
+  emitConnectorObjectDeleted(kind, id);
 }

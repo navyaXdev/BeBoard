@@ -38,6 +38,11 @@ import {
 } from '../utils/layerOrder';
 import { syncZOrderWatermark } from '../utils/zOrder';
 import {
+  emitConnectorObjectChanged,
+  emitConnectorObjectDeleted,
+  emitConnectorSnapshotDiff,
+} from '../utils/connectorAnchors';
+import {
   clampTextBoxText,
   clampTextBoxToBoard,
   estimateTextBoxWorldSize,
@@ -500,6 +505,7 @@ function commitBoxUpdateWithHistory(
       ? null
       : 'Could not save text box: browser storage is full.',
   });
+  emitConnectorObjectChanged('textbox', id);
   return true;
 }
 
@@ -648,6 +654,7 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
         };
       }),
     }));
+    emitConnectorObjectChanged('textbox', id);
   },
 
   finishEditing: (id, finalText) => {
@@ -701,6 +708,7 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
           ? null
           : 'Could not save text box: browser storage is full.',
       });
+      emitConnectorObjectDeleted('textbox', id);
       return true;
     }
 
@@ -771,6 +779,7 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
         ? null
         : 'Could not save text box: browser storage is full.',
     });
+    emitConnectorObjectChanged('textbox', id);
     return true;
   },
 
@@ -788,6 +797,7 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
         editingDraftBefore: null,
         editingIsNew: false,
       });
+      emitConnectorObjectDeleted('textbox', id);
       return;
     }
     set({
@@ -797,6 +807,7 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
       editingDraftBefore: null,
       editingIsNew: false,
     });
+    emitConnectorObjectChanged('textbox', id);
   },
 
   setBoxFontFamily: (id, fontFamily) => {
@@ -1351,11 +1362,13 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
         return { ...b, x: clamped.x, y: clamped.y };
       }),
     }));
+    emitConnectorObjectChanged('textbox', id);
   },
 
   endDrag: () => {
     const s = get();
     if (!s.draggingTextBoxId) return;
+    const draggingId = s.draggingTextBoxId;
     const snapshot = s.dragBeforeSnapshot;
     const changed = snapshot ? !boxesEqual(snapshot, s.textBoxes) : false;
     if (changed && snapshot) {
@@ -1376,6 +1389,7 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
         draggingTextBoxId: null,
         dragBeforeSnapshot: null,
       });
+      emitConnectorObjectChanged('textbox', draggingId);
     }
   },
 
@@ -1389,6 +1403,7 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
     const nextBoxes = s.textBoxes.slice();
     nextBoxes[idx] = { ...box, width: dims.width, height: dims.height };
     set({ textBoxes: nextBoxes });
+    emitConnectorObjectChanged('textbox', id);
   },
 
   deleteTextBox: (id) => {
@@ -1410,6 +1425,7 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
         ? null
         : 'Could not save text box: browser storage is full.',
     });
+    emitConnectorObjectDeleted('textbox', id);
     return true;
   },
 
@@ -1443,6 +1459,7 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
         ? null
         : 'Could not save text box: browser storage is full.',
     });
+    emitConnectorSnapshotDiff('textbox', currentSnapshot, prev);
     return true;
   },
 
@@ -1476,6 +1493,7 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
         ? null
         : 'Could not save text box: browser storage is full.',
     });
+    emitConnectorSnapshotDiff('textbox', currentSnapshot, next);
     return true;
   },
 

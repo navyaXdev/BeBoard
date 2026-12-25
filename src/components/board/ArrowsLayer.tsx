@@ -16,6 +16,11 @@ import {
   DEFAULT_ARROW_COLOR,
   DEFAULT_ARROW_STROKE_WIDTH,
 } from '../../types/arrow';
+import type {
+  ArrowEndpointAttachment,
+  ConnectorBoundaryPolyline,
+  MagneticSnapCandidate,
+} from '../../types/connector';
 import { BOARD_FRONT_Z } from '../../types/note';
 import { buildArrowMeshData } from '../../utils/arrowGeometry';
 import {
@@ -26,6 +31,14 @@ import {
   simplifyFreeformToArrowPath,
   type Vec2,
 } from '../../utils/arrowPath';
+import {
+  buildEndpointAttachment,
+  findBestMagneticSnap,
+  getConnectorTargetBounds,
+  resolveTargetAnchorPoint,
+} from '../../utils/connectorAnchors';
+import { ensureDefaultConnectorAdaptersRegistered } from '../../utils/connectorAdapters';
+import { routeConnectedArrowPath } from '../../utils/connectorRouting';
 import {
   LAYER_Z_MIN,
   LAYER_Z_SPAN,
@@ -42,11 +55,74 @@ const BOARD_FRONT_PLANE = new THREE.Plane(
   -BOARD_FRONT_Z
 );
 
+const SNAP_ANCHOR_DOT_GEOM = new THREE.CircleGeometry(0.072, 20);
+const SNAP_ANCHOR_OUTLINE_GEOM = new THREE.RingGeometry(0.072, 0.104, 20);
+const SNAP_ACTIVE_RING_GEOM = new THREE.RingGeometry(0.125, 0.185, 24);
+
+function buildMagneticOutlineGeometry(
+  polylines: ReadonlyArray<ConnectorBoundaryPolyline>,
+  width: number,
+  height: number,
+  strokeHalfWidth = 0.02
+): THREE.BufferGeometry | null {
+  const positions: number[] = [];
+  const w = Math.max(0.05, width);
+  const h = Math.max(0.05, height);
+
+  for (const pl of polylines) {
+    const pts = pl.points;
+    const n = pts.length;
+    if (n < 2) continue;
+    const segCount = pl.closed ? n : n - 1;
+    for (let i = 0; i < segCount; i++) {
+      const a = pts[i];
+      const b = pts[(i + 1) % n];
+      const ax = a.x * w;
+      const ay = a.y * h;
+      const bx = b.x * w;
+      const by = b.y * h;
+      const dx = bx - ax;
+      const dy = by - ay;
+      const len = Math.hypot(dx, dy);
+      if (len < 1e-5) continue;
+
+      const ux = dx / len;
+      const uy = dy / len;
+      const px = -uy * strokeHalfWidth;
+      const py = ux * strokeHalfWidth;
+
+      // Slight cap overlap keeps sharp vertices seamless
+      const capX = ux * strokeHalfWidth * 0.7;
+      const capY = uy * strokeHalfWidth * 0.7;
+      const sx = ax - capX;
+      const sy = ay - capY;
+      const ex = bx + capX;
+      const ey = by + capY;
+
+      positions.push(
+        sx + px, sy + py, 0,
+        sx - px, sy - py, 0,
+        ex - px, ey - py, 0,
+        sx + px, sy + py, 0,
+        ex - px, ey - py, 0,
+        ex + px, ey + py, 0
+      );
+    }
+  }
+
+  if (positions.length === 0) return null;
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geom.computeVertexNormals();
+  return geom;
+}
+
 interface DraftArrowSession {
   kind: 'two-point' | 'multi-point' | 'freeform' | 'branch';
   points: Vec2[];
   pointerDown: boolean;
   startPoint?: Vec2;
+  startSnap?: ArrowEndpointAttachment | null;
   branchParent?: {
     parentArrowId: string;
     segmentIndex: number;
@@ -105,6 +181,37 @@ export function ArrowsLayer() {
     point: Vec2;
   } | null>(null);
 
+  const activeSnapRef = useRef<MagneticSnapCandidate | null>(null);
+  const [snapPreview, setSnapPreview] = useState<MagneticSnapCandidate | null>(null);
+
+  const setSnapPreviewSafe = useCallback((next: MagneticSnapCandidate | null) => {
+    const prev = activeSnapRef.current;
+    activeSnapRef.current = next;
+    const same =
+      (prev === null && next === null) ||
+      (prev !== null &&
+        next !== null &&
+        prev.target.id === next.target.id &&
+        prev.anchor.anchorId === next.anchor.anchorId &&
+        Math.abs(prev.anchor.x - next.anchor.x) < 1e-4 &&
+        Math.abs(prev.anchor.y - next.anchor.y) < 1e-4);
+    if (!same) {
+      setSnapPreview(next);
+    }
+  }, []);
+
+  const evaluateMagneticSnapAt = useCallback(
+    (worldX: number, worldY: number): MagneticSnapCandidate | null => {
+      const { snapEnabled, snapRadius } = useArrowsStore.getState();
+      if (!snapEnabled) return null;
+      ensureDefaultConnectorAdaptersRegistered();
+      return findBestMagneticSnap(worldX, worldY, snapRadius, {
+        activeTargetId: activeSnapRef.current?.target.id ?? null,
+      });
+    },
+    []
+  );
+
   const orderedArrows = useMemo(
     () => [...arrows].sort(compareBoardItemsByZ),
     [arrows]
@@ -120,11 +227,14 @@ export function ArrowsLayer() {
       setDraft(null);
       setHoverAttach(null);
       setCreatingOnCanvas(false);
+      if (!editingNodeRef) {
+        setSnapPreviewSafe(null);
+      }
     }
     if (interactionMode !== 'add-point') {
       setHoverInsert(null);
     }
-  }, [interactionMode, setCreatingOnCanvas]);
+  }, [interactionMode, editingNodeRef, setCreatingOnCanvas, setSnapPreviewSafe]);
 
   // Listen for custom "finish-multipoint" / Escape cancellation
   useEffect(() => {
@@ -144,17 +254,19 @@ export function ArrowsLayer() {
           mode: 'multi-point',
           nodes,
           segments: segs,
+          startConnection: draft.startSnap ?? null,
           bounds: currentBounds,
         });
         setDraft(null);
         setCreatingOnCanvas(false);
+        setSnapPreviewSafe(null);
         cancelActiveTool();
       }
     };
     window.addEventListener('beboard:finish-multipoint-arrow', onFinishMulti);
     return () =>
       window.removeEventListener('beboard:finish-multipoint-arrow', onFinishMulti);
-  }, [draft, createArrowFromPoints, setCreatingOnCanvas, cancelActiveTool]);
+  }, [draft, createArrowFromPoints, setCreatingOnCanvas, cancelActiveTool, setSnapPreviewSafe]);
 
   // Window drag listener for rigid whole-arrow movement
   useEffect(() => {
@@ -200,19 +312,39 @@ export function ArrowsLayer() {
       ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(ndc, camera);
       if (raycaster.ray.intersectPlane(BOARD_FRONT_PLANE, intersectPoint)) {
+        const arrow = useArrowsStore
+          .getState()
+          .arrows.find((a) => a.id === editingNodeRef.arrowId);
+        const canMagneticSnap =
+          Boolean(arrow) &&
+          editingNodeRef.kind === 'node' &&
+          ((editingNodeRef.nodeIndex === 0 && !arrow!.attachment) ||
+            editingNodeRef.nodeIndex === arrow!.nodes.length - 1);
+
+        const snap = canMagneticSnap
+          ? evaluateMagneticSnapAt(intersectPoint.x, intersectPoint.y)
+          : null;
+        setSnapPreviewSafe(snap);
+
         moveNodeOrHandle(
           editingNodeRef.arrowId,
           editingNodeRef.nodeIndex,
           editingNodeRef.kind,
           intersectPoint.x,
           intersectPoint.y,
-          useBoardStore.getState().bounds
+          useBoardStore.getState().bounds,
+          canMagneticSnap
+            ? snap
+              ? buildEndpointAttachment(snap.target, snap.anchor)
+              : null
+            : undefined
         );
       }
     };
 
     const onUp = () => {
       document.body.style.cursor = '';
+      setSnapPreviewSafe(null);
       endNodeEdit();
     };
 
@@ -221,11 +353,12 @@ export function ArrowsLayer() {
     window.addEventListener('pointercancel', onUp);
     return () => {
       document.body.style.cursor = '';
+      setSnapPreviewSafe(null);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
     };
-  }, [editingNodeRef, gl, camera, raycaster, ndc, intersectPoint, moveNodeOrHandle, endNodeEdit]);
+  }, [editingNodeRef, gl, camera, raycaster, ndc, intersectPoint, moveNodeOrHandle, endNodeEdit, evaluateMagneticSnapAt, setSnapPreviewSafe]);
 
   const handleStartWholeDrag = useCallback(
     (arrowId: string, grabX: number, grabY: number) => {
@@ -274,11 +407,20 @@ export function ArrowsLayer() {
     return best;
   };
 
-  const commitTwoPointMode = (a: Vec2, b: Vec2) => {
+  const commitTwoPointMode = (
+    a: Vec2,
+    b: Vec2,
+    startConnection?: ArrowEndpointAttachment | null,
+    endConnection?: ArrowEndpointAttachment | null
+  ) => {
     const mode = activeCreationMode ?? 'straight';
-    createSimpleArrow(mode, a, b, useBoardStore.getState().bounds);
+    createSimpleArrow(mode, a, b, useBoardStore.getState().bounds, {
+      startConnection: startConnection ?? null,
+      endConnection: endConnection ?? null,
+    });
     setDraft(null);
     setCreatingOnCanvas(false);
+    setSnapPreviewSafe(null);
     cancelActiveTool();
   };
 
@@ -303,7 +445,7 @@ export function ArrowsLayer() {
       return;
     }
 
-    // Add-Branch mode: Step 1 attaches onto nearest arrow; Step 2 sets tip
+    // Add-Branch mode: Step 1 attaches onto nearest arrow; Step 2 sets tip (with magnetic snap)
     if (interactionMode === 'add-branch') {
       if (!draft || draft.kind !== 'branch' || !draft.branchParent) {
         const anchor = findNearestArrowAnchor(pt.x, pt.y, false);
@@ -322,14 +464,21 @@ export function ArrowsLayer() {
         });
         setCursorWorld(pt);
       } else {
+        const endSnap = evaluateMagneticSnapAt(pt.x, pt.y);
+        const endConn = endSnap
+          ? buildEndpointAttachment(endSnap.target, endSnap.anchor)
+          : null;
+        const endPt = endSnap ? { x: endSnap.anchor.x, y: endSnap.anchor.y } : pt;
         createBranchArrow(
           draft.branchParent.parentArrowId,
           draft.branchParent.anchor,
-          pt,
-          currentBounds
+          endPt,
+          currentBounds,
+          { endConnection: endConn }
         );
         setDraft(null);
         setCreatingOnCanvas(false);
+        setSnapPreviewSafe(null);
         cancelActiveTool();
       }
       return;
@@ -339,6 +488,7 @@ export function ArrowsLayer() {
 
     if (mode === 'freeform') {
       setCreatingOnCanvas(true);
+      setSnapPreviewSafe(null);
       setDraft({
         kind: 'freeform',
         points: [pt],
@@ -348,24 +498,29 @@ export function ArrowsLayer() {
       return;
     }
 
+    const snap = evaluateMagneticSnapAt(pt.x, pt.y);
+    const snappedPt = snap ? { x: snap.anchor.x, y: snap.anchor.y } : pt;
+    const snapConn = snap ? buildEndpointAttachment(snap.target, snap.anchor) : null;
+
     if (mode === 'multi-point') {
       setCreatingOnCanvas(true);
       if (!draft || draft.kind !== 'multi-point') {
         setDraft({
           kind: 'multi-point',
-          points: [pt],
+          points: [snappedPt],
+          startSnap: snapConn,
           pointerDown: false,
         });
       } else {
         const last = draft.points[draft.points.length - 1];
-        if (Math.hypot(pt.x - last.x, pt.y - last.y) >= 0.18) {
+        if (Math.hypot(snappedPt.x - last.x, snappedPt.y - last.y) >= 0.18) {
           setDraft({
             ...draft,
-            points: [...draft.points, pt],
+            points: [...draft.points, snappedPt],
           });
         }
       }
-      setCursorWorld(pt);
+      setCursorWorld(snappedPt);
       return;
     }
 
@@ -374,13 +529,14 @@ export function ArrowsLayer() {
       setCreatingOnCanvas(true);
       setDraft({
         kind: 'two-point',
-        points: [pt],
+        points: [snappedPt],
+        startSnap: snapConn,
         pointerDown: true,
-        startPoint: pt,
+        startPoint: snappedPt,
       });
-      setCursorWorld(pt);
+      setCursorWorld(snappedPt);
     } else if (draft.startPoint) {
-      commitTwoPointMode(draft.startPoint, pt);
+      commitTwoPointMode(draft.startPoint, snappedPt, draft.startSnap ?? null, snapConn);
     }
   };
 
@@ -390,9 +546,10 @@ export function ArrowsLayer() {
       e.point.y,
       useBoardStore.getState().bounds
     );
-    setCursorWorld(pt);
 
     if (interactionMode === 'add-point' && selectedArrowId) {
+      setCursorWorld(pt);
+      setSnapPreviewSafe(null);
       const sel = arrows.find((a) => a.id === selectedArrowId);
       if (sel) {
         const hit = findClosestPointOnArrow(sel, pt.x, pt.y, 0.65);
@@ -411,19 +568,28 @@ export function ArrowsLayer() {
     }
 
     if (interactionMode === 'add-branch' && (!draft || !draft.branchParent)) {
+      setCursorWorld(pt);
+      setSnapPreviewSafe(null);
       const anchor = findNearestArrowAnchor(pt.x, pt.y, false);
       setHoverAttach(anchor);
       return;
     }
 
     if (draft?.kind === 'freeform' && draft.pointerDown) {
+      setCursorWorld(pt);
+      setSnapPreviewSafe(null);
       const last = draft.points[draft.points.length - 1];
       if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 0.1) {
         setDraft((prev) =>
           prev ? { ...prev, points: [...prev.points, pt] } : prev
         );
       }
+      return;
     }
+
+    const snap = evaluateMagneticSnapAt(pt.x, pt.y);
+    setSnapPreviewSafe(snap);
+    setCursorWorld(snap ? { x: snap.anchor.x, y: snap.anchor.y } : pt);
   };
 
   const handleOverlayPointerUp = (e: ThreeEvent<PointerEvent>) => {
@@ -439,24 +605,33 @@ export function ArrowsLayer() {
       }
       setDraft(null);
       setCreatingOnCanvas(false);
+      setSnapPreviewSafe(null);
       cancelActiveTool();
       return;
     }
 
+    const endSnap = evaluateMagneticSnapAt(pt.x, pt.y);
+    const endConn = endSnap
+      ? buildEndpointAttachment(endSnap.target, endSnap.anchor)
+      : null;
+    const endPt = endSnap ? { x: endSnap.anchor.x, y: endSnap.anchor.y } : pt;
+
     if (draft.kind === 'branch' && draft.branchParent) {
       const dist = Math.hypot(
-        pt.x - draft.branchParent.anchor.x,
-        pt.y - draft.branchParent.anchor.y
+        endPt.x - draft.branchParent.anchor.x,
+        endPt.y - draft.branchParent.anchor.y
       );
-      if (dist >= 0.35) {
+      if (dist >= 0.35 || endConn) {
         createBranchArrow(
           draft.branchParent.parentArrowId,
           draft.branchParent.anchor,
-          pt,
-          currentBounds
+          endPt,
+          currentBounds,
+          { endConnection: endConn }
         );
         setDraft(null);
         setCreatingOnCanvas(false);
+        setSnapPreviewSafe(null);
         cancelActiveTool();
       } else {
         setDraft({ ...draft, pointerDown: false });
@@ -465,9 +640,22 @@ export function ArrowsLayer() {
     }
 
     if (draft.kind === 'two-point' && draft.startPoint) {
-      const dist = Math.hypot(pt.x - draft.startPoint.x, pt.y - draft.startPoint.y);
-      if (dist >= 0.35) {
-        commitTwoPointMode(draft.startPoint, pt);
+      const dist = Math.hypot(
+        endPt.x - draft.startPoint.x,
+        endPt.y - draft.startPoint.y
+      );
+      const snappedTwoTargets =
+        Boolean(endConn) &&
+        (!draft.startSnap ||
+          draft.startSnap.targetId !== endConn!.targetId ||
+          draft.startSnap.anchorId !== endConn!.anchorId);
+      if (dist >= 0.35 || snappedTwoTargets) {
+        commitTwoPointMode(
+          draft.startPoint,
+          endPt,
+          draft.startSnap ?? null,
+          endConn
+        );
       } else {
         setDraft({ ...draft, pointerDown: false });
       }
@@ -482,10 +670,15 @@ export function ArrowsLayer() {
         e.point.y,
         useBoardStore.getState().bounds
       );
+      const endSnap = evaluateMagneticSnapAt(pt.x, pt.y);
+      const endConn = endSnap
+        ? buildEndpointAttachment(endSnap.target, endSnap.anchor)
+        : null;
+      const endPt = endSnap ? { x: endSnap.anchor.x, y: endSnap.anchor.y } : pt;
       const pts = [...draft.points];
       const last = pts[pts.length - 1];
-      if (last && Math.hypot(pt.x - last.x, pt.y - last.y) >= 0.18) {
-        pts.push(pt);
+      if (last && Math.hypot(endPt.x - last.x, endPt.y - last.y) >= 0.18) {
+        pts.push(endPt);
       }
       if (pts.length >= 2) {
         const nodes: ArrowPathNode[] = pts.map((p) => ({
@@ -501,11 +694,14 @@ export function ArrowsLayer() {
           mode: 'multi-point',
           nodes,
           segments: segs,
+          startConnection: draft.startSnap ?? null,
+          endConnection: endConn,
           bounds: useBoardStore.getState().bounds,
         });
       }
       setDraft(null);
       setCreatingOnCanvas(false);
+      setSnapPreviewSafe(null);
       cancelActiveTool();
     }
   };
@@ -582,6 +778,56 @@ export function ArrowsLayer() {
       const b = cursorWorld;
       if (Math.hypot(b.x - a.x, b.y - a.y) < 0.08) return null;
       const mode = activeCreationMode ?? 'straight';
+      const routing =
+        mode === 'curved' ? 'curved' : mode === 'elbow' ? 'elbow' : 'direct';
+
+      const startTarget = draft.startSnap
+        ? getConnectorTargetBounds(draft.startSnap.targetKind, draft.startSnap.targetId)
+        : null;
+      const startAnchor =
+        startTarget && draft.startSnap
+          ? resolveTargetAnchorPoint(
+              startTarget,
+              draft.startSnap.anchorId,
+              draft.startSnap.localOffsetX,
+              draft.startSnap.localOffsetY,
+              draft.startSnap.boundaryT
+            )
+          : null;
+      const endTarget = snapPreview ? snapPreview.target : null;
+      const endAnchor = snapPreview ? snapPreview.anchor : null;
+
+      if (startTarget || endTarget) {
+        const routed = routeConnectedArrowPath({
+          routingMode: routing,
+          existingNodes: [
+            { id: 'tp0', x: a.x, y: a.y },
+            { id: 'tp1', x: b.x, y: b.y },
+          ],
+          existingSegments: [{ id: 'tps0', kind: 'straight' }],
+          startPoint: a,
+          endPoint: b,
+          startAnchor,
+          endAnchor,
+          startTarget,
+          endTarget,
+          updateStartCoord: true,
+          updateEndCoord: true,
+        });
+        return buildArrowMeshData({
+          nodes: routed.nodes,
+          segments: routed.segments,
+          strokeWidth: DEFAULT_ARROW_STROKE_WIDTH,
+          dashStyle: 'dashed',
+          lineCap: 'round',
+          lineJoin: 'miter',
+          startHead: mode === 'double' ? 'triangle' : 'none',
+          endHead: 'triangle',
+          intermediateHead: 'none',
+          arrowheadSize: DEFAULT_ARROWHEAD_SIZE,
+        });
+      }
+
       const segKind: ArrowSegmentKind =
         mode === 'curved' ? 'curved' : mode === 'elbow' ? 'elbow' : 'straight';
       const handles =
@@ -613,7 +859,7 @@ export function ArrowsLayer() {
       });
     }
     return null;
-  }, [draft, cursorWorld, activeCreationMode]);
+  }, [draft, cursorWorld, activeCreationMode, snapPreview]);
 
   useEffect(() => {
     return () => {
@@ -624,6 +870,26 @@ export function ArrowsLayer() {
       previewBuilt?.hitGeom?.dispose();
     };
   }, [previewBuilt]);
+
+  const snapOutlineGeom = useMemo(() => {
+    if (!snapPreview) return null;
+    return buildMagneticOutlineGeometry(
+      snapPreview.boundaryOutline,
+      snapPreview.target.width,
+      snapPreview.target.height
+    );
+  }, [
+    snapPreview?.target.id,
+    snapPreview?.target.width,
+    snapPreview?.target.height,
+    snapPreview?.boundaryOutline,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      snapOutlineGeom?.dispose();
+    };
+  }, [snapOutlineGeom]);
 
   const { width, height, centerX, centerY } = getBoardDimensions(bounds);
   const overlayZ = LAYER_Z_MIN + LAYER_Z_SPAN + 0.014;
@@ -654,6 +920,9 @@ export function ArrowsLayer() {
           onPointerDown={handleOverlayPointerDown}
           onPointerMove={handleOverlayPointerMove}
           onPointerUp={handleOverlayPointerUp}
+          onPointerLeave={() => {
+            if (!draft) setSnapPreviewSafe(null);
+          }}
           onDoubleClick={handleOverlayDoubleClick}
         >
           <planeGeometry args={[width, height]} />
@@ -664,6 +933,71 @@ export function ArrowsLayer() {
             colorWrite={false}
           />
         </mesh>
+      )}
+
+      {/* Geometry-aware continuous magnetic boundary highlight + sliding snap dot */}
+      {snapPreview && (
+        <group raycast={() => {}}>
+          {snapOutlineGeom && (
+            <mesh
+              geometry={snapOutlineGeom}
+              position={[snapPreview.target.x, snapPreview.target.y, overlayZ + 0.005]}
+              rotation={[0, 0, snapPreview.target.rotation]}
+              renderOrder={SELECTION_OVERLAY_RENDER_ORDER - 2}
+              raycast={() => {}}
+            >
+              <meshBasicMaterial
+                color="#4FE3C1"
+                transparent
+                opacity={0.85}
+                depthTest={false}
+                depthWrite={false}
+                toneMapped={false}
+                side={THREE.DoubleSide}
+              />
+            </mesh>
+          )}
+
+          {/* Continuous gliding indicator at exact calculated boundary attachment point */}
+          <group position={[snapPreview.anchor.x, snapPreview.anchor.y, overlayZ + 0.011]}>
+            <mesh
+              geometry={SNAP_ANCHOR_DOT_GEOM}
+              renderOrder={SELECTION_OVERLAY_RENDER_ORDER + 2}
+              raycast={() => {}}
+            >
+              <meshBasicMaterial
+                color="#4FE3C1"
+                depthTest={false}
+                depthWrite={false}
+                toneMapped={false}
+              />
+            </mesh>
+            <mesh
+              geometry={SNAP_ANCHOR_OUTLINE_GEOM}
+              renderOrder={SELECTION_OVERLAY_RENDER_ORDER + 3}
+              raycast={() => {}}
+            >
+              <meshBasicMaterial
+                color="#0E3B33"
+                depthTest={false}
+                depthWrite={false}
+                toneMapped={false}
+              />
+            </mesh>
+            <mesh
+              geometry={SNAP_ACTIVE_RING_GEOM}
+              renderOrder={SELECTION_OVERLAY_RENDER_ORDER + 3}
+              raycast={() => {}}
+            >
+              <meshBasicMaterial
+                color="#A8F5E3"
+                depthTest={false}
+                depthWrite={false}
+                toneMapped={false}
+              />
+            </mesh>
+          </group>
+        </group>
       )}
 
       {/* Hover attachment indicator in Add-Branch mode */}

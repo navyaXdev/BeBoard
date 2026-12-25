@@ -1,3 +1,8 @@
+import type {
+  ArrowEndpointAttachment,
+  ArrowRoutingMode,
+} from './connector';
+
 export type ArrowCreationMode =
   | 'straight'
   | 'double'
@@ -68,6 +73,9 @@ export interface BoardArrow {
   nodes: ArrowPathNode[];
   segments: ArrowSegmentSpec[];
   attachment: ArrowBranchAttachment | null;
+  routingMode: ArrowRoutingMode;
+  startConnection: ArrowEndpointAttachment | null;
+  endConnection: ArrowEndpointAttachment | null;
   color: string;
   strokeWidth: number;
   opacity: number;

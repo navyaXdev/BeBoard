@@ -405,14 +405,19 @@ export function BoardArrowMesh({
           {arrow.nodes.map((node, idx) => {
             const isNodeSel = selectedNodeIndex === idx;
             const isBranchRoot = Boolean(arrow.attachment && idx === 0);
+            const isMagnetAttached =
+              (idx === 0 && !arrow.attachment && Boolean(arrow.startConnection)) ||
+              (idx === arrow.nodes.length - 1 && Boolean(arrow.endConnection));
             const nodeColor =
               interactionMode === 'delete-point' && arrow.nodes.length > 2 && !isBranchRoot
                 ? '#B3261E'
                 : isBranchRoot
                   ? '#4F9D69'
-                  : isNodeSel
-                    ? '#C9A46A'
-                    : '#EADBB8';
+                  : isMagnetAttached
+                    ? '#7AE582'
+                    : isNodeSel
+                      ? '#C9A46A'
+                      : '#EADBB8';
             return (
               <group
                 key={node.id}
@@ -432,11 +437,12 @@ export function BoardArrowMesh({
                 </mesh>
                 <mesh
                   geometry={SHARED_NODE_RING_GEOM}
+                  scale={isMagnetAttached ? [1.22, 1.22, 1] : [1, 1, 1]}
                   renderOrder={baseRenderOrder + 5}
                   raycast={() => {}}
                 >
                   <meshBasicMaterial
-                    color="#2B2118"
+                    color={isMagnetAttached ? '#1C5E36' : '#2B2118'}
                     depthWrite={false}
                     toneMapped={false}
                   />

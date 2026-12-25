@@ -34,6 +34,7 @@ import {
   peekZOrderWatermark,
   syncZOrderWatermark,
 } from '../utils/zOrder';
+import { emitConnectorObjectChanged } from '../utils/connectorAnchors';
 
 export interface ParsedPhotosResult {
   photos: PinnedPhoto[];
@@ -395,6 +396,7 @@ export const usePhotosStore = create<PhotosStoreState>((set, get) => ({
     );
     savePhotosToStorage(nextPhotos);
     set({ photos: nextPhotos });
+    emitConnectorObjectChanged('photo', selectedPhotoId);
   },
 
   startPhotoDrag: (id) => {
@@ -446,6 +448,7 @@ export const usePhotosStore = create<PhotosStoreState>((set, get) => ({
         p.id === id ? { ...p, x: clamped.x, y: clamped.y } : p
       ),
     }));
+    emitConnectorObjectChanged('photo', id);
   },
 
   endPhotoDrag: () => {
@@ -483,6 +486,7 @@ export const usePhotosStore = create<PhotosStoreState>((set, get) => ({
         p.id === id ? { ...p, width: res.width, x: res.x, y: res.y } : p
       ),
     }));
+    emitConnectorObjectChanged('photo', id);
   },
 
   endPhotoResize: () => {
