@@ -15,6 +15,7 @@ import {
   Image as ImageIcon,
   Layers,
   MoveUpRight,
+  PenTool,
   Redo2,
   Shapes,
   StickyNote,
@@ -25,6 +26,7 @@ import {
 import { useArrowsStore } from '../../store/useArrowsStore';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
+import { useDrawingsStore } from '../../store/useDrawingsStore';
 import { useLayerHistoryStore } from '../../store/useLayerHistoryStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
@@ -57,8 +59,9 @@ function renderKindIcon(kind: LayerItemKind) {
     case 'textbox':
       return <TypeIcon className="h-3.5 w-3.5 shrink-0" />;
     case 'shape':
-    case 'annotation':
       return <Shapes className="h-3.5 w-3.5 shrink-0" />;
+    case 'annotation':
+      return <PenTool className="h-3.5 w-3.5 shrink-0" />;
     case 'arrow':
       return <MoveUpRight className="h-3.5 w-3.5 shrink-0" />;
   }
@@ -88,6 +91,7 @@ function selectLayerRowItem(kind: LayerItemKind, id: string): void {
       useArrowsStore.getState().selectArrow(id);
       break;
     case 'annotation':
+      useDrawingsStore.getState().selectStroke(id);
       break;
   }
 }
@@ -129,6 +133,8 @@ export function LayersPanel() {
   const selectedShapeId = useShapesStore((s) => s.selectedShapeId);
   const arrows = useArrowsStore((s) => s.arrows);
   const selectedArrowId = useArrowsStore((s) => s.selectedArrowId);
+  const strokes = useDrawingsStore((s) => s.strokes);
+  const selectedStrokeId = useDrawingsStore((s) => s.selectedStrokeId);
 
   const rows = useMemo(
     () =>
@@ -141,8 +147,9 @@ export function LayersPanel() {
         shapes,
         customShapes,
         arrows,
+        annotations: strokes,
       }),
-    [notes, photos, pinnedDocs, docFiles, textBoxes, shapes, customShapes, arrows]
+    [notes, photos, pinnedDocs, docFiles, textBoxes, shapes, customShapes, arrows, strokes]
   );
 
   const selectedKey = useMemo(() => {
@@ -151,6 +158,7 @@ export function LayersPanel() {
     if (selectedNoteId) return makeLayerKey('note', selectedNoteId);
     if (selectedShapeId) return makeLayerKey('shape', selectedShapeId);
     if (selectedArrowId) return makeLayerKey('arrow', selectedArrowId);
+    if (selectedStrokeId) return makeLayerKey('annotation', selectedStrokeId);
     if (selectedTextBoxId) return makeLayerKey('textbox', selectedTextBoxId);
     return null;
   }, [
@@ -159,6 +167,7 @@ export function LayersPanel() {
     selectedNoteId,
     selectedShapeId,
     selectedArrowId,
+    selectedStrokeId,
     selectedTextBoxId,
   ]);
 

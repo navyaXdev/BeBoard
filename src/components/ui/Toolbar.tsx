@@ -11,6 +11,7 @@ import {
   Maximize,
   Minimize,
   MoveUpRight,
+  PenTool,
   Redo2,
   RotateCcw,
   Scan,
@@ -24,6 +25,7 @@ import { useArrowsStore } from '../../store/useArrowsStore';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
+import { useDrawingsStore } from '../../store/useDrawingsStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
@@ -224,6 +226,11 @@ export function Toolbar() {
   const arrowInteractionMode = useArrowsStore((s) => s.interactionMode);
   const activeArrowMode = useArrowsStore((s) => s.activeCreationMode);
   const cancelArrowTool = useArrowsStore((s) => s.cancelActiveTool);
+  const isDrawOpen = useDrawingsStore((s) => s.isDrawOpen);
+  const drawInteractionMode = useDrawingsStore((s) => s.interactionMode);
+  const toggleDrawPanel = useDrawingsStore((s) => s.toggleDrawPanel);
+  const closeDrawPanel = useDrawingsStore((s) => s.closeDrawPanel);
+  const setDrawMode = useDrawingsStore((s) => s.setInteractionMode);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const [controlsCollapsed, setControlsCollapsed] = useState(false);
 
@@ -231,6 +238,7 @@ export function Toolbar() {
     setRopeMode(false);
     setShapesPopoverOpen(false);
     setArrowsPopoverOpen(false);
+    closeDrawPanel();
     selectNote(null);
     selectPhoto(null);
     openDocumentsDialog();
@@ -240,6 +248,7 @@ export function Toolbar() {
     setRopeMode(false);
     setShapesPopoverOpen(false);
     setArrowsPopoverOpen(false);
+    closeDrawPanel();
     selectPhoto(null);
     const getCenter = useCameraStore.getState().getBoardCenterPoint;
     const center = getCenter ? getCenter() : { x: 0, y: 0 };
@@ -251,12 +260,22 @@ export function Toolbar() {
     setShapesPopoverOpen(false);
     setArrowsPopoverOpen(false);
     cancelArrowTool();
+    closeDrawPanel();
     selectNote(null);
     selectPhoto(null);
     useDocumentsStore.getState().clearDocumentSelection();
     useShapesStore.getState().clearShapeSelection();
     useArrowsStore.getState().clearArrowSelection();
     toggleRopeMode();
+  };
+
+  const handleToggleDraw = () => {
+    setRopeMode(false);
+    setShapesPopoverOpen(false);
+    setArrowsPopoverOpen(false);
+    cancelArrowTool();
+    useCameraStore.getState().setViewsOpen(false);
+    toggleDrawPanel();
   };
 
   useEffect(() => {
@@ -648,6 +667,7 @@ export function Toolbar() {
                 setRopeMode(false);
                 setShapesPopoverOpen(false);
                 setArrowsPopoverOpen(false);
+                closeDrawPanel();
                 photoInputRef.current?.click();
               }}
               disabled={isUploadingPhoto}
@@ -673,6 +693,7 @@ export function Toolbar() {
               onClick={() => {
                 setRopeMode(false);
                 setArrowsPopoverOpen(false);
+                closeDrawPanel();
                 useCameraStore.getState().setViewsOpen(false);
                 toggleShapesPopover();
               }}
@@ -694,6 +715,7 @@ export function Toolbar() {
               onClick={() => {
                 setRopeMode(false);
                 setShapesPopoverOpen(false);
+                closeDrawPanel();
                 useCameraStore.getState().setViewsOpen(false);
                 toggleArrowsPopover();
               }}
@@ -712,6 +734,19 @@ export function Toolbar() {
               onHideTooltip={hideTooltip}
             >
               <MoveUpRight className="h-[20px] w-[20px]" />
+            </ToolbarButton>
+
+            <ToolbarButton
+              onClick={handleToggleDraw}
+              isToggle
+              active={isDrawOpen}
+              tooltip="Pen, Sketch & Eraser"
+              shortcut="W"
+              label="Draw"
+              onShowTooltip={showTooltip}
+              onHideTooltip={hideTooltip}
+            >
+              <PenTool className="h-[20px] w-[20px]" />
             </ToolbarButton>
 
             <ToolbarButton
@@ -808,6 +843,29 @@ export function Toolbar() {
               </button>
             </div>
           )}
+
+        {!ropeMode && isDrawOpen && drawInteractionMode !== 'select' && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="hud-paper-sheet pointer-events-auto flex items-center gap-2 rounded-[3px] border border-[#2B2118]/80 px-3 py-1 font-hud-data text-xs font-bold text-[var(--hud-ink)] shadow-[0_3px_8px_rgba(0,0,0,0.45)]"
+          >
+            <span>
+              {drawInteractionMode === 'eraser'
+                ? 'Eraser: Drag across strokes to partially or fully erase'
+                : drawInteractionMode === 'sketch'
+                  ? 'Sketch: Draw hand-sketched lines on the board'
+                  : 'Pen: Draw smooth ink strokes on the board'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setDrawMode('select')}
+              className="hud-key rounded-[2px] px-2 py-0.5 text-[11px] font-bold"
+            >
+              Select Mode (Esc)
+            </button>
+          </div>
+        )}
       </div>
     </>
   );

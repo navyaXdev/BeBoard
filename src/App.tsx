@@ -5,6 +5,7 @@ import { SizePanel } from './components/ui/SizePanel';
 import { LayersPanel } from './components/ui/LayersPanel';
 import { ShapeInspector } from './components/ui/ShapeInspector';
 import { ArrowInspector } from './components/ui/ArrowInspector';
+import { DrawingPanel } from './components/ui/DrawingPanel';
 import { BoardTextBoxEditorOverlay } from './components/ui/BoardTextBoxEditorOverlay';
 import { NoteEditorOverlay } from './components/ui/NoteEditorOverlay';
 import {
@@ -42,12 +43,14 @@ import {
 } from './store/useRopesStore';
 import { useShapesStore } from './store/useShapesStore';
 import { useArrowsStore } from './store/useArrowsStore';
+import { useDrawingsStore } from './store/useDrawingsStore';
 import { useTextBoxesStore } from './store/useTextBoxesStore';
 import { ensureDefaultConnectorAdaptersRegistered } from './utils/connectorAdapters';
 import { useViewerStore } from './store/useViewerStore';
 import { getNoteDimensions } from './types/note';
 import { getPhotoDimensions } from './types/photo';
 import { getArrowBoundingBox } from './utils/arrowPath';
+import { getStrokeBoundingBox } from './utils/strokeGeometry';
 import { getDocumentStackDimensions } from './utils/documentBounds';
 import { isPdfFilenameOrMime, preparePdfImport } from './utils/pdfLoader';
 import type { CameraPresetId } from './types/camera';
@@ -112,6 +115,7 @@ export function App() {
     const tbState = useTextBoxesStore.getState();
     const shapesState = useShapesStore.getState();
     const arrowsState = useArrowsStore.getState();
+    const drawingsState = useDrawingsStore.getState();
 
     const allStoresParsedOk =
       notesState.metadataParsedOk &&
@@ -119,7 +123,8 @@ export function App() {
       docsState.metadataParsedOk &&
       tbState.metadataParsedOk &&
       shapesState.metadataParsedOk &&
-      arrowsState.metadataParsedOk;
+      arrowsState.metadataParsedOk &&
+      drawingsState.metadataParsedOk;
 
     if (allStoresParsedOk) {
       runInitialLayerMigration({
@@ -129,6 +134,7 @@ export function App() {
         textBoxes: tbState.textBoxes,
         shapes: shapesState.shapes,
         arrows: arrowsState.arrows,
+        annotations: drawingsState.strokes,
         allParsedOk: true,
         applyNoteZ: (map) => useNotesStore.getState().renormalizeZIndices(map),
         applyPhotoZ: (map) => usePhotosStore.getState().renormalizeZIndices(map),
@@ -136,6 +142,7 @@ export function App() {
         applyTextBoxZ: (map) => useTextBoxesStore.getState().renormalizeZIndices(map),
         applyShapeZ: (map) => useShapesStore.getState().renormalizeZIndices(map),
         applyArrowZ: (map) => useArrowsStore.getState().renormalizeZIndices(map),
+        applyAnnotationZ: (map) => useDrawingsStore.getState().renormalizeZIndices(map),
       });
     }
 
@@ -145,6 +152,7 @@ export function App() {
     const latestTextBoxes = useTextBoxesStore.getState().textBoxes;
     const latestShapes = useShapesStore.getState().shapes;
     const latestArrows = useArrowsStore.getState().arrows;
+    const latestDrawings = useDrawingsStore.getState().strokes;
 
     syncZOrderWatermark([
       ...latestNotes,
@@ -153,6 +161,7 @@ export function App() {
       ...latestTextBoxes,
       ...latestShapes,
       ...latestArrows,
+      ...latestDrawings,
     ]);
 
     if (
@@ -164,6 +173,7 @@ export function App() {
         ...latestTextBoxes,
         ...latestShapes,
         ...latestArrows,
+        ...latestDrawings,
       ])
     ) {
       const map = computeRenormalizedZMap(
@@ -171,7 +181,7 @@ export function App() {
         latestPhotos,
         latestDocs,
         latestTextBoxes,
-        [],
+        latestDrawings,
         latestShapes,
         latestArrows
       );
@@ -181,6 +191,7 @@ export function App() {
       useTextBoxesStore.getState().renormalizeZIndices(map);
       useShapesStore.getState().renormalizeZIndices(map);
       useArrowsStore.getState().renormalizeZIndices(map);
+      useDrawingsStore.getState().renormalizeZIndices(map);
       emitCompactRenormalization(map);
     }
     ensureDefaultConnectorAdaptersRegistered();
@@ -293,6 +304,7 @@ export function App() {
       const docsState = useDocumentsStore.getState();
       const shapesState = useShapesStore.getState();
       const arrowsState = useArrowsStore.getState();
+      const drawingsState = useDrawingsStore.getState();
       const tbState = useTextBoxesStore.getState();
       const viewerState = useViewerStore.getState();
       const isDocumentDialogOpen =
@@ -396,6 +408,47 @@ export function App() {
         return;
       }
 
+      if (
+        e.key === 'Escape' &&
+        !useCameraStore.getState().isViewsOpen &&
+        drawingsState.isDrawingActive
+      ) {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent('beboard:cancel-active-drawing'));
+        return;
+      }
+
+      if (
+        e.key === 'Escape' &&
+        !useCameraStore.getState().isViewsOpen &&
+        drawingsState.isDrawOpen &&
+        drawingsState.interactionMode !== 'select'
+      ) {
+        e.preventDefault();
+        drawingsState.setInteractionMode('select');
+        return;
+      }
+
+      if (
+        e.key === 'Escape' &&
+        !useCameraStore.getState().isViewsOpen &&
+        drawingsState.selectedStrokeId !== null
+      ) {
+        e.preventDefault();
+        drawingsState.clearStrokeSelection();
+        return;
+      }
+
+      if (
+        e.key === 'Escape' &&
+        !useCameraStore.getState().isViewsOpen &&
+        drawingsState.isDrawOpen
+      ) {
+        e.preventDefault();
+        drawingsState.closeDrawPanel();
+        return;
+      }
+
       const isDragging =
         useBoardStore.getState().draggingHandle !== null ||
         notesState.draggingNoteId !== null ||
@@ -407,6 +460,8 @@ export function App() {
         shapesState.transformingShapeId !== null ||
         arrowsState.draggingArrowId !== null ||
         arrowsState.editingNodeRef !== null ||
+        drawingsState.draggingStrokeId !== null ||
+        drawingsState.isDrawingActive ||
         tbState.draggingTextBoxId !== null ||
         ropesState.isRopeDragging;
 
@@ -493,6 +548,7 @@ export function App() {
           notesState.selectedNoteId ??
           shapesState.selectedShapeId ??
           arrowsState.selectedArrowId ??
+          drawingsState.selectedStrokeId ??
           tbState.selectedTextBoxId;
         if (
           selectedAnyId &&
@@ -538,14 +594,23 @@ export function App() {
         e.preventDefault();
         ropesState.setRopeMode(false);
         arrowsState.cancelActiveTool();
+        drawingsState.closeDrawPanel();
         useCameraStore.getState().setViewsOpen(false);
         shapesState.toggleShapesPopover();
       } else if (key.toLowerCase() === 'a' && !mod && !e.altKey && !isDragging) {
         e.preventDefault();
         ropesState.setRopeMode(false);
         shapesState.setShapesPopoverOpen(false);
+        drawingsState.closeDrawPanel();
         useCameraStore.getState().setViewsOpen(false);
         arrowsState.toggleArrowsPopover();
+      } else if (key.toLowerCase() === 'w' && !mod && !e.altKey && !isDragging) {
+        e.preventDefault();
+        ropesState.setRopeMode(false);
+        shapesState.setShapesPopoverOpen(false);
+        arrowsState.cancelActiveTool();
+        useCameraStore.getState().setViewsOpen(false);
+        drawingsState.toggleDrawPanel();
       } else if (key.toLowerCase() === 'n' && !mod && !e.altKey && !isDragging) {
         e.preventDefault();
         ropesState.setRopeMode(false);
@@ -556,6 +621,8 @@ export function App() {
         shapesState.selectShape(null);
         arrowsState.cancelActiveTool();
         arrowsState.selectArrow(null);
+        drawingsState.closeDrawPanel();
+        drawingsState.clearStrokeSelection();
         tbState.selectTextBox(null);
         const getCenter = useCameraStore.getState().getBoardCenterPoint;
         const center = getCenter ? getCenter() : { x: 0, y: 0 };
@@ -567,6 +634,7 @@ export function App() {
         ropesState.selectRope(null);
         shapesState.setShapesPopoverOpen(false);
         arrowsState.cancelActiveTool();
+        drawingsState.closeDrawPanel();
         window.dispatchEvent(new CustomEvent('beboard:open-photo-picker'));
       } else if (key.toLowerCase() === 'r' && !mod && !e.altKey && !isDragging) {
         e.preventDefault();
@@ -577,12 +645,15 @@ export function App() {
         shapesState.selectShape(null);
         arrowsState.cancelActiveTool();
         arrowsState.selectArrow(null);
+        drawingsState.closeDrawPanel();
+        drawingsState.clearStrokeSelection();
         ropesState.toggleRopeMode();
       } else if (key.toLowerCase() === 'd' && !mod && !e.altKey && !isDragging) {
         e.preventDefault();
         ropesState.setRopeMode(false);
         shapesState.setShapesPopoverOpen(false);
         arrowsState.cancelActiveTool();
+        drawingsState.closeDrawPanel();
         docsState.openDocumentsDialog();
       } else if (
         (key === ']' || key === 'PageDown' || key === '[' || key === 'PageUp') &&
@@ -609,7 +680,8 @@ export function App() {
           photosState.selectedPhotoId ??
           docsState.selectedDocumentId ??
           shapesState.selectedShapeId ??
-          arrowsState.selectedArrowId;
+          arrowsState.selectedArrowId ??
+          drawingsState.selectedStrokeId;
         if (
           shouldTriggerNoteZoomShortcut({
             editingNoteId: notesState.editingNoteId,
@@ -701,6 +773,21 @@ export function App() {
                 0
               );
             }
+          } else if (drawingsState.selectedStrokeId) {
+            const targetStroke = drawingsState.strokes.find(
+              (st) => st.id === drawingsState.selectedStrokeId
+            );
+            if (targetStroke) {
+              e.preventDefault();
+              const bb = getStrokeBoundingBox(targetStroke);
+              camState.zoomToNote(
+                bb.centerX,
+                bb.centerY,
+                Math.max(1.5, bb.maxX - bb.minX),
+                Math.max(1.5, bb.maxY - bb.minY),
+                0
+              );
+            }
           }
         }
       } else if (key === 'Delete' && !mod && !e.altKey && !isDragging) {
@@ -722,6 +809,9 @@ export function App() {
         } else if (arrowsState.selectedArrowId) {
           e.preventDefault();
           arrowsState.deleteArrow(arrowsState.selectedArrowId);
+        } else if (drawingsState.selectedStrokeId) {
+          e.preventDefault();
+          drawingsState.deleteStroke(drawingsState.selectedStrokeId);
         } else if (tbState.selectedTextBoxId) {
           e.preventDefault();
           tbState.deleteTextBox(tbState.selectedTextBoxId);
@@ -746,7 +836,8 @@ export function App() {
           photosState.selectedPhotoId ??
           docsState.selectedDocumentId ??
           shapesState.selectedShapeId ??
-          arrowsState.selectedArrowId;
+          arrowsState.selectedArrowId ??
+          drawingsState.selectedStrokeId;
         if (
           selectedKind &&
           selectedTargetId &&
@@ -841,6 +932,7 @@ export function App() {
         <LayersPanel />
         <ShapeInspector />
         <ArrowInspector />
+        <DrawingPanel />
         <BoardTextBoxEditorOverlay />
         <NoteEditorOverlay />
         <PhotoCaptionOverlay />

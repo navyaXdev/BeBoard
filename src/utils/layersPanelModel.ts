@@ -1,5 +1,6 @@
 import type { BoardArrow } from '../types/arrow';
 import type { DocumentFile, PinnedDocument } from '../types/document';
+import type { DrawingStroke } from '../types/drawing';
 import { NOTE_PALETTE, type StickyNote } from '../types/note';
 import type { PinnedPhoto } from '../types/photo';
 import {
@@ -41,7 +42,7 @@ export interface LayersPanelInputs {
   shapes?: ReadonlyArray<BoardShape>;
   customShapes?: ReadonlyArray<CustomShapeAsset>;
   arrows?: ReadonlyArray<BoardArrow>;
-  annotations?: ReadonlyArray<ZOrderedItem>;
+  annotations?: ReadonlyArray<ZOrderedItem | DrawingStroke>;
 }
 
 function truncateTextSnippet(raw: string, maxChars = 26): string {
@@ -80,6 +81,7 @@ export function buildLayersPanelRows(
   const shapeById = new Map((inputs.shapes ?? []).map((sh) => [sh.id, sh]));
   const customShapeById = new Map((inputs.customShapes ?? []).map((c) => [c.id, c]));
   const arrowById = new Map((inputs.arrows ?? []).map((ar) => [ar.id, ar]));
+  const annById = new Map((inputs.annotations ?? []).map((an) => [an.id, an]));
 
   let noteCounter = 0;
   let photoCounter = 0;
@@ -180,10 +182,15 @@ export function buildLayersPanelRows(
       });
     } else {
       annCounter++;
+      const ann = annById.get(entry.id) as DrawingStroke | undefined;
+      const strokeLabel =
+        ann && 'tool' in ann
+          ? `${ann.tool === 'sketch' ? 'Sketch' : 'Pen'} Stroke ${annCounter}`
+          : `Annotation ${annCounter}`;
       labelByKey.set(key, {
-        label: `Annotation ${annCounter}`,
+        label: strokeLabel,
         subtitle: 'Drawing',
-        accentColor: '#C9A46A',
+        accentColor: ann && 'color' in ann ? ann.color : '#C9A46A',
       });
     }
   }

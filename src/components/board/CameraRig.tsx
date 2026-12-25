@@ -9,6 +9,7 @@ import { useCameraStore } from '../../store/useCameraStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
+import { useDrawingsStore } from '../../store/useDrawingsStore';
 import { useRopesStore } from '../../store/useRopesStore';
 import { useShapesStore } from '../../store/useShapesStore';
 import { useTextBoxesStore } from '../../store/useTextBoxesStore';
@@ -169,6 +170,10 @@ export function CameraRig() {
   const draggingArrowId = useArrowsStore((s) => s.draggingArrowId);
   const editingArrowNode = useArrowsStore((s) => s.editingNodeRef);
   const arrowInteractionMode = useArrowsStore((s) => s.interactionMode);
+  const isDrawOpen = useDrawingsStore((s) => s.isDrawOpen);
+  const drawMode = useDrawingsStore((s) => s.interactionMode);
+  const isDrawingActive = useDrawingsStore((s) => s.isDrawingActive);
+  const draggingStrokeId = useDrawingsStore((s) => s.draggingStrokeId);
   const draggingTextBoxId = useTextBoxesStore((s) => s.draggingTextBoxId);
   const editingTextBoxId = useTextBoxesStore((s) => s.editingTextBoxId);
   const bounds = useBoardStore((s) => s.bounds);
@@ -561,6 +566,9 @@ export function CameraRig() {
         !editingArrowNode &&
         arrowInteractionMode !== 'create' &&
         arrowInteractionMode !== 'add-branch' &&
+        !isDrawingActive &&
+        !draggingStrokeId &&
+        !(isDrawOpen && drawMode !== 'select') &&
         !draggingTextBoxId &&
         !editingTextBoxId
       }
