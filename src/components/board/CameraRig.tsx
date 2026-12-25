@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
+import { useArrowsStore } from '../../store/useArrowsStore';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
 import { useNotesStore } from '../../store/useNotesStore';
@@ -165,6 +166,9 @@ export function CameraRig() {
   const isRopeDragging = useRopesStore((s) => s.isRopeDragging);
   const draggingShapeId = useShapesStore((s) => s.draggingShapeId);
   const transformingShapeId = useShapesStore((s) => s.transformingShapeId);
+  const draggingArrowId = useArrowsStore((s) => s.draggingArrowId);
+  const editingArrowNode = useArrowsStore((s) => s.editingNodeRef);
+  const arrowInteractionMode = useArrowsStore((s) => s.interactionMode);
   const draggingTextBoxId = useTextBoxesStore((s) => s.draggingTextBoxId);
   const editingTextBoxId = useTextBoxesStore((s) => s.editingTextBoxId);
   const bounds = useBoardStore((s) => s.bounds);
@@ -553,6 +557,10 @@ export function CameraRig() {
         !isRopeDragging &&
         !draggingShapeId &&
         !transformingShapeId &&
+        !draggingArrowId &&
+        !editingArrowNode &&
+        arrowInteractionMode !== 'create' &&
+        arrowInteractionMode !== 'add-branch' &&
         !draggingTextBoxId &&
         !editingTextBoxId
       }

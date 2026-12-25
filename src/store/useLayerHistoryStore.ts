@@ -8,6 +8,7 @@ import {
   type LayerZPatch,
   applyLayerZPatchesToStores,
   computeLayerOrderMutation,
+  expandSelectionGroupRefs,
   getPrimarySelectedLayerItem,
   getRegisteredLayerOrderedList,
   hasRegisteredLayerItem,
@@ -152,7 +153,8 @@ export const useLayerHistoryStore = create<LayerHistoryState>((set, get) => ({
 
   reorderItems: (refs, op) => {
     const ordered = getRegisteredLayerOrderedList();
-    const patches = computeLayerOrderMutation(ordered, refs, op);
+    const expandedRefs = expandSelectionGroupRefs(refs);
+    const patches = computeLayerOrderMutation(ordered, expandedRefs, op);
     if (patches.length === 0) return false;
 
     const saved = applyLayerZPatchesToStores(patches, 'newZ');

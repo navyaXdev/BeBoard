@@ -143,12 +143,12 @@ soft shadows on a wall. It should feel like a real physical object.
 - Do not say something works unless you tested it.
 
 
-## Shapes (Built-in 20 + Custom SVG Upload)
-- **Built-in Shape Set (exact 20):** Defined in `src/types/shape.ts` (`BUILT_IN_SHAPES`):
-  - Basic: `rectangle`, `rounded-rectangle`, `circle`, `ellipse`
-  - Polygons: `triangle`, `right-triangle`, `diamond`, `parallelogram`, `trapezoid`, `pentagon`, `hexagon`, `octagon`, `star-5`, `star-6`
-  - Lines & Arrows: `line`, `single-arrow`, `double-arrow`, `curved-arrow`
-  - Callouts & Brackets: `speech-bubble`, `bracket`
+## Shapes (Built-in 20 Geometric + Custom SVG Upload)
+- **Built-in Shape Set (exact 20, strictly non-arrow geometric):** Defined in `src/types/shape.ts` (`BUILT_IN_SHAPES`):
+  - Basic: `rectangle`, `rounded-rectangle`, `circle`, `ellipse`, `pill`
+  - Polygons: `triangle`, `right-triangle`, `diamond`, `parallelogram`, `trapezoid`, `pentagon`, `hexagon`, `octagon`, `star-5`, `star-6`, `cross`
+  - Callouts & Brackets: `banner`, `cloud`, `speech-bubble`, `bracket`
+  - Arrows/lines (`straight`, `double`, `curved`, `multi-point`, `elbow`, `branch`, `freeform`) belong in the separate dedicated Arrow system below.
 - **Rendering:**
   - Built-in shapes render as crisp world-space vector 3D geometry (`THREE.ShapeGeometry` fills + mitered/dashed/dotted triangulated ribbon strokes + polygon arrowheads in `src/utils/shapeGeometry.ts`, mounted via `src/components/board/BoardShapeMesh.tsx`), remaining sharp at any zoom without raster blur.
   - Custom SVG uploads use a camera-aware adaptive high-DPI RGBA `CanvasTexture` pipeline (`src/utils/shapeTextures.ts`: `512 / 1024 / 2048 / 3072 px`, ref-counted `20 MiB` LRU cache; total combined budget `96 notes + 96 photos + 36 docs + 20 shapes = 248 MiB`).
@@ -163,3 +163,24 @@ soft shadows on a wall. It should feel like a real physical object.
 - **UI & Controls:**
   - `ShapesPopover.tsx` (`S` shortcut or Toolbar `Shape` button, positioned via `src/utils/shapePopoverLayout.ts` inside a separate `fixed z-40` shell above `@layer components { .hud-paper-sheet }` so `.fixed` never loses to `position: relative`) shows a pinned header/close row, independently scrollable 20 built-in vector previews, and compact Custom SVG upload/library.
   - `ShapeInspector.tsx` (`fixed z-30` wrapper + `ShapeColorControl.tsx`) exposes independent **Fill Color**, **Background Color** (for custom SVGs with backing surfaces; `"N/A (single surface)"` without fake rectangles on built-ins), and **Border Color** (with swatches, visual `<input type="color">`, live preview, transparent toggle, and shared `normalizeHexColor` HEX input), plus **Border Width**, opacity, line dash (`solid | dashed | dotted`), arrowhead scale, curve bend, direction flip, corner roundness, explicit width/height + aspect lock, rotation, lock/unlock, duplicate, delete, shape undo/redo (`50` steps), and shared layer ordering (`LayerOrderButtons`).
+
+
+## Dedicated Advanced Arrow System
+- **Independent from Shapes & Ropes:** Arrows (`src/types/arrow.ts`, `src/store/useArrowsStore.ts`, `src/utils/arrowPath.ts`, `src/utils/arrowGeometry.ts`) live in their own store persisted under `localStorage` key `beboard.arrows.v1` (max `300` arrows, max `64` path nodes per arrow, `50`-entry arrow undo/redo history).
+- **7 Creation Modes (`ArrowsPopover.tsx`, `A` shortcut or Toolbar `Arrow` key):**
+  1. `straight` (Direct two-point)
+  2. `double` (Bidirectional arrowheads)
+  3. `curved` (Cubic Bézier curved arrow with editable `handleIn`/`handleOut` control diamonds)
+  4. `multi-point` (Click waypoints chain; Double-Click / `Enter` / Finish button completes)
+  5. `elbow` (Orthogonal H/V connector with draggable midpoint split ratio)
+  6. `branch` (Attach onto any parent arrow path point and draw child branch)
+  7. `freeform` (Continuous pointer ink simplified via Ramer-Douglas-Peucker + Catmull-Rom cubic tangents)
+- **Editable Paths (`arrowPath.ts`, `BoardArrowMesh.tsx`, `ArrowsLayer.tsx`):**
+  - Stored canonically as serializable `nodes: ArrowPathNode[]` (`x, y, handleIn, handleOut` in fixed board world coordinates) + `segments: ArrowSegmentSpec[]` (`kind: 'straight' | 'curved' | 'elbow'`), never derived rendering meshes.
+  - Supports whole-arrow rigid drag without path distortion, individual node dragging, cubic Bézier handle dragging, elbow midpoint ratio dragging, De Casteljau point insertion preserving exact curve geometry (`insertPointAt`), point extension (`appendPointToArrow`), safe removal (`removePoint`, `>= 2` nodes), per-segment / whole-arrow conversion between `straight | curved | elbow`, and `reverseDirection` (swapping arrowheads and reversing curves).
+- **Explicit Branching (`attachment: { parentArrowId, segmentIndex, t }`):**
+  - `createBranchArrow` attaches child `nodes[0]` cleanly via closest-point curve hit-testing (`findClosestPointOnArrow`).
+  - `syncAllBranchRoots`, `remapAttachmentOnParentInsert`, `remapAttachmentOnParentDelete`, and `reverseDirection` keep branch roots locked to the parent arrow whenever the parent moves, curves, inserts/deletes points, or reverses direction.
+  - Moving a parent arrow's layer via `useLayerHistoryStore` (`expandSelectionGroupRefs` + `getArrowWithBranchesRefs`) carries all attached descendant branches cohesively without detaching or scrambling branch layering.
+- **Arrowheads & Properties (`ArrowInspector.tsx`):**
+  - Independent `startHead`, `endHead`, and `intermediateHead` (at internal waypoints) across 7 styles (`triangle`, `open`, `stealth`, `diamond`, `circle`, `bar`, `none`) plus `arrowheadSize` (`0.6×..2.4×`), `dashStyle` (`solid | dashed | dotted`), `lineCap` (`round | butt | square`), `lineJoin` (`miter | round | bevel`), `color` (`ShapeColorControl` + `normalizeHexColor`), `strokeWidth`, `opacity`, lock/unlock, duplicate, delete, node X/Y editing, ±15° rotation, and shared `LayerOrderButtons`.

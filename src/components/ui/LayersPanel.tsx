@@ -14,6 +14,7 @@ import {
   GripVertical,
   Image as ImageIcon,
   Layers,
+  MoveUpRight,
   Redo2,
   Shapes,
   StickyNote,
@@ -21,6 +22,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
+import { useArrowsStore } from '../../store/useArrowsStore';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useLayerHistoryStore } from '../../store/useLayerHistoryStore';
@@ -57,6 +59,8 @@ function renderKindIcon(kind: LayerItemKind) {
     case 'shape':
     case 'annotation':
       return <Shapes className="h-3.5 w-3.5 shrink-0" />;
+    case 'arrow':
+      return <MoveUpRight className="h-3.5 w-3.5 shrink-0" />;
   }
 }
 
@@ -79,6 +83,9 @@ function selectLayerRowItem(kind: LayerItemKind, id: string): void {
       break;
     case 'shape':
       useShapesStore.getState().selectShape(id);
+      break;
+    case 'arrow':
+      useArrowsStore.getState().selectArrow(id);
       break;
     case 'annotation':
       break;
@@ -120,6 +127,8 @@ export function LayersPanel() {
   const shapes = useShapesStore((s) => s.shapes);
   const customShapes = useShapesStore((s) => s.customShapes);
   const selectedShapeId = useShapesStore((s) => s.selectedShapeId);
+  const arrows = useArrowsStore((s) => s.arrows);
+  const selectedArrowId = useArrowsStore((s) => s.selectedArrowId);
 
   const rows = useMemo(
     () =>
@@ -131,8 +140,9 @@ export function LayersPanel() {
         textBoxes,
         shapes,
         customShapes,
+        arrows,
       }),
-    [notes, photos, pinnedDocs, docFiles, textBoxes, shapes, customShapes]
+    [notes, photos, pinnedDocs, docFiles, textBoxes, shapes, customShapes, arrows]
   );
 
   const selectedKey = useMemo(() => {
@@ -140,6 +150,7 @@ export function LayersPanel() {
     if (selectedPhotoId) return makeLayerKey('photo', selectedPhotoId);
     if (selectedNoteId) return makeLayerKey('note', selectedNoteId);
     if (selectedShapeId) return makeLayerKey('shape', selectedShapeId);
+    if (selectedArrowId) return makeLayerKey('arrow', selectedArrowId);
     if (selectedTextBoxId) return makeLayerKey('textbox', selectedTextBoxId);
     return null;
   }, [
@@ -147,6 +158,7 @@ export function LayersPanel() {
     selectedPhotoId,
     selectedNoteId,
     selectedShapeId,
+    selectedArrowId,
     selectedTextBoxId,
   ]);
 

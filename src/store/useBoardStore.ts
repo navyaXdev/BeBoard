@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { useArrowsStore } from './useArrowsStore';
 import { useDocumentsStore } from './useDocumentsStore';
 import { useNotesStore } from './useNotesStore';
 import { usePhotosStore } from './usePhotosStore';
@@ -204,7 +205,8 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       usePhotosStore.getState().photos,
       draggingHandle,
       useDocumentsStore.getState().pinnedDocs,
-      useShapesStore.getState().shapes
+      useShapesStore.getState().shapes,
+      useArrowsStore.getState().arrows
     );
     if (!boundsEqual(get().bounds, nextBounds)) {
       set({ bounds: nextBounds });
@@ -258,7 +260,8 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       usePhotosStore.getState().photos,
       undefined,
       useDocumentsStore.getState().pinnedDocs,
-      useShapesStore.getState().shapes
+      useShapesStore.getState().shapes,
+      useArrowsStore.getState().arrows
     );
 
     if (boundsEqual(bounds, nextBounds)) return;
@@ -288,7 +291,8 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       usePhotosStore.getState().photos,
       undefined,
       useDocumentsStore.getState().pinnedDocs,
-      useShapesStore.getState().shapes
+      useShapesStore.getState().shapes,
+      useArrowsStore.getState().arrows
     );
     if (boundsEqual(bounds, nextBounds)) {
       get().triggerCamera('fit');

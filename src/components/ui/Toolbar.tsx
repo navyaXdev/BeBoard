@@ -10,6 +10,7 @@ import {
   Link2,
   Maximize,
   Minimize,
+  MoveUpRight,
   Redo2,
   RotateCcw,
   Scan,
@@ -19,6 +20,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { useArrowsStore } from '../../store/useArrowsStore';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
@@ -26,8 +28,10 @@ import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
 import { useShapesStore } from '../../store/useShapesStore';
+import { ARROW_CREATION_MODES } from '../../types/arrow';
 import { getBoardDimensions } from '../../types/board';
 import { handlePhotoFileBatch } from '../../utils/uploadPhotos';
+import { ArrowsPopover } from './ArrowsPopover';
 import { ShapesPopover } from './ShapesPopover';
 import { ViewsPopover } from './ViewsPopover';
 
@@ -214,12 +218,19 @@ export function Toolbar() {
   const isShapesPopoverOpen = useShapesStore((s) => s.isShapesPopoverOpen);
   const toggleShapesPopover = useShapesStore((s) => s.toggleShapesPopover);
   const setShapesPopoverOpen = useShapesStore((s) => s.setShapesPopoverOpen);
+  const isArrowsPopoverOpen = useArrowsStore((s) => s.isArrowsPopoverOpen);
+  const toggleArrowsPopover = useArrowsStore((s) => s.toggleArrowsPopover);
+  const setArrowsPopoverOpen = useArrowsStore((s) => s.setArrowsPopoverOpen);
+  const arrowInteractionMode = useArrowsStore((s) => s.interactionMode);
+  const activeArrowMode = useArrowsStore((s) => s.activeCreationMode);
+  const cancelArrowTool = useArrowsStore((s) => s.cancelActiveTool);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const [controlsCollapsed, setControlsCollapsed] = useState(false);
 
   const handleOpenDocuments = () => {
     setRopeMode(false);
     setShapesPopoverOpen(false);
+    setArrowsPopoverOpen(false);
     selectNote(null);
     selectPhoto(null);
     openDocumentsDialog();
@@ -228,6 +239,7 @@ export function Toolbar() {
   const handleAddNote = () => {
     setRopeMode(false);
     setShapesPopoverOpen(false);
+    setArrowsPopoverOpen(false);
     selectPhoto(null);
     const getCenter = useCameraStore.getState().getBoardCenterPoint;
     const center = getCenter ? getCenter() : { x: 0, y: 0 };
@@ -237,10 +249,13 @@ export function Toolbar() {
 
   const handleToggleRopeMode = () => {
     setShapesPopoverOpen(false);
+    setArrowsPopoverOpen(false);
+    cancelArrowTool();
     selectNote(null);
     selectPhoto(null);
     useDocumentsStore.getState().clearDocumentSelection();
     useShapesStore.getState().clearShapeSelection();
+    useArrowsStore.getState().clearArrowSelection();
     toggleRopeMode();
   };
 
@@ -257,6 +272,7 @@ export function Toolbar() {
   const deckRef = useRef<HTMLElement>(null);
   const viewsBtnRef = useRef<HTMLButtonElement>(null);
   const shapesBtnRef = useRef<HTMLButtonElement>(null);
+  const arrowsBtnRef = useRef<HTMLButtonElement>(null);
 
   const { width, height } = getBoardDimensions(bounds);
 
@@ -442,11 +458,12 @@ export function Toolbar() {
       </div>
 
       {/* Edge-safe floating tooltip positioned 12px above the deck */}
-      <EdgeSafeTooltip tooltip={isViewsOpen || isShapesPopoverOpen ? null : activeTooltip} deckRef={deckRef} />
+      <EdgeSafeTooltip tooltip={isViewsOpen || isShapesPopoverOpen || isArrowsPopoverOpen ? null : activeTooltip} deckRef={deckRef} />
 
-      {/* Camera Views & Mouse Mode Paper Popover above the toolbar */}
+      {/* Camera Views, Shapes & Arrows Paper Popovers above the toolbar */}
       <ViewsPopover anchorRef={viewsBtnRef} deckRef={deckRef} />
       <ShapesPopover anchorRef={shapesBtnRef} deckRef={deckRef} />
+      <ArrowsPopover anchorRef={arrowsBtnRef} deckRef={deckRef} />
 
       {/* Bottom aged manila paper control deck (no scrollbars anywhere; wraps below 960px, one row >= 960px) */}
       <div className="pointer-events-none fixed bottom-[12px] min-[1040px]:bottom-[20px] left-1/2 z-20 flex w-max max-w-[calc(100vw-24px)] -translate-x-1/2 flex-col items-center gap-1.5">
@@ -512,6 +529,7 @@ export function Toolbar() {
               buttonRef={viewsBtnRef}
               onClick={() => {
                 setShapesPopoverOpen(false);
+                setArrowsPopoverOpen(false);
                 toggleViewsOpen();
               }}
               isToggle
@@ -629,6 +647,7 @@ export function Toolbar() {
               onClick={() => {
                 setRopeMode(false);
                 setShapesPopoverOpen(false);
+                setArrowsPopoverOpen(false);
                 photoInputRef.current?.click();
               }}
               disabled={isUploadingPhoto}
@@ -653,6 +672,7 @@ export function Toolbar() {
               buttonRef={shapesBtnRef}
               onClick={() => {
                 setRopeMode(false);
+                setArrowsPopoverOpen(false);
                 useCameraStore.getState().setViewsOpen(false);
                 toggleShapesPopover();
               }}
@@ -667,6 +687,31 @@ export function Toolbar() {
               onHideTooltip={hideTooltip}
             >
               <Shapes className="h-[20px] w-[20px]" />
+            </ToolbarButton>
+
+            <ToolbarButton
+              buttonRef={arrowsBtnRef}
+              onClick={() => {
+                setRopeMode(false);
+                setShapesPopoverOpen(false);
+                useCameraStore.getState().setViewsOpen(false);
+                toggleArrowsPopover();
+              }}
+              isToggle
+              active={
+                isArrowsPopoverOpen ||
+                arrowInteractionMode === 'create' ||
+                arrowInteractionMode === 'add-branch'
+              }
+              expanded={isArrowsPopoverOpen}
+              hasPopup="dialog"
+              tooltip="Arrows & Editable Paths"
+              shortcut="A"
+              label="Arrow"
+              onShowTooltip={showTooltip}
+              onHideTooltip={hideTooltip}
+            >
+              <MoveUpRight className="h-[20px] w-[20px]" />
             </ToolbarButton>
 
             <ToolbarButton
@@ -722,6 +767,47 @@ export function Toolbar() {
             {pendingFrom ? 'Click the second item' : 'Click the first item'}
           </div>
         )}
+
+        {!ropeMode &&
+          (arrowInteractionMode === 'create' ||
+            arrowInteractionMode === 'add-branch' ||
+            arrowInteractionMode === 'add-point' ||
+            arrowInteractionMode === 'delete-point') && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="hud-paper-sheet pointer-events-auto flex items-center gap-2 rounded-[3px] border border-[#2B2118]/80 px-3 py-1 font-hud-data text-xs font-bold text-[var(--hud-ink)] shadow-[0_3px_8px_rgba(0,0,0,0.45)]"
+            >
+              <span>
+                {arrowInteractionMode === 'add-branch'
+                  ? 'Branch: Click anywhere along an arrow, then drag or click endpoint'
+                  : arrowInteractionMode === 'add-point'
+                    ? 'Add Point: Click anywhere along the selected arrow path'
+                    : arrowInteractionMode === 'delete-point'
+                      ? 'Delete Point: Click any unlocked node on the selected arrow'
+                      : ARROW_CREATION_MODES.find((m) => m.mode === activeArrowMode)?.hint ??
+                        'Draw arrow on the board'}
+              </span>
+              {arrowInteractionMode === 'create' && activeArrowMode === 'multi-point' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    window.dispatchEvent(new CustomEvent('beboard:finish-multipoint-arrow'))
+                  }
+                  className="hud-key rounded-[2px] px-2 py-0.5 text-[11px] font-bold"
+                >
+                  Finish
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={cancelArrowTool}
+                className="hud-key rounded-[2px] px-2 py-0.5 text-[11px] font-bold"
+              >
+                Done (Esc)
+              </button>
+            </div>
+          )}
       </div>
     </>
   );

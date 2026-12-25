@@ -995,11 +995,7 @@ export const useShapesStore = create<ShapesStoreState>((set, get) => ({
     const { shapes } = get();
     const target = shapes.find((sh) => sh.id === id);
     if (!target || target.locked) return;
-    if (target.builtInKind === 'curved-arrow') {
-      get().updateShapeStyle(id, { curveAmount: -target.curveAmount });
-    } else {
-      get().updateShapeStyle(id, { rotation: target.rotation + Math.PI });
-    }
+    get().updateShapeStyle(id, { rotation: target.rotation + Math.PI });
   },
 
   toggleShapeLock: (id) => {

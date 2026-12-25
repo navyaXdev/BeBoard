@@ -178,6 +178,38 @@ export function canInteractWithShapeBody(state: {
   );
 }
 
+export function canInteractWithArrowBody(state: {
+  draggingBoardHandle: string | null;
+  resizingPhotoId?: string | null;
+  resizingDocumentId?: string | null;
+  transformingShapeId?: string | null;
+  editingArrowNode?: boolean;
+  ropeMode?: boolean;
+}): boolean {
+  return (
+    !state.ropeMode &&
+    state.draggingBoardHandle === null &&
+    !state.resizingPhotoId &&
+    !state.resizingDocumentId &&
+    !state.transformingShapeId &&
+    !state.editingArrowNode
+  );
+}
+
+export function canInteractWithArrowNode(state: {
+  isSelected: boolean;
+  isLocked?: boolean;
+  draggingBoardHandle: string | null;
+  ropeMode?: boolean;
+}): boolean {
+  return (
+    !state.ropeMode &&
+    state.isSelected &&
+    !state.isLocked &&
+    state.draggingBoardHandle === null
+  );
+}
+
 export function canSelectRopeHitTube(state: {
   ropeMode: boolean;
   draggingBoardHandle: string | null;

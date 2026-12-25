@@ -121,24 +121,8 @@ function buildSpeechBubblePoints(
   ];
 }
 
-function buildArrowheadTriangle(
-  tip: THREE.Vector2,
-  dir: THREE.Vector2,
-  headLen: number,
-  headHalfW: number
-): THREE.Vector2[] {
-  const norm = dir.clone().normalize();
-  const perp = new THREE.Vector2(-norm.y, norm.x);
-  const baseCenter = tip.clone().addScaledVector(norm, -headLen);
-  return [
-    tip.clone(),
-    baseCenter.clone().addScaledVector(perp, headHalfW),
-    baseCenter.clone().addScaledVector(perp, -headHalfW),
-  ];
-}
-
 /**
- * Computes exact 2D local geometry contours for all 20 built-in shapes.
+ * Computes exact 2D local geometry contours for all 20 built-in geometric shapes.
  */
 export function computeBuiltInShapePaths(
   kind: BuiltInShapeKind,
@@ -155,10 +139,7 @@ export function computeBuiltInShapePaths(
   const h = Math.max(0.1, height);
   const hw = w / 2;
   const hh = h / 2;
-  const strokeW = Math.max(0.02, options.strokeWidth ?? 0.06);
   const cornerRatio = Math.max(0, Math.min(0.45, options.cornerRadiusRatio ?? 0.18));
-  const arrowScale = Math.max(0.6, Math.min(2.0, options.arrowheadScale ?? 1.0));
-  const curveAmt = Math.max(-0.6, Math.min(0.6, options.curveAmount ?? 0.35));
 
   switch (kind) {
     case 'rectangle': {
@@ -318,89 +299,77 @@ export function computeBuiltInShapePaths(
       };
     }
 
-    case 'line': {
+    case 'pill': {
+      const r = Math.min(hw, hh);
+      const flat = Math.max(0, hw - r);
+      const segs = 14;
+      const pts = [
+        ...sampleCircleArc(flat, 0, r, r, Math.PI / 2, -Math.PI / 2, segs),
+        ...sampleCircleArc(-flat, 0, r, r, -Math.PI / 2, -Math.PI * 1.5, segs),
+      ];
       return {
-        fillLoop: null,
-        strokePolylines: [
-          {
-            points: [new THREE.Vector2(-hw, 0), new THREE.Vector2(hw, 0)],
-            closed: false,
-          },
-        ],
+        fillLoop: pts,
+        strokePolylines: [{ points: pts, closed: true }],
         arrowheadPolygons: [],
       };
     }
 
-    case 'single-arrow': {
-      const headLen = Math.max(0.14, Math.min(w * 0.42, strokeW * 4.2 * arrowScale));
-      const headHalfW = headLen * 0.62;
-      const shaftEnd = Math.max(-hw + 0.04, hw - headLen * 0.85);
-      const tip = new THREE.Vector2(hw, 0);
+    case 'cross': {
+      const armW = hw * 0.36;
+      const armH = hh * 0.36;
+      const pts = [
+        new THREE.Vector2(-armW, hh),
+        new THREE.Vector2(armW, hh),
+        new THREE.Vector2(armW, armH),
+        new THREE.Vector2(hw, armH),
+        new THREE.Vector2(hw, -armH),
+        new THREE.Vector2(armW, -armH),
+        new THREE.Vector2(armW, -hh),
+        new THREE.Vector2(-armW, -hh),
+        new THREE.Vector2(-armW, -armH),
+        new THREE.Vector2(-hw, -armH),
+        new THREE.Vector2(-hw, armH),
+        new THREE.Vector2(-armW, armH),
+      ];
       return {
-        fillLoop: null,
-        strokePolylines: [
-          {
-            points: [new THREE.Vector2(-hw, 0), new THREE.Vector2(shaftEnd, 0)],
-            closed: false,
-          },
-        ],
-        arrowheadPolygons: [
-          buildArrowheadTriangle(tip, new THREE.Vector2(1, 0), headLen, headHalfW),
-        ],
+        fillLoop: pts,
+        strokePolylines: [{ points: pts, closed: true }],
+        arrowheadPolygons: [],
       };
     }
 
-    case 'double-arrow': {
-      const headLen = Math.max(0.14, Math.min(w * 0.34, strokeW * 4.0 * arrowScale));
-      const headHalfW = headLen * 0.62;
-      const leftShaft = Math.min(0, -hw + headLen * 0.85);
-      const rightShaft = Math.max(0, hw - headLen * 0.85);
+    case 'banner': {
+      const notch = Math.min(hw * 0.45, w * 0.16);
+      const pts = [
+        new THREE.Vector2(-hw, hh),
+        new THREE.Vector2(hw - notch, hh),
+        new THREE.Vector2(hw, 0),
+        new THREE.Vector2(hw - notch, -hh),
+        new THREE.Vector2(-hw, -hh),
+        new THREE.Vector2(-hw + notch * 0.72, 0),
+      ];
       return {
-        fillLoop: null,
-        strokePolylines: [
-          {
-            points: [new THREE.Vector2(leftShaft, 0), new THREE.Vector2(rightShaft, 0)],
-            closed: false,
-          },
-        ],
-        arrowheadPolygons: [
-          buildArrowheadTriangle(
-            new THREE.Vector2(-hw, 0),
-            new THREE.Vector2(-1, 0),
-            headLen,
-            headHalfW
-          ),
-          buildArrowheadTriangle(
-            new THREE.Vector2(hw, 0),
-            new THREE.Vector2(1, 0),
-            headLen,
-            headHalfW
-          ),
-        ],
+        fillLoop: pts,
+        strokePolylines: [{ points: pts, closed: true }],
+        arrowheadPolygons: [],
       };
     }
 
-    case 'curved-arrow': {
-      const headLen = Math.max(0.15, Math.min(w * 0.38, strokeW * 4.2 * arrowScale));
-      const headHalfW = headLen * 0.62;
-      const bendY = curveAmt * h * 1.4;
-      const endY = -bendY * 0.35;
-      const p0 = new THREE.Vector2(-hw, endY);
-      const p1 = new THREE.Vector2(0, endY + bendY);
-      const p2 = new THREE.Vector2(hw, endY);
-      const curve = new THREE.QuadraticBezierCurve(p0, p1, p2);
-      const fullPts = curve.getPoints(32);
-      const endDir = p2.clone().sub(p1).normalize();
-      if (endDir.lengthSq() < 1e-6) endDir.set(1, 0);
-
-      // Trim shaft end slightly so it meets arrowhead cleanly without poking through the tip
-      const shaftPts = fullPts.slice(0, -2);
-      shaftPts.push(p2.clone().addScaledVector(endDir, -headLen * 0.78));
-
+    case 'cloud': {
+      // Smooth closed scalloped cloud contour using harmonic lobe radii around ellipse base
+      const pts: THREE.Vector2[] = [];
+      const steps = 64;
+      for (let i = 0; i < steps; i++) {
+        const a = (i / steps) * Math.PI * 2;
+        const lobe = 1 + 0.13 * Math.cos(6 * a) + 0.06 * Math.sin(3 * a);
+        pts.push(
+          new THREE.Vector2(Math.cos(a) * hw * 0.88 * lobe, Math.sin(a) * hh * 0.84 * lobe)
+        );
+      }
       return {
-        fillLoop: null,
-        strokePolylines: [{ points: shaftPts, closed: false }],
-        arrowheadPolygons: [buildArrowheadTriangle(p2, endDir, headLen, headHalfW)],
+        fillLoop: pts,
+        strokePolylines: [{ points: pts, closed: true }],
+        arrowheadPolygons: [],
       };
     }
 

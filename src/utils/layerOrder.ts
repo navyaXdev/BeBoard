@@ -13,6 +13,7 @@ export type LayerItemKind =
   | 'document'
   | 'textbox'
   | 'shape'
+  | 'arrow'
   | 'annotation';
 
 export interface LayerItemRef {
@@ -103,7 +104,11 @@ export function layerSlot(
     z,
     baseRenderOrder,
     step,
-    isFlat: kind === 'textbox' || kind === 'shape' || kind === 'annotation',
+    isFlat:
+      kind === 'textbox' ||
+      kind === 'shape' ||
+      kind === 'arrow' ||
+      kind === 'annotation',
   };
 }
 
@@ -128,6 +133,7 @@ export function computeItemSurfaceTopZ(
     case 'textbox':
       return itemZ + 0.004;
     case 'shape':
+    case 'arrow':
     case 'annotation':
       return itemZ + 0.006;
   }
@@ -139,6 +145,7 @@ export interface CombinedLayerInputs {
   docs?: ReadonlyArray<ZOrderedItem>;
   textBoxes?: ReadonlyArray<ZOrderedItem>;
   shapes?: ReadonlyArray<ZOrderedItem>;
+  arrows?: ReadonlyArray<ZOrderedItem>;
   annotations?: ReadonlyArray<ZOrderedItem>;
 }
 
@@ -189,6 +196,16 @@ export function buildOrderedLayerList(
         id: sh.id,
         zIndex: sh.zIndex,
         createdAt: sh.createdAt,
+      });
+    }
+  }
+  if (inputs.arrows) {
+    for (const ar of inputs.arrows) {
+      merged.push({
+        kind: 'arrow',
+        id: ar.id,
+        zIndex: ar.zIndex,
+        createdAt: ar.createdAt,
       });
     }
   }
@@ -411,6 +428,7 @@ export interface LayerMigrationInputs {
   docs: ReadonlyArray<ZOrderedItem>;
   textBoxes: ReadonlyArray<ZOrderedItem>;
   shapes?: ReadonlyArray<ZOrderedItem>;
+  arrows?: ReadonlyArray<ZOrderedItem>;
   annotations?: ReadonlyArray<ZOrderedItem>;
   allParsedOk: boolean;
   alreadyMigrated: boolean;
@@ -423,6 +441,7 @@ export interface LayerMigrationPlan {
   docPatches: Map<string, number>;
   textBoxPatches: Map<string, number>;
   shapePatches: Map<string, number>;
+  arrowPatches: Map<string, number>;
   annotationPatches: Map<string, number>;
   highestZ: number;
 }
@@ -443,6 +462,7 @@ export function computeInitialLayerMigration(
     docPatches: new Map(),
     textBoxPatches: new Map(),
     shapePatches: new Map(),
+    arrowPatches: new Map(),
     annotationPatches: new Map(),
     highestZ: 0,
   };
@@ -455,6 +475,10 @@ export function computeInitialLayerMigration(
     ...a,
     kind: 'annotation' as const,
   }));
+  const lowerArrows = [...(inputs.arrows ?? [])].map((ar) => ({
+    ...ar,
+    kind: 'arrow' as const,
+  }));
   const lowerShapes = [...(inputs.shapes ?? [])].map((sh) => ({
     ...sh,
     kind: 'shape' as const,
@@ -464,6 +488,7 @@ export function computeInitialLayerMigration(
     kind: 'textbox' as const,
   }));
   lowerAnnotations.sort(compareLayerItems);
+  lowerArrows.sort(compareLayerItems);
   lowerShapes.sort(compareLayerItems);
   lowerTextBoxes.sort(compareLayerItems);
 
@@ -475,6 +500,7 @@ export function computeInitialLayerMigration(
 
   const orderedAll: LayerItemEntry[] = [
     ...lowerAnnotations,
+    ...lowerArrows,
     ...lowerShapes,
     ...lowerTextBoxes,
     ...pinnedCombined,
@@ -485,6 +511,7 @@ export function computeInitialLayerMigration(
   const docPatches = new Map<string, number>();
   const textBoxPatches = new Map<string, number>();
   const shapePatches = new Map<string, number>();
+  const arrowPatches = new Map<string, number>();
   const annotationPatches = new Map<string, number>();
 
   for (let i = 0; i < orderedAll.length; i++) {
@@ -507,6 +534,9 @@ export function computeInitialLayerMigration(
         case 'shape':
           shapePatches.set(entry.id, targetZ);
           break;
+        case 'arrow':
+          arrowPatches.set(entry.id, targetZ);
+          break;
         case 'annotation':
           annotationPatches.set(entry.id, targetZ);
           break;
@@ -521,6 +551,7 @@ export function computeInitialLayerMigration(
     docPatches,
     textBoxPatches,
     shapePatches,
+    arrowPatches,
     annotationPatches,
     highestZ: orderedAll.length,
   };
@@ -563,6 +594,7 @@ export function runInitialLayerMigration(params: {
   docs: ReadonlyArray<ZOrderedItem>;
   textBoxes: ReadonlyArray<ZOrderedItem>;
   shapes?: ReadonlyArray<ZOrderedItem>;
+  arrows?: ReadonlyArray<ZOrderedItem>;
   annotations?: ReadonlyArray<ZOrderedItem>;
   allParsedOk: boolean;
   applyNoteZ: (map: Map<string, number>) => boolean;
@@ -570,6 +602,7 @@ export function runInitialLayerMigration(params: {
   applyDocZ: (map: Map<string, number>) => boolean;
   applyTextBoxZ: (map: Map<string, number>) => boolean;
   applyShapeZ?: (map: Map<string, number>) => boolean;
+  applyArrowZ?: (map: Map<string, number>) => boolean;
   applyAnnotationZ?: (map: Map<string, number>) => boolean;
   storage?: Storage | null;
 }): boolean {
@@ -580,6 +613,7 @@ export function runInitialLayerMigration(params: {
     docs: params.docs,
     textBoxes: params.textBoxes,
     shapes: params.shapes,
+    arrows: params.arrows,
     annotations: params.annotations,
     allParsedOk: params.allParsedOk,
     alreadyMigrated,
@@ -598,11 +632,14 @@ export function runInitialLayerMigration(params: {
   const shapeOk =
     plan.shapePatches.size === 0 ||
     (params.applyShapeZ ? params.applyShapeZ(plan.shapePatches) : true);
+  const arrowOk =
+    plan.arrowPatches.size === 0 ||
+    (params.applyArrowZ ? params.applyArrowZ(plan.arrowPatches) : true);
   const annOk =
     plan.annotationPatches.size === 0 ||
     (params.applyAnnotationZ ? params.applyAnnotationZ(plan.annotationPatches) : true);
 
-  if (!notesOk || !photosOk || !docsOk || !tbOk || !shapeOk || !annOk) {
+  if (!notesOk || !photosOk || !docsOk || !tbOk || !shapeOk || !arrowOk || !annOk) {
     return false;
   }
 
@@ -619,6 +656,7 @@ export interface LayerStoreAdapter {
   applyZMap: (map: Map<string, number>) => boolean;
   getSelectedId?: () => string | null;
   selectItem?: (id: string | null) => void;
+  expandSelectionRefs?: (id: string) => ReadonlyArray<LayerItemRef>;
 }
 
 const registeredLayerAdapters = new Map<LayerItemKind, LayerStoreAdapter>();
@@ -657,9 +695,29 @@ const SELECTION_PRIORITY_KINDS: ReadonlyArray<LayerItemKind> = [
   'photo',
   'note',
   'shape',
+  'arrow',
   'textbox',
   'annotation',
 ];
+
+export function expandSelectionGroupRefs(
+  refs: ReadonlyArray<LayerItemRef>
+): LayerItemRef[] {
+  const expanded: LayerItemRef[] = [];
+  const seen = new Set<string>();
+  for (const ref of refs) {
+    const adapter = registeredLayerAdapters.get(ref.kind);
+    const items = adapter?.expandSelectionRefs?.(ref.id) ?? [ref];
+    for (const item of items) {
+      const k = makeLayerKey(item.kind, item.id);
+      if (!seen.has(k)) {
+        seen.add(k);
+        expanded.push(item);
+      }
+    }
+  }
+  return expanded;
+}
 
 /**
  * Returns the single active selected board item across all registered layered stores.
@@ -703,6 +761,8 @@ export function getRegisteredLayerInputs(): CombinedLayerInputs {
   if (textBoxes) inputs.textBoxes = textBoxes.getItems();
   const shapes = registeredLayerAdapters.get('shape');
   if (shapes) inputs.shapes = shapes.getItems();
+  const arrows = registeredLayerAdapters.get('arrow');
+  if (arrows) inputs.arrows = arrows.getItems();
   const annotations = registeredLayerAdapters.get('annotation');
   if (annotations) inputs.annotations = annotations.getItems();
   return inputs;

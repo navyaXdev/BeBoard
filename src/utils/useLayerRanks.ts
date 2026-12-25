@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { useArrowsStore } from '../store/useArrowsStore';
 import { useDocumentsStore } from '../store/useDocumentsStore';
 import { useNotesStore } from '../store/useNotesStore';
 import { usePhotosStore } from '../store/usePhotosStore';
@@ -46,6 +47,9 @@ export function useBoardLayerRanks(): {
   const shapesSig = useShapesStore((s) =>
     s.shapes.map((sh) => `${sh.id}:${sh.zIndex}:${sh.createdAt}`).join('|')
   );
+  const arrowsSig = useArrowsStore((s) =>
+    s.arrows.map((ar) => `${ar.id}:${ar.zIndex}:${ar.createdAt}`).join('|')
+  );
 
   return useMemo(
     () =>
@@ -55,7 +59,8 @@ export function useBoardLayerRanks(): {
         docs: parseRankSignature(docsSig),
         textBoxes: parseRankSignature(textBoxesSig),
         shapes: parseRankSignature(shapesSig),
+        arrows: parseRankSignature(arrowsSig),
       }),
-    [notesSig, photosSig, docsSig, textBoxesSig, shapesSig]
+    [notesSig, photosSig, docsSig, textBoxesSig, shapesSig, arrowsSig]
   );
 }

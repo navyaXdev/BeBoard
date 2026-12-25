@@ -64,9 +64,7 @@ export function ShapeInspector() {
 
   const supportsFill = shape.shapeType === 'custom' || Boolean(def?.supportsFill);
   const supportsBackground = shapeSupportsBackground(shape);
-  const isLineLike = Boolean(def?.isLineLike);
-  const isArrow = Boolean(def?.isArrow);
-  const supportsCurve = Boolean(def?.supportsCurve);
+  const isBracket = shape.shapeType === 'builtin' && shape.builtInKind === 'bracket';
   const supportsCornerRadius = Boolean(def?.supportsCornerRadius);
   const rotDeg = Math.round((shape.rotation * 180) / Math.PI);
   const opacityPct = Math.round(shape.opacity * 100);
@@ -247,79 +245,39 @@ export function ShapeInspector() {
             </label>
           </div>
 
-          {/* Line & Arrow Specific Controls */}
-          {isLineLike && (
+          {/* Border Dash & Bracket Flip Controls (shapes only; arrows live in dedicated Arrow tool) */}
+          {shape.shapeType === 'builtin' && (
             <div
               className={[
-                'flex flex-col gap-2 border-t border-dashed border-[#7E6544]/50 pt-2',
+                'flex items-center justify-between gap-1 border-t border-dashed border-[#7E6544]/50 pt-2',
                 shape.locked ? 'opacity-50 pointer-events-none' : '',
               ].join(' ')}
             >
-              <div className="flex items-center justify-between gap-1">
-                <span className="font-bold">Line Style</span>
-                <div className="flex items-center gap-1">
-                  {(['solid', 'dashed', 'dotted'] as const).map((dash) => (
-                    <button
-                      key={dash}
-                      type="button"
-                      aria-pressed={shape.strokeDash === dash}
-                      onClick={() => updateShapeStyle(shape.id, { strokeDash: dash })}
-                      className="hud-key rounded-[2px] px-1.5 py-0.5 text-[11px] font-bold capitalize"
-                    >
-                      {dash}
-                    </button>
-                  ))}
-                  {isArrow && (
-                    <button
-                      type="button"
-                      onClick={() => flipShapeDirection(shape.id)}
-                      title="Flip direction"
-                      aria-label="Flip arrow direction"
-                      className="hud-key flex h-6 w-6 items-center justify-center rounded-[2px]"
-                    >
-                      <ArrowLeftRight className="h-3 w-3" />
-                    </button>
-                  )}
-                </div>
+              <span className="font-bold">Border Style</span>
+              <div className="flex items-center gap-1">
+                {(['solid', 'dashed', 'dotted'] as const).map((dash) => (
+                  <button
+                    key={dash}
+                    type="button"
+                    aria-pressed={shape.strokeDash === dash}
+                    onClick={() => updateShapeStyle(shape.id, { strokeDash: dash })}
+                    className="hud-key rounded-[2px] px-1.5 py-0.5 text-[11px] font-bold capitalize"
+                  >
+                    {dash}
+                  </button>
+                ))}
+                {isBracket && (
+                  <button
+                    type="button"
+                    onClick={() => flipShapeDirection(shape.id)}
+                    title="Flip bracket orientation"
+                    aria-label="Flip bracket orientation"
+                    className="hud-key flex h-6 w-6 items-center justify-center rounded-[2px]"
+                  >
+                    <ArrowLeftRight className="h-3 w-3" />
+                  </button>
+                )}
               </div>
-
-              {isArrow && (
-                <label className="flex flex-col gap-1 font-bold">
-                  <span>Arrowhead Scale ({shape.arrowheadScale.toFixed(1)}×)</span>
-                  <input
-                    type="range"
-                    min={0.6}
-                    max={2.0}
-                    step={0.1}
-                    value={shape.arrowheadScale}
-                    onChange={(e) =>
-                      updateShapeStyle(shape.id, {
-                        arrowheadScale: Number(e.target.value),
-                      })
-                    }
-                    className="accent-[#2B2118]"
-                  />
-                </label>
-              )}
-
-              {supportsCurve && (
-                <label className="flex flex-col gap-1 font-bold">
-                  <span>Curve Bend ({Math.round(shape.curveAmount * 100)}%)</span>
-                  <input
-                    type="range"
-                    min={-0.6}
-                    max={0.6}
-                    step={0.05}
-                    value={shape.curveAmount}
-                    onChange={(e) =>
-                      updateShapeStyle(shape.id, {
-                        curveAmount: Number(e.target.value),
-                      })
-                    }
-                    className="accent-[#2B2118]"
-                  />
-                </label>
-              )}
             </div>
           )}
 

@@ -12,6 +12,8 @@ import { Lighting } from './Lighting';
 import { CameraRig } from './CameraRig';
 import { TextBoxesLayer } from './TextBoxesLayer';
 import { ShapesLayer } from './ShapesLayer';
+import { ArrowsLayer } from './ArrowsLayer';
+import { useArrowsStore } from '../../store/useArrowsStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
@@ -50,6 +52,7 @@ export function InvestigationBoard() {
           clearDocumentSelection();
           useTextBoxesStore.getState().selectTextBox(null);
           useShapesStore.getState().clearShapeSelection();
+          useArrowsStore.getState().clearArrowSelection();
           const ropesState = useRopesStore.getState();
           ropesState.selectRope(null);
           if (ropesState.ropeMode && ropesState.pendingFrom) {
@@ -63,6 +66,7 @@ export function InvestigationBoard() {
           <Board />
           <TextBoxesLayer />
           <ShapesLayer />
+          <ArrowsLayer />
           <Frame />
           <StickyNotesLayer />
           <PhotosLayer />

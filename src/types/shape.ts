@@ -3,6 +3,7 @@ export type BuiltInShapeKind =
   | 'rounded-rectangle'
   | 'circle'
   | 'ellipse'
+  | 'pill'
   | 'triangle'
   | 'right-triangle'
   | 'diamond'
@@ -13,10 +14,9 @@ export type BuiltInShapeKind =
   | 'octagon'
   | 'star-5'
   | 'star-6'
-  | 'line'
-  | 'single-arrow'
-  | 'double-arrow'
-  | 'curved-arrow'
+  | 'cross'
+  | 'banner'
+  | 'cloud'
   | 'speech-bubble'
   | 'bracket';
 
@@ -223,56 +223,56 @@ export const BUILT_IN_SHAPES: ReadonlyArray<BuiltInShapeDefinition> = [
     defaultHeight: 2.6,
   },
   {
-    kind: 'line',
-    label: 'Line',
-    category: 'line-arrow',
-    supportsFill: false,
-    isLineLike: true,
+    kind: 'pill',
+    label: 'Pill',
+    category: 'basic',
+    supportsFill: true,
+    isLineLike: false,
     isArrow: false,
     supportsCurve: false,
     supportsCornerRadius: false,
     defaultAspectLocked: false,
-    defaultWidth: 3.6,
-    defaultHeight: 0.4,
-  },
-  {
-    kind: 'single-arrow',
-    label: 'Single Arrow',
-    category: 'line-arrow',
-    supportsFill: false,
-    isLineLike: true,
-    isArrow: true,
-    supportsCurve: false,
-    supportsCornerRadius: false,
-    defaultAspectLocked: false,
-    defaultWidth: 3.6,
-    defaultHeight: 0.65,
-  },
-  {
-    kind: 'double-arrow',
-    label: 'Double Arrow',
-    category: 'line-arrow',
-    supportsFill: false,
-    isLineLike: true,
-    isArrow: true,
-    supportsCurve: false,
-    supportsCornerRadius: false,
-    defaultAspectLocked: false,
-    defaultWidth: 3.6,
-    defaultHeight: 0.65,
-  },
-  {
-    kind: 'curved-arrow',
-    label: 'Curved Arrow',
-    category: 'line-arrow',
-    supportsFill: false,
-    isLineLike: true,
-    isArrow: true,
-    supportsCurve: true,
-    supportsCornerRadius: false,
-    defaultAspectLocked: false,
-    defaultWidth: 3.6,
+    defaultWidth: 3.2,
     defaultHeight: 1.5,
+  },
+  {
+    kind: 'cross',
+    label: 'Plus / Cross',
+    category: 'polygon',
+    supportsFill: true,
+    isLineLike: false,
+    isArrow: false,
+    supportsCurve: false,
+    supportsCornerRadius: false,
+    defaultAspectLocked: true,
+    defaultWidth: 2.2,
+    defaultHeight: 2.2,
+  },
+  {
+    kind: 'banner',
+    label: 'Banner Tag',
+    category: 'callout',
+    supportsFill: true,
+    isLineLike: false,
+    isArrow: false,
+    supportsCurve: false,
+    supportsCornerRadius: false,
+    defaultAspectLocked: false,
+    defaultWidth: 3.2,
+    defaultHeight: 1.8,
+  },
+  {
+    kind: 'cloud',
+    label: 'Cloud',
+    category: 'callout',
+    supportsFill: true,
+    isLineLike: false,
+    isArrow: false,
+    supportsCurve: false,
+    supportsCornerRadius: false,
+    defaultAspectLocked: false,
+    defaultWidth: 3.4,
+    defaultHeight: 2.2,
   },
   {
     kind: 'speech-bubble',

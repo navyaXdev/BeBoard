@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Trash2, Upload, X } from 'lucide-react';
+import { useArrowsStore } from '../../store/useArrowsStore';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
@@ -139,6 +140,7 @@ export function ShapesPopover({ anchorRef, deckRef }: ShapesPopoverProps) {
   const placeBuiltIn = (kind: BuiltInShapeKind) => {
     useRopesStore.getState().setRopeMode(false);
     useRopesStore.getState().selectRope(null);
+    useArrowsStore.getState().cancelActiveTool();
     const getCenter = useCameraStore.getState().getBoardCenterPoint;
     const center = getCenter ? getCenter() : { x: 0, y: 0 };
     const occupied = [
@@ -160,6 +162,7 @@ export function ShapesPopover({ anchorRef, deckRef }: ShapesPopoverProps) {
   const placeCustom = (assetId: string) => {
     useRopesStore.getState().setRopeMode(false);
     useRopesStore.getState().selectRope(null);
+    useArrowsStore.getState().cancelActiveTool();
     const getCenter = useCameraStore.getState().getBoardCenterPoint;
     const center = getCenter ? getCenter() : { x: 0, y: 0 };
     const occupied = [

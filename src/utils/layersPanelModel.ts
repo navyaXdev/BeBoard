@@ -1,3 +1,4 @@
+import type { BoardArrow } from '../types/arrow';
 import type { DocumentFile, PinnedDocument } from '../types/document';
 import { NOTE_PALETTE, type StickyNote } from '../types/note';
 import type { PinnedPhoto } from '../types/photo';
@@ -39,6 +40,7 @@ export interface LayersPanelInputs {
   textBoxes: ReadonlyArray<BoardTextBox>;
   shapes?: ReadonlyArray<BoardShape>;
   customShapes?: ReadonlyArray<CustomShapeAsset>;
+  arrows?: ReadonlyArray<BoardArrow>;
   annotations?: ReadonlyArray<ZOrderedItem>;
 }
 
@@ -64,6 +66,7 @@ export function buildLayersPanelRows(
     docs: inputs.docs,
     textBoxes: inputs.textBoxes,
     shapes: inputs.shapes,
+    arrows: inputs.arrows,
     annotations: inputs.annotations,
   });
 
@@ -76,12 +79,14 @@ export function buildLayersPanelRows(
   const tbById = new Map(inputs.textBoxes.map((b) => [b.id, b]));
   const shapeById = new Map((inputs.shapes ?? []).map((sh) => [sh.id, sh]));
   const customShapeById = new Map((inputs.customShapes ?? []).map((c) => [c.id, c]));
+  const arrowById = new Map((inputs.arrows ?? []).map((ar) => [ar.id, ar]));
 
   let noteCounter = 0;
   let photoCounter = 0;
   let docCounter = 0;
   let tbCounter = 0;
   let shapeCounter = 0;
+  let arrowCounter = 0;
   let annCounter = 0;
 
   // Assign stable kind numbers in creation/stack order so unnamed items remain distinguishable
@@ -148,6 +153,30 @@ export function buildLayersPanelRows(
         label: truncateTextSnippet(baseName, 26) || `Shape ${shapeCounter}`,
         subtitle: `Shape${lockedSuffix}`,
         accentColor: sh?.fillColor ?? sh?.strokeColor ?? '#C9A46A',
+      });
+    } else if (entry.kind === 'arrow') {
+      arrowCounter++;
+      const ar = arrowById.get(entry.id);
+      const isBranch = Boolean(ar?.attachment);
+      const modeName =
+        ar?.mode === 'double'
+          ? 'Double Arrow'
+          : ar?.mode === 'curved'
+            ? 'Curved Arrow'
+            : ar?.mode === 'multi-point'
+              ? 'Multi-Point Arrow'
+              : ar?.mode === 'elbow'
+                ? 'Elbow Arrow'
+                : ar?.mode === 'freeform'
+                  ? 'Freeform Arrow'
+                  : ar?.mode === 'branch' || isBranch
+                    ? 'Branch Arrow'
+                    : 'Straight Arrow';
+      const lockedSuffix = ar?.locked ? ' · Locked' : '';
+      labelByKey.set(key, {
+        label: ar?.label?.trim() || `${modeName} ${arrowCounter}`,
+        subtitle: `${isBranch ? 'Branch' : 'Arrow'}${lockedSuffix}`,
+        accentColor: ar?.color ?? '#EADBB8',
       });
     } else {
       annCounter++;

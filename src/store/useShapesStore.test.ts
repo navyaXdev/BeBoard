@@ -93,10 +93,10 @@ describe('BeBoard Shape System — 20 built-ins, custom SVG security, properties
       'octagon',
       'star-5',
       'star-6',
-      'line',
-      'single-arrow',
-      'double-arrow',
-      'curved-arrow',
+      'pill',
+      'cross',
+      'banner',
+      'cloud',
       'speech-bubble',
       'bracket',
     ];
@@ -134,34 +134,28 @@ describe('BeBoard Shape System — 20 built-ins, custom SVG security, properties
     }
   });
 
-  it('creates, updates styles/lines, duplicates, locks/unlocks, and deletes shapes with full undo/redo', () => {
+  it('creates, updates styles/corner/border dash, duplicates, locks/unlocks, and deletes geometric shapes with full undo/redo', () => {
     const created = useShapesStore
       .getState()
-      .createBuiltInShape('curved-arrow', 2.0, -1.0, DEFAULT_BOUNDS)!;
+      .createBuiltInShape('speech-bubble', 2.0, -1.0, DEFAULT_BOUNDS)!;
     expect(created).not.toBeNull();
-    expect(created.builtInKind).toBe('curved-arrow');
-    expect(created.fillColor).toBeNull(); // line/arrow stays stroke-only
+    expect(created.builtInKind).toBe('speech-bubble');
+    expect(created.fillColor).not.toBeNull();
 
-    // Update line-specific properties & rotation
+    // Update geometric properties & rotation
     useShapesStore.getState().updateShapeStyle(created.id, {
       strokeColor: '#B3261E',
       strokeWidth: 0.12,
       strokeDash: 'dashed',
-      arrowheadScale: 1.5,
-      curveAmount: 0.5,
+      cornerRadiusRatio: 0.3,
       opacity: 0.85,
       rotation: Math.PI / 6,
     });
     const styled = useShapesStore.getState().shapes.find((s) => s.id === created.id)!;
     expect(styled.strokeColor).toBe('#B3261E');
     expect(styled.strokeDash).toBe('dashed');
-    expect(styled.arrowheadScale).toBe(1.5);
-    expect(styled.curveAmount).toBe(0.5);
+    expect(styled.cornerRadiusRatio).toBe(0.3);
     expect(styled.opacity).toBe(0.85);
-
-    // Flip direction negates curve bend
-    useShapesStore.getState().flipShapeDirection(created.id);
-    expect(useShapesStore.getState().shapes[0].curveAmount).toBe(-0.5);
 
     // Move & transform gestures batch into undo history cleanly
     useShapesStore.getState().startShapeDrag(created.id);

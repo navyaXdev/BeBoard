@@ -1,5 +1,6 @@
 import { clampNumber, type BoardBounds, type HandleId } from '../types/board';
 import type { StickyNote } from '../types/note';
+import type { BoardArrow } from '../types/arrow';
 import type { PinnedDocument } from '../types/document';
 import { type BoardShape, SHAPE_BOARD_MARGIN } from '../types/shape';
 import {
@@ -18,6 +19,7 @@ import {
   mergeBoardEnvelopes,
 } from './noteBounds';
 import { getRotatedShapeHalfExtents } from './shapeBounds';
+import { getArrowsRequiredEnvelope } from './arrowBounds';
 
 export function clampPhotoCaption(caption: string): string {
   return caption.replace(/[\r\n]+/g, ' ').slice(0, MAX_PHOTO_CAPTION_CHARS);
@@ -155,13 +157,15 @@ export function clampBoundsForItems(
   photos: PinnedPhoto[],
   handle?: HandleId,
   docs: PinnedDocument[] = [],
-  shapes: BoardShape[] = []
+  shapes: BoardShape[] = [],
+  arrows: BoardArrow[] = []
 ): BoardBounds {
   if (
     notes.length === 0 &&
     photos.length === 0 &&
     docs.length === 0 &&
-    shapes.length === 0
+    shapes.length === 0 &&
+    arrows.length === 0
   ) {
     return candidate;
   }
@@ -173,7 +177,8 @@ export function clampBoundsForItems(
     notesPhotos,
     getDocumentsRequiredEnvelope(docs)
   );
-  const merged = mergeBoardEnvelopes(withDocs, getShapesRequiredEnvelope(shapes));
+  const withShapes = mergeBoardEnvelopes(withDocs, getShapesRequiredEnvelope(shapes));
+  const merged = mergeBoardEnvelopes(withShapes, getArrowsRequiredEnvelope(arrows));
   return clampBoundsAgainstEnvelope(candidate, merged, handle);
 }
 

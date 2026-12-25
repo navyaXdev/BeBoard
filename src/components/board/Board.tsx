@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useThree, type ThreeEvent } from '@react-three/fiber';
+import { useArrowsStore } from '../../store/useArrowsStore';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useNotesStore } from '../../store/useNotesStore';
@@ -116,6 +117,7 @@ export function Board() {
     const docsState = useDocumentsStore.getState();
     const ropesState = useRopesStore.getState();
     const shapesState = useShapesStore.getState();
+    const arrowsState = useArrowsStore.getState();
     const tbState = useTextBoxesStore.getState();
 
     const isDraggingAny =
@@ -127,6 +129,10 @@ export function Board() {
       docsState.resizingDocumentId !== null ||
       shapesState.draggingShapeId !== null ||
       shapesState.transformingShapeId !== null ||
+      arrowsState.draggingArrowId !== null ||
+      arrowsState.editingNodeRef !== null ||
+      arrowsState.interactionMode === 'create' ||
+      arrowsState.interactionMode === 'add-branch' ||
       tbState.draggingTextBoxId !== null ||
       ropesState.isRopeDragging;
 
@@ -156,6 +162,7 @@ export function Board() {
     docsState.clearDocumentSelection();
     ropesState.selectRope(null);
     shapesState.clearShapeSelection();
+    arrowsState.clearArrowSelection();
     tbState.createTextBoxAt(e.point.x, e.point.y, boardState.bounds);
   };
 
@@ -165,6 +172,7 @@ export function Board() {
     clearDocumentSelection();
     useTextBoxesStore.getState().selectTextBox(null);
     useShapesStore.getState().clearShapeSelection();
+    useArrowsStore.getState().clearArrowSelection();
   };
 
   // Mounting cleat bars on the back of the board so deep angles reveal realistic wall attachment

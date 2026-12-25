@@ -93,7 +93,8 @@ export function computeRenormalizedZMap(
   docs: ReadonlyArray<ZOrderedItem> = [],
   textBoxes: ReadonlyArray<ZOrderedItem> = [],
   annotations: ReadonlyArray<ZOrderedItem> = [],
-  shapes: ReadonlyArray<ZOrderedItem> = []
+  shapes: ReadonlyArray<ZOrderedItem> = [],
+  arrows: ReadonlyArray<ZOrderedItem> = []
 ): Map<string, number> {
   const sorted = [
     ...notes,
@@ -102,6 +103,7 @@ export function computeRenormalizedZMap(
     ...textBoxes,
     ...annotations,
     ...shapes,
+    ...arrows,
   ].sort(compareBoardItemsByZ);
   const map = new Map<string, number>();
   for (let i = 0; i < sorted.length; i++) {
