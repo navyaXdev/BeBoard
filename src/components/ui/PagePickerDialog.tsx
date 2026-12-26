@@ -14,6 +14,11 @@ import { usePhotosStore } from '../../store/usePhotosStore';
 import { MAX_STACK_PAGES } from '../../types/document';
 import { defaultDocumentStorage } from '../../utils/documentStorage';
 import {
+  type PdfBlobStatus,
+  loadPickerPdfBlob,
+  resolvePickerFirstPageAspect,
+} from '../../utils/pagePickerRecovery';
+import {
   movePageInSelection,
   parsePageRangeInput,
   removePageFromSelection,
@@ -191,21 +196,33 @@ export function PagePickerDialog() {
   const [rangeError, setRangeError] = useState<string | null>(null);
   const [limitMsg, setLimitMsg] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [blob, setBlob] = useState<Blob | null>(null);
+  const [blobStatus, setBlobStatus] = useState<PdfBlobStatus>('loading');
+  const [blobError, setBlobError] = useState<string | null>(null);
 
   const dialogRef = useRef<HTMLDivElement>(null);
   const rangeInputRef = useRef<HTMLInputElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const submittingRef = useRef(false);
+  const loadSeqRef = useRef(0);
 
   useEffect(() => {
-    if (!session) {
-      setBlob(null);
-      return;
-    }
-
+    const seq = ++loadSeqRef.current;
+    submittingRef.current = false;
+    setIsSaving(false);
+    setSubmitError(null);
     setRangeText('');
     setRangeError(null);
     setLimitMsg(null);
+
+    if (!session) {
+      setBlob(null);
+      setBlobStatus('loading');
+      setBlobError(null);
+      return;
+    }
+
     if (session.mode === 'edit-pages') {
       setSelectedPages([...session.initialPages]);
     } else {
@@ -214,20 +231,30 @@ export function PagePickerDialog() {
 
     if (session.mode === 'import') {
       setBlob(session.file);
-    } else {
-      let active = true;
-      void defaultDocumentStorage
-        .load(session.documentId)
-        .then((loaded) => {
-          if (active) setBlob(loaded);
-        })
-        .catch(() => {
-          if (active) setBlob(null);
-        });
-      return () => {
-        active = false;
-      };
+      setBlobStatus('ready');
+      setBlobError(null);
+      return;
     }
+
+    let active = true;
+    setBlob(null);
+    setBlobStatus('loading');
+    setBlobError(null);
+
+    void loadPickerPdfBlob({
+      mode: session.mode,
+      documentId: session.documentId,
+      loadFromStorage: (id) => defaultDocumentStorage.load(id),
+    }).then((res) => {
+      if (!active || loadSeqRef.current !== seq) return;
+      setBlob(res.blob);
+      setBlobStatus(res.status);
+      setBlobError(res.error);
+    });
+
+    return () => {
+      active = false;
+    };
   }, [session]);
 
   // Cancel queued/running renders cleanly when picker closes
@@ -296,6 +323,7 @@ export function PagePickerDialog() {
 
   const handleTogglePage = (pNum: number) => {
     setRangeError(null);
+    setSubmitError(null);
     const res = togglePageInSelection(selectedPages, pNum, MAX_STACK_PAGES);
     setSelectedPages(res.pages);
     setLimitMsg(res.hitLimit ? 'Max 20 pages' : null);
@@ -318,6 +346,7 @@ export function PagePickerDialog() {
       return;
     }
     setRangeError(null);
+    setSubmitError(null);
     setSelectedPages(res.pages);
     setRangeText('');
     setLimitMsg(res.truncatedToLimit ? 'Max 20 pages' : null);
@@ -325,6 +354,7 @@ export function PagePickerDialog() {
 
   const handleSelectAll = () => {
     setRangeError(null);
+    setSubmitError(null);
     const count = Math.min(MAX_STACK_PAGES, session.pageCount);
     const list: number[] = [];
     for (let i = 1; i <= count; i++) list.push(i);
@@ -336,6 +366,7 @@ export function PagePickerDialog() {
     setSelectedPages([]);
     setLimitMsg(null);
     setRangeError(null);
+    setSubmitError(null);
   };
 
   const occupiedPositions = () => [
@@ -344,63 +375,106 @@ export function PagePickerDialog() {
   ];
 
   const handleSubmit = async (pinToBoard: boolean) => {
-    if (pinToBoard && selectedPages.length === 0) return;
+    if (submittingRef.current) return;
+    if (pinToBoard && (selectedPages.length === 0 || blobStatus !== 'ready')) {
+      return;
+    }
+    if (!pinToBoard && session.mode !== 'import') return;
+
+    submittingRef.current = true;
+    setSubmitError(null);
     setIsSaving(true);
     try {
       const getCenter = useCameraStore.getState().getBoardCenterPoint;
       const center = getCenter ? getCenter() : { x: 0, y: 0 };
       const bounds = useBoardStore.getState().bounds;
 
-      let firstAspect =
-        session.mode === 'import' || session.mode === 'library-pin'
-          ? session.firstPageAspectHW
-          : 1.414;
-      if (pinToBoard && blob && selectedPages.length > 0) {
-        try {
-          firstAspect = await getPdfPageAspectRatioHW(
-            session.documentId,
-            blob,
-            selectedPages[0]
-          );
-        } catch {
-          // keep fallback ratio
-        }
-      }
+      const resolvedAspect = await resolvePickerFirstPageAspect({
+        mode: session.mode,
+        sessionAspectHW:
+          session.mode === 'import' || session.mode === 'library-pin'
+            ? session.firstPageAspectHW
+            : undefined,
+        documentId: session.documentId,
+        blob,
+        selectedFirstPage: pinToBoard ? selectedPages[0] : undefined,
+        inspectPageAspect: (docId, b, pageNum) =>
+          getPdfPageAspectRatioHW(docId, b, pageNum),
+      });
 
       if (session.mode === 'import') {
-        await saveDocumentAndMaybePin({
+        const res = await saveDocumentAndMaybePin({
           documentId: session.documentId,
           fileBlob: session.file,
           thumbBlob: session.thumbBlob,
           title: session.title,
           pageCount: session.pageCount,
           pages: pinToBoard ? selectedPages : null,
-          firstPageAspectHW: firstAspect,
+          firstPageAspectHW: resolvedAspect ?? session.firstPageAspectHW,
           targetX: center?.x ?? 0,
           targetY: center?.y ?? 0,
           bounds,
           occupiedPositions: occupiedPositions(),
         });
+        const ok = pinToBoard
+          ? res.pinnedStackId !== null
+          : res.savedDocumentId !== null;
+        if (!ok) {
+          setSubmitError(
+            useDocumentsStore.getState().statusMessage ??
+              'Could not save the PDF. Your selected pages were kept.'
+          );
+          return;
+        }
       } else if (session.mode === 'library-pin') {
-        pinFromExistingDocument(
+        if (resolvedAspect === undefined) {
+          setSubmitError(
+            'Could not determine PDF page dimensions. Please try again.'
+          );
+          return;
+        }
+        const stackId = pinFromExistingDocument(
           session.documentId,
           selectedPages,
-          firstAspect,
+          resolvedAspect,
           center?.x ?? 0,
           center?.y ?? 0,
           bounds,
           occupiedPositions()
         );
+        if (!stackId) {
+          setSubmitError(
+            useDocumentsStore.getState().statusMessage ??
+              'Could not pin selected pages to the board.'
+          );
+          return;
+        }
       } else {
-        updateStackPages(session.stackId, selectedPages, firstAspect);
+        const ok = updateStackPages(
+          session.stackId,
+          selectedPages,
+          resolvedAspect
+        );
+        if (!ok) {
+          setSubmitError(
+            useDocumentsStore.getState().statusMessage ??
+              'Could not update pinned pages. Your selected pages were kept.'
+          );
+          return;
+        }
       }
+
+      setStatusMessage(null);
       closePicker();
     } catch {
-      setStatusMessage('Could not complete PDF action.');
+      setSubmitError('Could not complete PDF action. Your selected pages were kept.');
     } finally {
+      submittingRef.current = false;
       setIsSaving(false);
     }
   };
+
+  const canInteractWithPages = blobStatus === 'ready' && !isSaving;
 
   return (
     <div
@@ -469,10 +543,12 @@ export function PagePickerDialog() {
                   closePicker();
                 }
               }}
-              className="min-w-[140px] flex-1 rounded-[2px] border border-[#2B2118]/65 bg-[#F7F1E1] px-2.5 py-1.5 font-hud-data text-sm font-semibold text-[#2B2118] focus:border-[#2B2118] focus:outline-none"
+              className="min-w-[140px] flex-1 rounded-[2px] border border-[#2B2118]/65 bg-[#F7F1E1] px-2.5 py-1.5 font-hud-data text-sm font-semibold text-[#2B2118] focus:border-[#2B2118] focus:outline-none disabled:opacity-60"
+              disabled={!canInteractWithPages}
             />
             <button
               type="button"
+              disabled={!canInteractWithPages}
               onClick={handleApplyRange}
               aria-label="Apply page range"
               className="hud-key min-h-[34px] rounded-[2px] px-2.5 font-hud-heading text-xs"
@@ -484,6 +560,7 @@ export function PagePickerDialog() {
           <div className="flex items-center gap-1.5">
             <button
               type="button"
+              disabled={!canInteractWithPages}
               onClick={handleSelectAll}
               aria-label="Select up to 20 pages"
               className="hud-key min-h-[34px] rounded-[2px] px-2.5 font-hud-data text-xs font-bold"
@@ -492,7 +569,7 @@ export function PagePickerDialog() {
             </button>
             <button
               type="button"
-              disabled={selectedPages.length === 0}
+              disabled={!canInteractWithPages || selectedPages.length === 0}
               onClick={handleClear}
               aria-label="Clear selected pages"
               className="hud-key min-h-[34px] rounded-[2px] px-2.5 font-hud-data text-xs font-bold"
@@ -502,8 +579,20 @@ export function PagePickerDialog() {
           </div>
         </div>
 
+        {(submitError || blobError) && (
+          <div
+            role="alert"
+            className="relative mb-2 rounded-[2px] border border-[#8E2F25] bg-[#EADBB8] px-3 py-1.5 font-hud-data text-xs font-bold text-[#8E2F25]"
+          >
+            {submitError ?? blobError}
+          </div>
+        )}
+
         {(rangeError || limitMsg) && (
-          <div className="relative mb-2 font-hud-data text-xs font-bold text-[#8E2F25]">
+          <div
+            role="alert"
+            className="relative mb-2 font-hud-data text-xs font-bold text-[#8E2F25]"
+          >
             {rangeError ?? limitMsg}
           </div>
         )}
@@ -530,7 +619,7 @@ export function PagePickerDialog() {
                   <span>p.{pNum}</span>
                   <button
                     type="button"
-                    disabled={idx === 0}
+                    disabled={!canInteractWithPages || idx === 0}
                     onClick={() =>
                       setSelectedPages(movePageInSelection(selectedPages, idx, -1))
                     }
@@ -541,7 +630,9 @@ export function PagePickerDialog() {
                   </button>
                   <button
                     type="button"
-                    disabled={idx === selectedPages.length - 1}
+                    disabled={
+                      !canInteractWithPages || idx === selectedPages.length - 1
+                    }
                     onClick={() =>
                       setSelectedPages(movePageInSelection(selectedPages, idx, 1))
                     }
@@ -552,11 +643,12 @@ export function PagePickerDialog() {
                   </button>
                   <button
                     type="button"
+                    disabled={!canInteractWithPages}
                     onClick={() =>
                       setSelectedPages(removePageFromSelection(selectedPages, pNum))
                     }
                     aria-label={`Remove page ${pNum}`}
-                    className="rounded p-0.5 text-[#8E2F25] hover:bg-[#D8C49A]"
+                    className="rounded p-0.5 text-[#8E2F25] hover:bg-[#D8C49A] disabled:opacity-30"
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -568,22 +660,37 @@ export function PagePickerDialog() {
 
         {/* Thumbnail grid (~120px wide cards, lazy rendered via IntersectionObserver) */}
         <div className="relative flex-1 overflow-y-auto rounded-[3px] border border-[#2B2118]/30 bg-[#D8C49A]/45 p-2">
-          <div className="flex flex-wrap justify-center gap-2.5">
-            {Array.from({ length: session.pageCount }).map((_, idx) => {
-              const pageNum = idx + 1;
-              const selIdx = selectedPages.indexOf(pageNum);
-              return (
-                <LazyPageThumbnail
-                  key={pageNum}
-                  docId={session.documentId}
-                  blob={blob}
-                  pageNumber={pageNum}
-                  selectionOrder={selIdx === -1 ? 0 : selIdx + 1}
-                  onToggle={handleTogglePage}
-                />
-              );
-            })}
-          </div>
+          {blobStatus === 'loading' ? (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex min-h-[160px] items-center justify-center p-6 text-center font-hud-data text-sm font-semibold text-[#5B4735]"
+            >
+              Loading PDF pages from device storage...
+            </div>
+          ) : blobStatus === 'missing' || blobStatus === 'error' ? (
+            <div className="flex min-h-[160px] items-center justify-center p-6 text-center font-hud-data text-sm font-semibold text-[#8E2F25]">
+              {blobError ??
+                'PDF pages cannot be previewed because the file is unavailable.'}
+            </div>
+          ) : (
+            <div className="flex flex-wrap justify-center gap-2.5">
+              {Array.from({ length: session.pageCount }).map((_, idx) => {
+                const pageNum = idx + 1;
+                const selIdx = selectedPages.indexOf(pageNum);
+                return (
+                  <LazyPageThumbnail
+                    key={pageNum}
+                    docId={session.documentId}
+                    blob={blob}
+                    pageNumber={pageNum}
+                    selectionOrder={selIdx === -1 ? 0 : selIdx + 1}
+                    onToggle={handleTogglePage}
+                  />
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Footer action buttons */}
@@ -612,7 +719,7 @@ export function PagePickerDialog() {
 
           <button
             type="button"
-            disabled={isSaving || selectedPages.length === 0}
+            disabled={isSaving || selectedPages.length === 0 || blobStatus !== 'ready'}
             onClick={() => void handleSubmit(true)}
             aria-label={
               session.mode === 'edit-pages'
@@ -623,7 +730,11 @@ export function PagePickerDialog() {
           >
             <Layers className="h-3.5 w-3.5" />
             <span>
-              {session.mode === 'edit-pages' ? 'Apply pages' : 'Pin to board'}
+              {isSaving
+                ? 'Saving...'
+                : session.mode === 'edit-pages'
+                  ? 'Apply pages'
+                  : 'Pin to board'}
             </span>
           </button>
         </div>
