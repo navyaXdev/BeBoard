@@ -218,6 +218,7 @@ export function Toolbar() {
   const toggleRopeMode = useRopesStore((s) => s.toggleRopeMode);
   const setRopeMode = useRopesStore((s) => s.setRopeMode);
   const isShapesPopoverOpen = useShapesStore((s) => s.isShapesPopoverOpen);
+  const isShapeSelected = useShapesStore((s) => s.selectedShapeId !== null);
   const toggleShapesPopover = useShapesStore((s) => s.toggleShapesPopover);
   const setShapesPopoverOpen = useShapesStore((s) => s.setShapesPopoverOpen);
   const isArrowsPopoverOpen = useArrowsStore((s) => s.isArrowsPopoverOpen);
@@ -378,8 +379,8 @@ export function Toolbar() {
         </div>
       </div>
 
-      {/* Bottom-left Field Controls aged manila paper note (1366px+ only; yields while ArrowInspector or DrawingPanel is open) */}
-      {!(isArrowSelected || isDrawOpen) && (
+      {/* Bottom-left Field Controls aged manila paper note (1366px+ only; yields while any left-edge inspector/panel is open) */}
+      {!(isShapeSelected || isArrowSelected || isDrawOpen) && (
       <div className="pointer-events-none fixed bottom-[92px] min-[1680px]:bottom-[20px] left-[12px] z-20 hidden min-[1366px]:block">
         <div className="hud-paper-sheet hud-paper-curl pointer-events-auto relative rounded-[4px] px-3 py-2">
           <span
@@ -492,7 +493,7 @@ export function Toolbar() {
         <nav
           ref={deckRef}
           aria-label="Detective board controls"
-          className="hud-paper-sheet hud-paper-curl pointer-events-auto relative flex flex-wrap items-center justify-center gap-[6px] rounded-[4px] px-[12px] py-[8px] min-[1040px]:flex-nowrap min-[1040px]:gap-0 min-[1040px]:px-[20px] min-[1040px]:py-[12px]"
+          className="hud-paper-sheet hud-paper-curl pointer-events-auto relative flex flex-wrap items-center justify-center gap-[5px] rounded-[4px] px-[10px] py-[8px] min-[1040px]:flex-nowrap min-[1040px]:gap-0 min-[1040px]:px-[20px] min-[1040px]:py-[12px]"
         >
           {/* Thin dashed dark-brown inner stitch line inside deck padding + brass corner rivets */}
           <span

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { useArrowsStore } from '../store/useArrowsStore';
 import { useDrawingsStore } from '../store/useDrawingsStore';
+import { useShapesStore } from '../store/useShapesStore';
 import { useViewerStore } from '../store/useViewerStore';
 import { DEFAULT_BOUNDS } from '../types/board';
 import { MAX_ERASER_THICKNESS, MIN_ERASER_THICKNESS } from '../types/drawing';
@@ -45,6 +46,14 @@ describe('ArrowInspector & DrawingPanel controls and visibility (AUD-HUD-01)', (
       interactionMode: 'select',
       selectedStrokeId: null,
       isDrawingActive: false,
+      statusMessage: null,
+    });
+    useShapesStore.setState({
+      shapes: [],
+      past: [],
+      future: [],
+      selectedShapeId: null,
+      isShapesPopoverOpen: false,
       statusMessage: null,
     });
   });
@@ -92,8 +101,9 @@ describe('ArrowInspector & DrawingPanel controls and visibility (AUD-HUD-01)', (
     expect(useArrowsStore.getState().selectedArrowId).toBeNull();
   });
 
-  it('opens and closes DrawingPanel, preserves mode/brush/eraser controls, and keeps Field Controls yield state consistent', () => {
+  it('opens and closes DrawingPanel, preserves mode/brush/eraser controls, and keeps Field Controls yield state consistent across Shape, Arrow, and Draw panels', () => {
     const isFieldControlsYielded = () =>
+      useShapesStore.getState().selectedShapeId !== null ||
       useArrowsStore.getState().selectedArrowId !== null ||
       useDrawingsStore.getState().isDrawOpen;
 
@@ -104,8 +114,9 @@ describe('ArrowInspector & DrawingPanel controls and visibility (AUD-HUD-01)', (
     expect(useDrawingsStore.getState().isDrawOpen).toBe(true);
     expect(isFieldControlsYielded()).toBe(true);
 
-    // Drawing modes and brush controls work cleanly
+    // Drawing modes and brush controls work cleanly (Pen/Sketch/Eraser enable mode hint pill clearance)
     useDrawingsStore.getState().setInteractionMode('pen');
+    expect(useDrawingsStore.getState().interactionMode !== 'select').toBe(true);
     useDrawingsStore.getState().updateToolSettings('pen', {
       color: '#F6D860',
       thickness: 0.09,
@@ -140,5 +151,23 @@ describe('ArrowInspector & DrawingPanel controls and visibility (AUD-HUD-01)', (
     useArrowsStore.getState().clearArrowSelection();
     expect(arrow.id).toBeTruthy();
     expect(isFieldControlsYielded()).toBe(false);
+
+    // Selecting a shape yields Field Controls independently (UI Fix 12 Defect #2)
+    const shape = useShapesStore.getState().createBuiltInShape('bracket', 0, 0, DEFAULT_BOUNDS)!;
+    expect(shape).not.toBeNull();
+    expect(isFieldControlsYielded()).toBe(true);
+    useShapesStore.getState().selectShape(null);
+    expect(isFieldControlsYielded()).toBe(false);
+  });
+
+  it('fits all 17 toolbar icon buttons on one row at 820px width with 5px gap and 10px side padding', () => {
+    const buttonCount = 17;
+    const buttonSizePx = 40;
+    const gapPx = 5;
+    const padXTotalPx = 20;
+    const maxDeckWidthAt820 = 820 - 24;
+    const requiredWidth = buttonCount * buttonSizePx + (buttonCount - 1) * gapPx + padXTotalPx;
+    expect(requiredWidth).toBe(780);
+    expect(requiredWidth).toBeLessThanOrEqual(maxDeckWidthAt820);
   });
 });

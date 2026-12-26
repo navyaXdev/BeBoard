@@ -177,11 +177,16 @@ export function DrawingPanel() {
   const strokeWidthPx = Math.max(2, Math.min(26, Math.round(activeSettings.thickness * 70)));
   const eraserPreviewPx = computeEraserPreviewDiameterPx(eraserThickness, 8, 84);
   const showEraserControls = interactionMode === 'eraser' && !selectedStroke;
+  const hasModeHintPill = interactionMode !== 'select';
 
   return (
     <aside
       aria-label="Drawing toolbar and properties"
-      className="fixed left-3 top-[102px] sm:left-4 sm:top-[108px] z-30 flex w-[min(21.5rem,calc(100vw-24px))] max-h-[calc(100dvh-232px)] min-[1040px]:max-h-[calc(100dvh-212px)] flex-col"
+      className={`fixed left-3 top-[102px] sm:left-4 sm:top-[108px] z-30 flex w-[min(21.5rem,calc(100vw-24px))] flex-col ${
+        hasModeHintPill
+          ? 'max-h-[calc(100dvh-268px)] min-[1040px]:max-h-[calc(100dvh-248px)]'
+          : 'max-h-[calc(100dvh-232px)] min-[1040px]:max-h-[calc(100dvh-212px)]'
+      }`}
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="hud-paper-sheet hud-paper-curl flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-[4px] p-3.5">

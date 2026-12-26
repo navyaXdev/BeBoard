@@ -284,7 +284,7 @@ export function ShapeInspector() {
     /* Outer fixed wrapper stays clear of top dossier tab, right panels & bottom control deck */
     <aside
       aria-label="Shape properties inspector"
-      className="fixed left-3 top-[96px] sm:left-4 sm:top-[104px] z-30 flex w-[min(21.5rem,calc(100vw-24px))] max-h-[calc(100dvh-232px)] min-[1040px]:max-h-[calc(100dvh-192px)] flex-col"
+      className="fixed left-3 top-[96px] sm:left-4 sm:top-[104px] z-30 flex w-[min(21.5rem,calc(100vw-24px))] max-h-[calc(100dvh-232px)] min-[1040px]:max-h-[calc(100dvh-208px)] flex-col"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="hud-paper-sheet hud-paper-curl flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-[4px] p-3.5">

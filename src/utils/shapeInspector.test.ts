@@ -232,7 +232,7 @@ describe('ShapeInspector and ShapeColorControl UI layout contracts', () => {
     expect(shapeInspectorSource).toContain('aria-label="Geometry properties"');
     expect(shapeInspectorSource).toContain('aria-label="Layer order properties"');
     expect(shapeInspectorSource).toContain('max-h-[calc(100dvh-232px)]');
-    expect(shapeInspectorSource).toContain('min-[1040px]:max-h-[calc(100dvh-192px)]');
+    expect(shapeInspectorSource).toContain('min-[1040px]:max-h-[calc(100dvh-208px)]');
     expect(shapeInspectorSource).toContain('overflow-y-auto');
     expect(shapeInspectorSource).toContain('overflow-x-hidden');
     expect(shapeInspectorSource).toContain('overscroll-contain');
