@@ -62,6 +62,7 @@ import {
 import { projectItemScreenRect } from './utils/viewerMath';
 import { handlePhotoFileBatch } from './utils/uploadPhotos';
 import { runInitialLayerMigration } from './utils/layerOrder';
+import { handleGlobalEscape } from './utils/selectionConsistency';
 import {
   computeRenormalizedZMap,
   shouldRenormalizeZ,
@@ -330,123 +331,21 @@ export function App() {
         return;
       }
 
-      if (e.key === 'Escape' && ropesState.ropeMode) {
-        e.preventDefault();
-        e.stopPropagation();
-        e.stopImmediatePropagation();
-        ropesState.setRopeMode(false);
-        return;
-      }
-
-      if (
-        e.key === 'Escape' &&
-        !useCameraStore.getState().isViewsOpen &&
-        useLayerHistoryStore.getState().isLayersPanelOpen
-      ) {
-        e.preventDefault();
-        useLayerHistoryStore.getState().setLayersPanelOpen(false);
-        return;
-      }
-
-      if (
-        e.key === 'Escape' &&
-        !useCameraStore.getState().isViewsOpen &&
-        docsState.selectedDocumentId !== null
-      ) {
-        e.preventDefault();
-        docsState.clearDocumentSelection();
-        return;
-      }
-
-      if (
-        e.key === 'Escape' &&
-        !useCameraStore.getState().isViewsOpen &&
-        tbState.selectedTextBoxId !== null
-      ) {
-        e.preventDefault();
-        tbState.selectTextBox(null);
-        return;
-      }
-
-      if (
-        e.key === 'Escape' &&
-        !useCameraStore.getState().isViewsOpen &&
-        shapesState.isShapesPopoverOpen
-      ) {
-        e.preventDefault();
-        shapesState.setShapesPopoverOpen(false);
-        return;
-      }
-
-      if (
-        e.key === 'Escape' &&
-        !useCameraStore.getState().isViewsOpen &&
-        shapesState.selectedShapeId !== null
-      ) {
-        e.preventDefault();
-        shapesState.clearShapeSelection();
-        return;
-      }
-
-      if (
-        e.key === 'Escape' &&
-        !useCameraStore.getState().isViewsOpen &&
-        (arrowsState.isArrowsPopoverOpen || arrowsState.interactionMode !== 'select')
-      ) {
-        e.preventDefault();
-        arrowsState.cancelActiveTool();
-        return;
-      }
-
-      if (
-        e.key === 'Escape' &&
-        !useCameraStore.getState().isViewsOpen &&
-        arrowsState.selectedArrowId !== null
-      ) {
-        e.preventDefault();
-        arrowsState.clearArrowSelection();
-        return;
-      }
-
-      if (
-        e.key === 'Escape' &&
-        !useCameraStore.getState().isViewsOpen &&
-        drawingsState.isDrawingActive
-      ) {
-        e.preventDefault();
-        window.dispatchEvent(new CustomEvent('beboard:cancel-active-drawing'));
-        return;
-      }
-
-      if (
-        e.key === 'Escape' &&
-        !useCameraStore.getState().isViewsOpen &&
-        drawingsState.isDrawOpen &&
-        drawingsState.interactionMode !== 'select'
-      ) {
-        e.preventDefault();
-        drawingsState.setInteractionMode('select');
-        return;
-      }
-
-      if (
-        e.key === 'Escape' &&
-        !useCameraStore.getState().isViewsOpen &&
-        drawingsState.selectedStrokeId !== null
-      ) {
-        e.preventDefault();
-        drawingsState.clearStrokeSelection();
-        return;
-      }
-
-      if (
-        e.key === 'Escape' &&
-        !useCameraStore.getState().isViewsOpen &&
-        drawingsState.isDrawOpen
-      ) {
-        e.preventDefault();
-        drawingsState.closeDrawPanel();
-        return;
+      if (e.key === 'Escape') {
+        const result = handleGlobalEscape({
+          isTypingInInput,
+          onCancelActiveDrawing: () => {
+            window.dispatchEvent(new CustomEvent('beboard:cancel-active-drawing'));
+          },
+        });
+        if (result !== 'none') {
+          e.preventDefault();
+          if (result === 'handled-stop-immediate') {
+            e.stopPropagation();
+            e.stopImmediatePropagation();
+          }
+          return;
+        }
       }
 
       const isDragging =

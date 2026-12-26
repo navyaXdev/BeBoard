@@ -15,6 +15,7 @@ import {
   WALL_GAP,
   getBoardDimensions,
 } from '../../types/board';
+import { clearAllBoardSelections } from '../../utils/selectionConsistency';
 import { canCreateTextBoxOnBoardDoubleClick } from '../../utils/textBoxBounds';
 import { getBoardTextures } from '../../utils/textures';
 
@@ -65,8 +66,6 @@ const GRID_FRAGMENT_SHADER = /* glsl */ `
 export function Board() {
   const bounds = useBoardStore((s) => s.bounds);
   const showGrid = useBoardStore((s) => s.showGrid);
-  const clearNoteSelection = useNotesStore((s) => s.clearSelection);
-  const clearDocumentSelection = useDocumentsStore((s) => s.clearDocumentSelection);
   const gl = useThree((s) => s.gl);
 
   const { width, height, centerX, centerY } = getBoardDimensions(bounds);
@@ -168,11 +167,7 @@ export function Board() {
 
   const handleEmptyBoardClick = (e: ThreeEvent<MouseEvent>) => {
     if (e.delta > 4) return;
-    clearNoteSelection();
-    clearDocumentSelection();
-    useTextBoxesStore.getState().selectTextBox(null);
-    useShapesStore.getState().clearShapeSelection();
-    useArrowsStore.getState().clearArrowSelection();
+    clearAllBoardSelections();
   };
 
   // Mounting cleat bars on the back of the board so deep angles reveal realistic wall attachment
