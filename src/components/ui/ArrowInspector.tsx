@@ -151,7 +151,7 @@ export function ArrowInspector() {
   return (
     <aside
       aria-label="Arrow properties inspector"
-      className="fixed left-3 top-[104px] sm:left-4 sm:top-[108px] z-30 flex w-[min(21rem,calc(100vw-24px))] max-h-[calc(100vh-220px)] min-[1366px]:max-h-[calc(100vh-370px)] min-[1680px]:max-h-[calc(100vh-220px)] flex-col"
+      className="fixed left-3 top-[104px] sm:left-4 sm:top-[108px] z-30 flex w-[min(21rem,calc(100vw-24px))] max-h-[calc(100dvh-232px)] min-[1040px]:max-h-[calc(100dvh-212px)] flex-col"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="hud-paper-sheet hud-paper-curl flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-[4px] p-3">
@@ -236,7 +236,7 @@ export function ArrowInspector() {
         </div>
 
         {/* Scrollable Inspector Body */}
-        <div className="relative z-10 mt-2 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1 font-hud-data text-xs text-[#2B2118]">
+        <div className="hud-thin-scroll relative z-10 mt-2 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden overscroll-contain pb-1 pr-1 font-hud-data text-xs text-[#2B2118]">
           {statusMessage && (
             <p className="rounded-[2px] border border-[#8E2F25] bg-[#F5D6CE] px-2 py-1 text-[11px] font-bold text-[#5A1B15]">
               {statusMessage}

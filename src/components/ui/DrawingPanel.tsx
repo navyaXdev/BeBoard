@@ -181,7 +181,7 @@ export function DrawingPanel() {
   return (
     <aside
       aria-label="Drawing toolbar and properties"
-      className="fixed left-3 top-[102px] sm:left-4 sm:top-[108px] z-30 flex w-[min(21.5rem,calc(100vw-24px))] max-h-[calc(100vh-196px)] min-[1366px]:max-h-[calc(100vh-340px)] min-[1680px]:max-h-[calc(100vh-204px)] flex-col"
+      className="fixed left-3 top-[102px] sm:left-4 sm:top-[108px] z-30 flex w-[min(21.5rem,calc(100vw-24px))] max-h-[calc(100dvh-232px)] min-[1040px]:max-h-[calc(100dvh-212px)] flex-col"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="hud-paper-sheet hud-paper-curl flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-[4px] p-3.5">
@@ -262,7 +262,7 @@ export function DrawingPanel() {
         </div>
 
         {/* Scrollable Properties Body */}
-        <div className="relative z-10 mt-3 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-0.5 pr-1 font-hud-data text-xs text-[#2B2118]">
+        <div className="hud-thin-scroll relative z-10 mt-3 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden overscroll-contain pb-1 pr-1 font-hud-data text-xs text-[#2B2118]">
           {statusMessage && (
             <p className="rounded-[2px] border border-[#8E2F25] bg-[#F5D6CE] px-2.5 py-1.5 text-[11px] font-bold leading-snug text-[#5A1B15]">
               {statusMessage}

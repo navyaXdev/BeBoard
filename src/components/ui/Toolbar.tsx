@@ -221,6 +221,7 @@ export function Toolbar() {
   const toggleShapesPopover = useShapesStore((s) => s.toggleShapesPopover);
   const setShapesPopoverOpen = useShapesStore((s) => s.setShapesPopoverOpen);
   const isArrowsPopoverOpen = useArrowsStore((s) => s.isArrowsPopoverOpen);
+  const isArrowSelected = useArrowsStore((s) => s.selectedArrowId !== null);
   const toggleArrowsPopover = useArrowsStore((s) => s.toggleArrowsPopover);
   const setArrowsPopoverOpen = useArrowsStore((s) => s.setArrowsPopoverOpen);
   const arrowInteractionMode = useArrowsStore((s) => s.interactionMode);
@@ -377,7 +378,8 @@ export function Toolbar() {
         </div>
       </div>
 
-      {/* Bottom-left Field Controls aged manila paper note (1366px+ only, collapsible for tight screens) */}
+      {/* Bottom-left Field Controls aged manila paper note (1366px+ only; yields while ArrowInspector or DrawingPanel is open) */}
+      {!(isArrowSelected || isDrawOpen) && (
       <div className="pointer-events-none fixed bottom-[92px] min-[1680px]:bottom-[20px] left-[12px] z-20 hidden min-[1366px]:block">
         <div className="hud-paper-sheet hud-paper-curl pointer-events-auto relative rounded-[4px] px-3 py-2">
           <span
@@ -475,6 +477,7 @@ export function Toolbar() {
           )}
         </div>
       </div>
+      )}
 
       {/* Edge-safe floating tooltip positioned 12px above the deck */}
       <EdgeSafeTooltip tooltip={isViewsOpen || isShapesPopoverOpen || isArrowsPopoverOpen ? null : activeTooltip} deckRef={deckRef} />
