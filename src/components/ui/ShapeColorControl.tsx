@@ -115,8 +115,8 @@ export function ShapeColorControl({
             aria-label={`${transparentLabel} ${label}`}
             aria-pressed={value === null}
             className={[
-              'h-5 w-5 rounded-full border border-[#2B2118] bg-[#EADBB8] text-[10px] font-bold leading-none text-[#2B2118] focus-visible:outline-2 focus-visible:outline-[#2B2118] focus-visible:outline-offset-2',
-              value === null ? 'ring-2 ring-[#2B2118] ring-offset-1' : '',
+              'h-[22px] w-[22px] shrink-0 rounded-full border border-[#2B2118] bg-[#EADBB8] text-[10px] font-bold leading-none text-[#2B2118] transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-[#2B2118] focus-visible:outline-offset-2',
+              value === null ? 'ring-2 ring-[#2B2118] ring-offset-1 ring-offset-[#D8C49A]' : '',
             ].join(' ')}
           >
             /
@@ -133,8 +133,8 @@ export function ShapeColorControl({
             aria-pressed={value === hex}
             title={`${label} ${hex}`}
             className={[
-              'h-5 w-5 rounded-full border border-[#2B2118]/75 focus-visible:outline-2 focus-visible:outline-[#2B2118] focus-visible:outline-offset-2',
-              value === hex ? 'ring-2 ring-[#2B2118] ring-offset-1' : '',
+              'h-[22px] w-[22px] shrink-0 rounded-full border border-[#2B2118]/75 transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-[#2B2118] focus-visible:outline-offset-2',
+              value === hex ? 'ring-2 ring-[#2B2118] ring-offset-1 ring-offset-[#D8C49A]' : '',
             ].join(' ')}
           />
         ))}
