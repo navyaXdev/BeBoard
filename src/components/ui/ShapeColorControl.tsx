@@ -37,9 +37,9 @@ export function ShapeColorControl({
 
   if (unsupportedNote) {
     return (
-      <div className="flex items-center justify-between gap-2 rounded-[2px] border border-[#7E6544]/35 bg-[#EADBB8]/45 px-2 py-1 text-[11px]">
+      <div className="flex min-w-0 items-center justify-between gap-2 rounded-[2px] border border-[#7E6544]/40 bg-[#EADBB8]/50 px-2.5 py-1.5 text-[11px]">
         <span className="font-bold text-[#2B2118]">{label}</span>
-        <span className="font-semibold text-[#574433]">{unsupportedNote}</span>
+        <span className="truncate font-semibold text-[#574433]">{unsupportedNote}</span>
       </div>
     );
   }
@@ -84,11 +84,11 @@ export function ShapeColorControl({
   };
 
   return (
-    <div className={disabled ? 'opacity-50 pointer-events-none' : ''}>
+    <div className={disabled ? 'min-w-0 opacity-50 pointer-events-none' : 'min-w-0'}>
       {/* Header + Current Color Preview */}
-      <div className="mb-1 flex items-center justify-between gap-2 font-bold">
+      <div className="mb-1.5 flex items-center justify-between gap-2 font-bold">
         <span>{label}</span>
-        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#574433]">
+        <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-bold text-[#574433]">
           <span
             aria-hidden="true"
             style={
@@ -106,7 +106,7 @@ export function ShapeColorControl({
       </div>
 
       {/* Swatches row */}
-      <div className="flex flex-wrap items-center gap-1">
+      <div className="flex flex-wrap items-center gap-1.5">
         {allowTransparent && (
           <button
             type="button"
@@ -115,8 +115,8 @@ export function ShapeColorControl({
             aria-label={`${transparentLabel} ${label}`}
             aria-pressed={value === null}
             className={[
-              'h-5 w-5 rounded-full border border-[#2B2118] bg-[#EADBB8] text-[10px] font-bold leading-none text-[#2B2118]',
-              value === null ? 'ring-2 ring-[#2B2118] ring-offset-1' : '',
+              'h-[22px] w-[22px] shrink-0 rounded-full border border-[#2B2118] bg-[#EADBB8] text-[10px] font-bold leading-none text-[#2B2118] transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-[#2B2118] focus-visible:outline-offset-2',
+              value === null ? 'ring-2 ring-[#2B2118] ring-offset-1 ring-offset-[#D8C49A]' : '',
             ].join(' ')}
           >
             /
@@ -133,15 +133,15 @@ export function ShapeColorControl({
             aria-pressed={value === hex}
             title={`${label} ${hex}`}
             className={[
-              'h-5 w-5 rounded-full border border-[#2B2118]/75',
-              value === hex ? 'ring-2 ring-[#2B2118] ring-offset-1' : '',
+              'h-[22px] w-[22px] shrink-0 rounded-full border border-[#2B2118]/75 transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-[#2B2118] focus-visible:outline-offset-2',
+              value === hex ? 'ring-2 ring-[#2B2118] ring-offset-1 ring-offset-[#D8C49A]' : '',
             ].join(' ')}
           />
         ))}
       </div>
 
       {/* Visual Color Picker + Validated HEX Input */}
-      <div className="mt-1.5 flex items-center gap-1.5">
+      <div className="mt-2 flex min-w-0 items-center gap-1.5">
         <input
           type="color"
           aria-label={`Visual picker for ${label}`}
@@ -153,7 +153,7 @@ export function ShapeColorControl({
               onChange(normalized);
             }
           }}
-          className="h-7 w-8 shrink-0 cursor-pointer rounded-[2px] border border-[#2B2118] bg-[#EADBB8] p-0.5"
+          className="h-8 w-8 shrink-0 cursor-pointer rounded-[2px] border border-[#2B2118] bg-[#EADBB8] p-0.5 focus-visible:outline-2 focus-visible:outline-[#2B2118] focus-visible:outline-offset-1"
         />
         <input
           type="text"
@@ -175,13 +175,13 @@ export function ShapeColorControl({
               e.currentTarget.blur();
             }
           }}
-          className="min-w-0 flex-1 rounded-[2px] border border-[#2B2118]/70 bg-[#EFE3C7] px-2 py-1 font-hud-data text-xs font-bold uppercase text-[#2B2118] focus:border-[#2B2118] focus:outline-none"
+          className="h-8 min-w-0 flex-1 rounded-[2px] border border-[#2B2118]/70 bg-[#EFE3C7] px-2 py-1 font-hud-data text-xs font-bold uppercase text-[#2B2118] focus:border-[#2B2118] focus:outline-none"
         />
         {allowTransparent && value !== null && (
           <button
             type="button"
             onClick={() => onChange(null)}
-            className="hud-key h-7 rounded-[2px] px-1.5 text-[11px] font-bold"
+            className="hud-key h-8 shrink-0 rounded-[2px] px-2 text-[11px] font-bold"
             title={`Clear ${label}`}
           >
             None

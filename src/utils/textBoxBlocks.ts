@@ -456,7 +456,7 @@ export function deleteCompletedTextBoxChecks(
 
   if (kept.length === 0) {
     return {
-      text: ' ',
+      text: '',
       blocks: [createDefaultTextBoxBlock()],
       runs: [],
     };

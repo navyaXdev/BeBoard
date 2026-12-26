@@ -8,11 +8,21 @@ import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useLayerHistoryStore } from '../../store/useLayerHistoryStore';
+import { useIsMultiSelected } from '../../store/useMultiSelectionStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
 import { useShapesStore } from '../../store/useShapesStore';
 import { useViewerStore } from '../../store/useViewerStore';
+import {
+  FLOATING_TOOLBAR_Z_INDEX_RANGE,
+  useIsAnyDialogOpen,
+} from '../../utils/floatingToolbar';
+import {
+  isCtrlMultiSelectClick,
+  toggleMultiSelectBoardObject,
+} from '../../utils/multiSelection';
+import { tryStartBoardGroupDrag } from '../../utils/groupDragController';
 import { canInteractWithNoteBody } from '../../utils/inputPriority';
 import { projectItemScreenRect } from '../../utils/viewerMath';
 import {
@@ -88,6 +98,7 @@ export function StickyNote({
   onEdit,
   onDelete,
 }: StickyNoteProps) {
+  const camera = useThree((s) => s.camera);
   const gl = useThree((s) => s.gl);
   const raycaster = useThree((s) => s.raycaster);
   const controls = useThree((s) => s.controls) as { enabled?: boolean } | null;
@@ -96,9 +107,12 @@ export function StickyNote({
   const toggleNoteCheck = useNotesStore((s) => s.toggleNoteCheck);
   const zoomToNote = useCameraStore((s) => s.zoomToNote);
   const isViewerOpen = useViewerStore((s) => s.activeViewer !== null);
+  const isAnyDialogOpen = useIsAnyDialogOpen();
   const isLayerHovered = useLayerHistoryStore(
     (s) => s.hoveredLayerItem?.kind === 'note' && s.hoveredLayerItem.id === note.id
   );
+  const isMultiSelected = useIsMultiSelected('note', note.id);
+  const hasSelectionOutline = isSelected || isMultiSelected;
 
   const { width, height } = getNoteDimensions(note.noteSize);
 
@@ -340,6 +354,11 @@ export function StickyNote({
 
     e.stopPropagation();
 
+    if (!isEditing && isCtrlMultiSelectClick(e)) {
+      toggleMultiSelectBoardObject('note', note.id);
+      return;
+    }
+
     // Mark clicks landing on the note being edited so outside-click detection treats the note itself as INSIDE
     if (isEditing) {
       (e.nativeEvent as PointerEvent & { __beboardEditingNote?: boolean }).__beboardEditingNote =
@@ -353,6 +372,21 @@ export function StickyNote({
     if (raycaster.ray.intersectPlane(BOARD_FRONT_PLANE, hitPoint)) {
       offsetX = note.x - hitPoint.x;
       offsetY = note.y - hitPoint.y;
+
+      if (
+        !isEditing &&
+        tryStartBoardGroupDrag({
+          kind: 'note',
+          id: note.id,
+          worldX: hitPoint.x,
+          worldY: hitPoint.y,
+          domElement: gl.domElement,
+          camera,
+          pointerId: e.pointerId,
+        })
+      ) {
+        return;
+      }
 
       if (!isEditing && checkboxHitZones.length > 0) {
         const localPt = worldPointToNoteLocal(
@@ -465,6 +499,7 @@ export function StickyNote({
 
   const handleDoubleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
+    if (e.ctrlKey || e.metaKey) return;
     checkboxTapController.cancelAndEdit();
   };
 
@@ -497,6 +532,7 @@ export function StickyNote({
         renderOrder={baseRenderOrder + 2}
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUp}
+        onClick={(e) => e.stopPropagation()}
         onDoubleClick={handleDoubleClick}
       >
         <meshStandardMaterial
@@ -519,8 +555,8 @@ export function StickyNote({
         </mesh>
       </group>
 
-      {/* Brass outline while selected, actively being edited, or hovered in Layers Panel */}
-      {(isSelected || isEditing || isLayerHovered) && !isViewerOpen && (
+      {/* Brass outline while selected, multi-selected, actively being edited, or hovered in Layers Panel */}
+      {(hasSelectionOutline || isEditing || isLayerHovered) && !isViewerOpen && (
         <lineSegments
           geometry={outlineGeom}
           position={[0, 0, 0.012]}
@@ -528,22 +564,24 @@ export function StickyNote({
           raycast={() => {}}
         >
           <lineBasicMaterial
-            color={isSelected || isEditing ? '#C9A46A' : '#EAD9B0'}
-            transparent={!(isSelected || isEditing)}
-            opacity={isSelected || isEditing ? 1 : 0.85}
+            color={hasSelectionOutline || isEditing ? '#C9A46A' : '#EAD9B0'}
+            transparent={!(hasSelectionOutline || isEditing)}
+            opacity={hasSelectionOutline || isEditing ? 1 : 0.85}
           />
         </lineSegments>
       )}
 
-      {isSelected && !isEditing && !isViewerOpen && (
+      {isSelected && !isEditing && !isViewerOpen && !isAnyDialogOpen && (
         <Html
           position={[width / 2 - 0.06, height / 2 + 0.18, 0.08]}
           center
+          zIndexRange={FLOATING_TOOLBAR_Z_INDEX_RANGE}
           style={{ pointerEvents: 'auto' }}
         >
           <div
+            data-beboard-item-toolbar="true"
             onPointerDown={(e) => e.stopPropagation()}
-            className="flex items-center gap-1 rounded-[3px] border border-[#2B2118] bg-[#D8C49A] px-1.5 py-1 shadow-[0_3px_10px_rgba(0,0,0,0.45)]"
+            className="flex w-max max-w-[calc(100vw-16px)] flex-wrap items-center justify-center gap-1 rounded-[3px] border border-[#2B2118] bg-[#D8C49A] px-1.5 py-1 shadow-[0_3px_10px_rgba(0,0,0,0.45)]"
           >
               <button
               type="button"

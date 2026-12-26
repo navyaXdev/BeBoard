@@ -4,6 +4,7 @@ import { type ThreeEvent, useThree } from '@react-three/fiber';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useLayerHistoryStore } from '../../store/useLayerHistoryStore';
+import { useIsMultiSelected, useMultiSelectionStore } from '../../store/useMultiSelectionStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
 import { useShapesStore } from '../../store/useShapesStore';
@@ -22,6 +23,11 @@ import {
 } from '../../utils/boardTextBoxTextures';
 import { canInteractWithTextBoxBody } from '../../utils/inputPriority';
 import { clearOtherLayerSelections, layerSlot, makeLayerKey } from '../../utils/layerOrder';
+import {
+  isCtrlMultiSelectClick,
+  toggleMultiSelectBoardObject,
+} from '../../utils/multiSelection';
+import { tryStartBoardGroupDrag } from '../../utils/groupDragController';
 import { computeTextBoxCheckboxRects } from '../../utils/textBoxBounds';
 import { useBoardLayerRanks } from '../../utils/useLayerRanks';
 import { compareBoardItemsByZ } from '../../utils/zOrder';
@@ -68,6 +74,8 @@ const SingleBoardTextBox = memo(function SingleBoardTextBox({
   const isLayerHovered = useLayerHistoryStore(
     (s) => s.hoveredLayerItem?.kind === 'textbox' && s.hoveredLayerItem.id === box.id
   );
+  const isMultiSelected = useIsMultiSelected('textbox', box.id);
+  const hasSelectionOutline = isSelected || isMultiSelected;
   const materialRef = useRef<THREE.MeshBasicMaterial>(null);
   const { camera, gl, raycaster } = useThree();
   const dragCleanupRef = useRef<(() => void) | null>(null);
@@ -221,6 +229,26 @@ const SingleBoardTextBox = memo(function SingleBoardTextBox({
     );
 
     if (!hitCheck) {
+      if (isCtrlMultiSelectClick(e)) {
+        toggleMultiSelectBoardObject('textbox', box.id);
+        return;
+      }
+      if (raycaster.ray.intersectPlane(BOARD_PLANE, hitVec)) {
+        if (
+          tryStartBoardGroupDrag({
+            kind: 'textbox',
+            id: box.id,
+            worldX: hitVec.x,
+            worldY: hitVec.y,
+            domElement: gl.domElement,
+            camera,
+            pointerId: e.pointerId,
+          })
+        ) {
+          return;
+        }
+      }
+      useMultiSelectionStore.getState().clearMultiSelection();
       clearOtherLayerSelections('textbox');
       useRopesStore.getState().selectRope(null);
 
@@ -300,6 +328,7 @@ const SingleBoardTextBox = memo(function SingleBoardTextBox({
 
   const handleDoubleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
+    if (e.ctrlKey || e.metaKey) return;
     if (useViewerStore.getState().activeViewer !== null) return;
     if (useRopesStore.getState().ropeMode) return;
     if (checkTimerRef.current !== null) {
@@ -319,6 +348,7 @@ const SingleBoardTextBox = memo(function SingleBoardTextBox({
           scale={[box.width, box.height, 1]}
           renderOrder={baseRenderOrder + 2}
           onPointerDown={handlePointerDown}
+          onClick={(e) => e.stopPropagation()}
           onDoubleClick={handleDoubleClick}
         >
           <meshBasicMaterial
@@ -337,8 +367,8 @@ const SingleBoardTextBox = memo(function SingleBoardTextBox({
         </mesh>
       )}
 
-      {/* Subtle brass guide while selected, editing, or hovered in Layers Panel */}
-      {(isSelected || isEditing || isLayerHovered) && !isViewerOpen && (
+      {/* Subtle brass guide while selected, multi-selected, editing, or hovered in Layers Panel */}
+      {(hasSelectionOutline || isEditing || isLayerHovered) && !isViewerOpen && (
         <lineSegments
           geometry={SHARED_OUTLINE_GEOM}
           scale={[box.width, box.height, 1]}
@@ -347,9 +377,9 @@ const SingleBoardTextBox = memo(function SingleBoardTextBox({
           raycast={() => {}}
         >
           <lineBasicMaterial
-            color={isSelected || isEditing ? '#C9A46A' : '#EAD9B0'}
+            color={hasSelectionOutline || isEditing ? '#C9A46A' : '#EAD9B0'}
             transparent
-            opacity={isEditing ? 0.85 : isSelected ? 0.72 : 0.82}
+            opacity={isEditing ? 0.85 : hasSelectionOutline ? 0.72 : 0.82}
           />
         </lineSegments>
       )}

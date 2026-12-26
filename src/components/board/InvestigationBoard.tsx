@@ -17,11 +17,13 @@ import { DrawingsLayer } from './DrawingsLayer';
 import { useArrowsStore } from '../../store/useArrowsStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useDrawingsStore } from '../../store/useDrawingsStore';
+import { useMultiSelectionStore } from '../../store/useMultiSelectionStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
 import { useShapesStore } from '../../store/useShapesStore';
 import { useTextBoxesStore } from '../../store/useTextBoxesStore';
+import { selectTabTargetItem } from '../../utils/selectionConsistency';
 
 export function InvestigationBoard() {
   const clearSelection = useNotesStore((s) => s.clearSelection);
@@ -29,12 +31,9 @@ export function InvestigationBoard() {
   const clearDocumentSelection = useDocumentsStore((s) => s.clearDocumentSelection);
   const photos = usePhotosStore((s) => s.photos);
   const selectedPhotoId = usePhotosStore((s) => s.selectedPhotoId);
-  const selectPhoto = usePhotosStore((s) => s.selectPhoto);
-  const selectNote = useNotesStore((s) => s.selectNote);
   const pinnedDocs = useDocumentsStore((s) => s.pinnedDocs);
   const docFiles = useDocumentsStore((s) => s.files);
   const selectedDocumentId = useDocumentsStore((s) => s.selectedDocumentId);
-  const selectDocument = useDocumentsStore((s) => s.selectDocument);
 
   return (
     <div className="relative h-full w-full">
@@ -48,7 +47,8 @@ export function InvestigationBoard() {
           toneMapping: THREE.ACESFilmicToneMapping,
           toneMappingExposure: 1.05,
         }}
-        onPointerMissed={() => {
+        onPointerMissed={(e) => {
+          if (e.ctrlKey || e.metaKey) return;
           clearSelection();
           clearPhotoSelection();
           clearDocumentSelection();
@@ -56,6 +56,7 @@ export function InvestigationBoard() {
           useShapesStore.getState().clearShapeSelection();
           useArrowsStore.getState().clearArrowSelection();
           useDrawingsStore.getState().clearStrokeSelection();
+          useMultiSelectionStore.getState().clearMultiSelection();
           const ropesState = useRopesStore.getState();
           ropesState.selectRope(null);
           if (ropesState.ropeMode && ropesState.pendingFrom) {
@@ -98,22 +99,8 @@ export function InvestigationBoard() {
                 type="button"
                 aria-label={label}
                 aria-pressed={active}
-                onFocus={() => {
-                  selectNote(null);
-                  clearDocumentSelection();
-                  useTextBoxesStore.getState().selectTextBox(null);
-          useShapesStore.getState().clearShapeSelection();
-                  useRopesStore.getState().selectRope(null);
-                  selectPhoto(photo.id);
-                }}
-                onClick={() => {
-                  selectNote(null);
-                  clearDocumentSelection();
-                  useTextBoxesStore.getState().selectTextBox(null);
-          useShapesStore.getState().clearShapeSelection();
-                  useRopesStore.getState().selectRope(null);
-                  selectPhoto(photo.id);
-                }}
+                onFocus={() => selectTabTargetItem('photo', photo.id)}
+                onClick={() => selectTabTargetItem('photo', photo.id)}
                 className="pointer-events-auto sr-only focus:not-sr-only focus:rounded-[3px] focus:border-2 focus:border-[#2B2118] focus:bg-[#D8C49A] focus:px-2.5 focus:py-1 focus:font-hud-data focus:text-xs focus:font-bold focus:text-[#2B2118] focus:shadow-[0_4px_10px_rgba(0,0,0,0.5)]"
               >
                 {label}
@@ -140,22 +127,8 @@ export function InvestigationBoard() {
                 type="button"
                 aria-label={label}
                 aria-pressed={active}
-                onFocus={() => {
-                  selectNote(null);
-                  selectPhoto(null);
-                  useTextBoxesStore.getState().selectTextBox(null);
-          useShapesStore.getState().clearShapeSelection();
-                  useRopesStore.getState().selectRope(null);
-                  selectDocument(stack.id);
-                }}
-                onClick={() => {
-                  selectNote(null);
-                  selectPhoto(null);
-                  useTextBoxesStore.getState().selectTextBox(null);
-          useShapesStore.getState().clearShapeSelection();
-                  useRopesStore.getState().selectRope(null);
-                  selectDocument(stack.id);
-                }}
+                onFocus={() => selectTabTargetItem('document', stack.id)}
+                onClick={() => selectTabTargetItem('document', stack.id)}
                 className="pointer-events-auto sr-only focus:not-sr-only focus:rounded-[3px] focus:border-2 focus:border-[#2B2118] focus:bg-[#D8C49A] focus:px-2.5 focus:py-1 focus:font-hud-data focus:text-xs focus:font-bold focus:text-[#2B2118] focus:shadow-[0_4px_10px_rgba(0,0,0,0.5)]"
               >
                 {label}

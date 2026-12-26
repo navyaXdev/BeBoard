@@ -897,6 +897,10 @@ interface ArrowsStoreState {
   undo: () => boolean;
   redo: () => boolean;
   renormalizeZIndices: (idMap: Map<string, number>) => boolean;
+  applyArrowsBatch: (
+    arrows: ReadonlyArray<BoardArrow>,
+    options?: { persist?: boolean; syncBranches?: boolean }
+  ) => boolean;
   hydrateFromStorage: () => void;
 }
 
@@ -2318,6 +2322,17 @@ export const useArrowsStore = create<ArrowsStoreState>((set, get) => ({
     if (!changed) return true;
     const ok = saveArrowsToStorage(nextArrows);
     if (!ok) return false;
+    set({ arrows: nextArrows });
+    return true;
+  },
+
+  applyArrowsBatch: (arrows, options) => {
+    const cloned = cloneArrows(arrows);
+    const nextArrows =
+      options?.syncBranches === false ? cloned : syncAllBranchRoots(cloned);
+    if (options?.persist !== false) {
+      if (!saveArrowsToStorage(nextArrows)) return false;
+    }
     set({ arrows: nextArrows });
     return true;
   },

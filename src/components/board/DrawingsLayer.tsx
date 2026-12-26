@@ -4,6 +4,7 @@ import { type ThreeEvent, useThree } from '@react-three/fiber';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useDrawingsStore } from '../../store/useDrawingsStore';
 import { useLayerHistoryStore } from '../../store/useLayerHistoryStore';
+import { useIsMultiSelected, useMultiSelectionStore } from '../../store/useMultiSelectionStore';
 import { useRopesStore } from '../../store/useRopesStore';
 import { useViewerStore } from '../../store/useViewerStore';
 import { getBoardDimensions } from '../../types/board';
@@ -20,6 +21,12 @@ import {
   layerSlot,
   makeLayerKey,
 } from '../../utils/layerOrder';
+import {
+  isCtrlMultiSelectClick,
+  selectSingleBoardObject,
+  toggleMultiSelectBoardObject,
+} from '../../utils/multiSelection';
+import { tryStartBoardGroupDrag } from '../../utils/groupDragController';
 import {
   buildStaticStrokeGeometry,
   clampPointToBoardBounds,
@@ -92,10 +99,12 @@ const CommittedStrokeMesh = memo(function CommittedStrokeMesh({
     };
   }, [matEntry.key]);
 
+  const isMultiSelected = useIsMultiSelected('annotation', stroke.id);
+  const hasSelectionOutline = isSelected || isMultiSelected;
   const slot = layerSlot(stackRank, 'annotation', totalLayerCount);
 
   const outlineGeom = useMemo(() => {
-    if (!isSelected && !isHovered) return null;
+    if (!hasSelectionOutline && !isHovered) return null;
     const bb = getStrokeBoundingBox(stroke);
     const pad = 0.05;
     return new THREE.BufferGeometry().setFromPoints([
@@ -105,7 +114,7 @@ const CommittedStrokeMesh = memo(function CommittedStrokeMesh({
       new THREE.Vector3(bb.minX - pad, bb.maxY + pad, 0),
       new THREE.Vector3(bb.minX - pad, bb.minY - pad, 0),
     ]);
-  }, [isSelected, isHovered, stroke]);
+  }, [hasSelectionOutline, isHovered, stroke]);
 
   useEffect(() => {
     return () => {
@@ -124,7 +133,20 @@ const CommittedStrokeMesh = memo(function CommittedStrokeMesh({
           if (!selectable) return;
           if (e.button !== 0 && e.pointerType === 'mouse') return;
           e.stopPropagation();
+          if (isCtrlMultiSelectClick(e)) {
+            toggleMultiSelectBoardObject('annotation', stroke.id);
+            return;
+          }
           onStartStrokeDrag(stroke.id, e.point.x, e.point.y);
+        }}
+        onClick={(e) => {
+          if (selectable) e.stopPropagation();
+        }}
+        onDoubleClick={(e) => {
+          if (!selectable) return;
+          e.stopPropagation();
+          if (e.ctrlKey || e.metaKey) return;
+          selectSingleBoardObject('annotation', stroke.id);
         }}
         onPointerEnter={() => {
           if (selectable) document.body.style.cursor = 'grab';
@@ -146,9 +168,9 @@ const CommittedStrokeMesh = memo(function CommittedStrokeMesh({
           raycast={() => {}}
         >
           <lineBasicMaterial
-            color={isSelected ? '#E6B84C' : '#EFE29C'}
+            color={hasSelectionOutline ? '#E6B84C' : '#EFE29C'}
             transparent
-            opacity={isSelected ? 0.95 : 0.72}
+            opacity={hasSelectionOutline ? 0.95 : 0.72}
             depthTest={false}
           />
         </lineLoop>
@@ -505,13 +527,26 @@ export function DrawingsLayer() {
 
   const handleStartStrokeDrag = useCallback(
     (strokeId: string, grabX: number, grabY: number) => {
+      if (
+        tryStartBoardGroupDrag({
+          kind: 'annotation',
+          id: strokeId,
+          worldX: grabX,
+          worldY: grabY,
+          domElement: gl.domElement,
+          camera,
+        })
+      ) {
+        return;
+      }
+      useMultiSelectionStore.getState().clearMultiSelection();
       document.body.style.cursor = 'grabbing';
       wholeDragRef.current = { grabX, grabY };
       clearOtherLayerSelections('annotation');
       useRopesStore.getState().selectRope(null);
       startStrokeDrag(strokeId);
     },
-    [startStrokeDrag]
+    [startStrokeDrag, gl, camera]
   );
 
   const captureOverlayActive =

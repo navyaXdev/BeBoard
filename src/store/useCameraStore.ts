@@ -45,7 +45,9 @@ interface CameraStoreState {
   isViewsOpen: boolean;
 
   getBoardCenterPoint: (() => { x: number; y: number } | null) | null;
-  projectWorldToScreen: ((x: number, y: number) => { x: number; y: number } | null) | null;
+  projectWorldToScreen:
+    | ((x: number, y: number, z?: number) => { x: number; y: number } | null)
+    | null;
 
   selectPreset: (preset: CameraPresetId) => void;
   clearRequestedPreset: () => void;
@@ -64,7 +66,9 @@ interface CameraStoreState {
   toggleViewsOpen: () => void;
   registerCameraProjectors: (
     getCenter: (() => { x: number; y: number } | null) | null,
-    project: ((x: number, y: number) => { x: number; y: number } | null) | null
+    project:
+      | ((x: number, y: number, z?: number) => { x: number; y: number } | null)
+      | null
   ) => void;
 }
 

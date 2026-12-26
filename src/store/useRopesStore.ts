@@ -165,6 +165,10 @@ interface RopesStoreState {
     docsParsedOk?: boolean,
     itemExistsFn?: (kind: ConnectableKind, id: string) => boolean
   ) => number;
+  applyRopesBatch: (
+    ropes: ReadonlyArray<Rope>,
+    options?: { persist?: boolean }
+  ) => boolean;
   hydrateRopes: () => void;
 }
 
@@ -455,6 +459,15 @@ export const useRopesStore = create<RopesStoreState>((set, get) => ({
           : editingLabelRopeId,
     });
     return removedIds.size;
+  },
+
+  applyRopesBatch: (ropes, options) => {
+    const nextRopes = ropes.map((r) => ({ ...r }));
+    if (options?.persist !== false) {
+      if (!saveRopesToStorage(nextRopes)) return false;
+    }
+    set({ ropes: nextRopes });
+    return true;
   },
 
   hydrateRopes: () => {

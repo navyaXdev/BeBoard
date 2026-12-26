@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useThree } from '@react-three/fiber';
 import { useBoardStore } from '../../store/useBoardStore';
+import { useMultiSelectionStore } from '../../store/useMultiSelectionStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
@@ -145,6 +146,7 @@ export function PhotosLayer() {
   const handleStartDrag = useCallback(
     (photoId: string, grabOffsetX: number, grabOffsetY: number) => {
       grabOffsetRef.current = { x: grabOffsetX, y: grabOffsetY };
+      useMultiSelectionStore.getState().clearMultiSelection();
       clearOtherLayerSelections('photo');
       useRopesStore.getState().selectRope(null);
       startPhotoDrag(photoId);

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useDrawingsStore } from '../../store/useDrawingsStore';
+import { deleteBoardSelection } from '../../utils/groupOperations';
 import { useViewerStore } from '../../store/useViewerStore';
 import {
   DRAWING_COLOR_SWATCHES,
@@ -57,7 +58,6 @@ export function DrawingPanel() {
   const setEraserThickness = useDrawingsStore((s) => s.setEraserThickness);
   const updateSelectedStroke = useDrawingsStore((s) => s.updateSelectedStroke);
   const duplicateStroke = useDrawingsStore((s) => s.duplicateStroke);
-  const deleteStroke = useDrawingsStore((s) => s.deleteStroke);
   const undo = useDrawingsStore((s) => s.undo);
   const redo = useDrawingsStore((s) => s.redo);
   const bounds = useBoardStore((s) => s.bounds);
@@ -177,11 +177,16 @@ export function DrawingPanel() {
   const strokeWidthPx = Math.max(2, Math.min(26, Math.round(activeSettings.thickness * 70)));
   const eraserPreviewPx = computeEraserPreviewDiameterPx(eraserThickness, 8, 84);
   const showEraserControls = interactionMode === 'eraser' && !selectedStroke;
+  const hasModeHintPill = interactionMode !== 'select';
 
   return (
     <aside
       aria-label="Drawing toolbar and properties"
-      className="fixed left-3 top-[102px] sm:left-4 sm:top-[108px] z-30 flex w-[min(21.5rem,calc(100vw-24px))] max-h-[calc(100vh-196px)] min-[1366px]:max-h-[calc(100vh-340px)] min-[1680px]:max-h-[calc(100vh-204px)] flex-col"
+      className={`fixed left-3 top-[102px] sm:left-4 sm:top-[108px] z-30 flex w-[min(21.5rem,calc(100vw-24px))] flex-col ${
+        hasModeHintPill
+          ? 'max-h-[calc(100dvh-268px)] min-[1040px]:max-h-[calc(100dvh-248px)]'
+          : 'max-h-[calc(100dvh-232px)] min-[1040px]:max-h-[calc(100dvh-212px)]'
+      }`}
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="hud-paper-sheet hud-paper-curl flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-[4px] p-3.5">
@@ -262,7 +267,7 @@ export function DrawingPanel() {
         </div>
 
         {/* Scrollable Properties Body */}
-        <div className="relative z-10 mt-3 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-0.5 pr-1 font-hud-data text-xs text-[#2B2118]">
+        <div className="hud-thin-scroll relative z-10 mt-3 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden overscroll-contain pb-1 pr-1 font-hud-data text-xs text-[#2B2118]">
           {statusMessage && (
             <p className="rounded-[2px] border border-[#8E2F25] bg-[#F5D6CE] px-2.5 py-1.5 text-[11px] font-bold leading-snug text-[#5A1B15]">
               {statusMessage}
@@ -593,7 +598,7 @@ export function DrawingPanel() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => deleteStroke(selectedStroke.id)}
+                  onClick={() => deleteBoardSelection([{ kind: 'annotation', id: selectedStroke.id }])}
                   className="hud-key flex h-7 flex-1 items-center justify-center gap-1 rounded-[2px] px-2 text-[11px] font-bold text-[#8E2F25]"
                 >
                   <Trash2 className="h-3 w-3" />

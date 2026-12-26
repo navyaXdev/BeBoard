@@ -218,9 +218,11 @@ export function Toolbar() {
   const toggleRopeMode = useRopesStore((s) => s.toggleRopeMode);
   const setRopeMode = useRopesStore((s) => s.setRopeMode);
   const isShapesPopoverOpen = useShapesStore((s) => s.isShapesPopoverOpen);
+  const isShapeSelected = useShapesStore((s) => s.selectedShapeId !== null);
   const toggleShapesPopover = useShapesStore((s) => s.toggleShapesPopover);
   const setShapesPopoverOpen = useShapesStore((s) => s.setShapesPopoverOpen);
   const isArrowsPopoverOpen = useArrowsStore((s) => s.isArrowsPopoverOpen);
+  const isArrowSelected = useArrowsStore((s) => s.selectedArrowId !== null);
   const toggleArrowsPopover = useArrowsStore((s) => s.toggleArrowsPopover);
   const setArrowsPopoverOpen = useArrowsStore((s) => s.setArrowsPopoverOpen);
   const arrowInteractionMode = useArrowsStore((s) => s.interactionMode);
@@ -233,6 +235,14 @@ export function Toolbar() {
   const setDrawMode = useDrawingsStore((s) => s.setInteractionMode);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const [controlsCollapsed, setControlsCollapsed] = useState(false);
+
+  const hasBottomModeHint =
+    ropeMode ||
+    arrowInteractionMode === 'create' ||
+    arrowInteractionMode === 'add-branch' ||
+    arrowInteractionMode === 'add-point' ||
+    arrowInteractionMode === 'delete-point' ||
+    (isDrawOpen && drawInteractionMode !== 'select');
 
   const handleOpenDocuments = () => {
     setRopeMode(false);
@@ -377,8 +387,13 @@ export function Toolbar() {
         </div>
       </div>
 
-      {/* Bottom-left Field Controls aged manila paper note (1366px+ only, collapsible for tight screens) */}
-      <div className="pointer-events-none fixed bottom-[92px] min-[1680px]:bottom-[20px] left-[12px] z-20 hidden min-[1366px]:block">
+      {/* Bottom-left Field Controls aged manila paper note (1366px+ only; always clear above toolbar deck & mode hint pill; yields while any left-edge inspector/panel is open) */}
+      {!(isShapeSelected || isArrowSelected || isDrawOpen) && (
+      <div
+        className={`pointer-events-none fixed left-[12px] z-20 hidden min-[1366px]:block ${
+          hasBottomModeHint ? 'bottom-[142px]' : 'bottom-[104px]'
+        }`}
+      >
         <div className="hud-paper-sheet hud-paper-curl pointer-events-auto relative rounded-[4px] px-3 py-2">
           <span
             aria-hidden="true"
@@ -475,6 +490,7 @@ export function Toolbar() {
           )}
         </div>
       </div>
+      )}
 
       {/* Edge-safe floating tooltip positioned 12px above the deck */}
       <EdgeSafeTooltip tooltip={isViewsOpen || isShapesPopoverOpen || isArrowsPopoverOpen ? null : activeTooltip} deckRef={deckRef} />
@@ -489,7 +505,7 @@ export function Toolbar() {
         <nav
           ref={deckRef}
           aria-label="Detective board controls"
-          className="hud-paper-sheet hud-paper-curl pointer-events-auto relative flex flex-wrap items-center justify-center gap-[6px] rounded-[4px] px-[12px] py-[8px] min-[1040px]:flex-nowrap min-[1040px]:gap-0 min-[1040px]:px-[20px] min-[1040px]:py-[12px]"
+          className="hud-paper-sheet hud-paper-curl pointer-events-auto relative flex flex-wrap items-center justify-center gap-[5px] rounded-[4px] px-[10px] py-[8px] min-[1040px]:flex-nowrap min-[1040px]:gap-0 min-[1040px]:px-[20px] min-[1040px]:py-[12px]"
         >
           {/* Thin dashed dark-brown inner stitch line inside deck padding + brass corner rivets */}
           <span

@@ -8,6 +8,7 @@ import {
 import { useBoardStore } from '../../store/useBoardStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useLayerHistoryStore } from '../../store/useLayerHistoryStore';
+import { useIsMultiSelected, useMultiSelectionStore } from '../../store/useMultiSelectionStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
 import { useShapesStore } from '../../store/useShapesStore';
@@ -28,6 +29,12 @@ import {
   canInteractWithArrowNode,
 } from '../../utils/inputPriority';
 import { clearOtherLayerSelections, layerSlot } from '../../utils/layerOrder';
+import {
+  isCtrlMultiSelectClick,
+  selectSingleBoardObject,
+  toggleMultiSelectBoardObject,
+} from '../../utils/multiSelection';
+import { tryStartBoardGroupDrag } from '../../utils/groupDragController';
 
 const SHARED_NODE_GEOM = new THREE.CircleGeometry(0.085, 18);
 const SHARED_NODE_RING_GEOM = new THREE.RingGeometry(0.09, 0.125, 20);
@@ -56,7 +63,7 @@ export function BoardArrowMesh({
   onStartWholeDrag,
   onStartNodeEdit,
 }: BoardArrowMeshProps) {
-  const { camera, raycaster } = useThree();
+  const { camera, gl, raycaster } = useThree();
   const hitPoint = useMemo(() => new THREE.Vector3(), []);
   const handleContainerRef = useRef<THREE.Group>(null);
   const handleAnchorPos = useMemo(() => new THREE.Vector3(), []);
@@ -69,6 +76,8 @@ export function BoardArrowMesh({
   const isLayerHovered = useLayerHistoryStore(
     (s) => s.hoveredLayerItem?.kind === 'arrow' && s.hoveredLayerItem.id === arrow.id
   );
+  const isMultiSelected = useIsMultiSelected('arrow', arrow.id);
+  const hasSelectionOutline = isSelected || isMultiSelected;
 
   const slot = layerSlot(stackRank, 'arrow', totalLayerCount);
   const arrowZ = slot.z;
@@ -228,10 +237,27 @@ export function BoardArrowMesh({
     }
 
     e.stopPropagation();
+    if (isCtrlMultiSelectClick(e)) {
+      toggleMultiSelectBoardObject('arrow', arrow.id);
+      return;
+    }
+    if (!raycaster.ray.intersectPlane(BOARD_PLANE, hitPoint)) return;
+    if (
+      tryStartBoardGroupDrag({
+        kind: 'arrow',
+        id: arrow.id,
+        worldX: hitPoint.x,
+        worldY: hitPoint.y,
+        domElement: gl.domElement,
+        camera,
+        pointerId: e.pointerId,
+      })
+    ) {
+      return;
+    }
+    useMultiSelectionStore.getState().clearMultiSelection();
     clearOtherLayerSelections('arrow');
     useRopesStore.getState().selectRope(null);
-
-    if (!raycaster.ray.intersectPlane(BOARD_PLANE, hitPoint)) return;
 
     // Add-Point mode on selected arrow inserts a point right where clicked and begins dragging it
     if (isSelected && interactionMode === 'add-point' && !arrow.locked) {
@@ -269,6 +295,11 @@ export function BoardArrowMesh({
     }
 
     e.stopPropagation();
+    if (isCtrlMultiSelectClick(e)) {
+      toggleMultiSelectBoardObject('arrow', arrow.id);
+      return;
+    }
+    useMultiSelectionStore.getState().clearMultiSelection();
     clearOtherLayerSelections('arrow');
     useRopesStore.getState().selectRope(null);
 
@@ -288,6 +319,14 @@ export function BoardArrowMesh({
           geometry={built.hitGeom}
           renderOrder={baseRenderOrder + 1}
           onPointerDown={handleBodyPointerDown}
+          onClick={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            if (e.ctrlKey || e.metaKey) return;
+            if (useViewerStore.getState().activeViewer !== null) return;
+            if (useRopesStore.getState().ropeMode) return;
+            selectSingleBoardObject('arrow', arrow.id);
+          }}
         >
           <meshBasicMaterial
             transparent
@@ -298,8 +337,8 @@ export function BoardArrowMesh({
         </mesh>
       )}
 
-      {/* Selection or Layers-hover outer halo ribbon behind shaft (continuous across bends) */}
-      {(isSelected || isLayerHovered) && !isViewerOpen && built.highlightGeom && (
+      {/* Selection, multi-selection, or Layers-hover outer halo ribbon behind shaft (continuous across bends) */}
+      {(hasSelectionOutline || isLayerHovered) && !isViewerOpen && built.highlightGeom && (
         <mesh
           geometry={built.highlightGeom}
           position={[0, 0, 0.0005]}
@@ -308,14 +347,14 @@ export function BoardArrowMesh({
         >
           <meshBasicMaterial
             color={
-              isSelected
+              hasSelectionOutline
                 ? arrow.locked
                   ? '#8E2F25'
                   : '#C9A46A'
                 : '#EAD9B0'
             }
             transparent
-            opacity={isSelected ? 0.52 : 0.4}
+            opacity={hasSelectionOutline ? 0.52 : 0.4}
             depthWrite={false}
             toneMapped={false}
             side={THREE.DoubleSide}

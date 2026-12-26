@@ -357,6 +357,10 @@ interface TextBoxesStoreState {
   selectedTextBoxId: string | null;
   editingTextBoxId: string | null;
   editingDraftBefore: BoardTextBox[] | null;
+  editingDraftSaved: BoardTextBox[] | null;
+  editingPastBefore: BoardTextBox[][] | null;
+  editingFutureBefore: BoardTextBox[][] | null;
+  editingHadMidCommit: boolean;
   editingIsNew: boolean;
 
   draggingTextBoxId: string | null;
@@ -461,6 +465,10 @@ interface TextBoxesStoreState {
   redo: () => boolean;
   clearStatusMessage: () => void;
   renormalizeZIndices: (map: Map<string, number>) => boolean;
+  applyTextBoxesBatch: (
+    textBoxes: ReadonlyArray<BoardTextBox>,
+    options?: { persist?: boolean }
+  ) => boolean;
   hydrateFromStorage: () => void;
 }
 
@@ -491,7 +499,12 @@ function commitBoxUpdateWithHistory(
 
   if (boxesEqual(prevSnapshot, nextBoxes)) return false;
 
-  const nextPast = [...s.past, prevSnapshot].slice(-MAX_TEXTBOX_HISTORY);
+  const isEditingThisBox = s.editingTextBoxId === id;
+  const undoBaseline =
+    isEditingThisBox && !s.editingHadMidCommit && s.editingDraftBefore
+      ? cloneBoxes(s.editingDraftBefore)
+      : prevSnapshot;
+  const nextPast = [...s.past, undoBaseline].slice(-MAX_TEXTBOX_HISTORY);
   // Persist non-empty boxes; keep empty editing draft out of storage until committed
   const toPersist = nextBoxes.filter((b) => b.text.trim().length > 0);
   const saved = saveTextBoxesToStorage(toPersist);
@@ -500,7 +513,8 @@ function commitBoxUpdateWithHistory(
     textBoxes: nextBoxes,
     past: nextPast,
     future: [],
-    editingDraftBefore: s.editingTextBoxId === id ? cloneBoxes(nextBoxes) : s.editingDraftBefore,
+    editingDraftSaved: isEditingThisBox ? cloneBoxes(nextBoxes) : s.editingDraftSaved,
+    editingHadMidCommit: isEditingThisBox ? true : s.editingHadMidCommit,
     statusMessage: saved
       ? null
       : 'Could not save text box: browser storage is full.',
@@ -518,6 +532,10 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
   selectedTextBoxId: null,
   editingTextBoxId: null,
   editingDraftBefore: null,
+  editingDraftSaved: null,
+  editingPastBefore: null,
+  editingFutureBefore: null,
+  editingHadMidCommit: false,
   editingIsNew: false,
 
   draggingTextBoxId: null,
@@ -577,6 +595,10 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
       selectedTextBoxId: created.id,
       editingTextBoxId: created.id,
       editingDraftBefore: beforeSnapshot,
+      editingDraftSaved: cloneBoxes(beforeSnapshot),
+      editingPastBefore: latest.past.map(cloneBoxes),
+      editingFutureBefore: latest.future.map(cloneBoxes),
+      editingHadMidCommit: false,
       editingIsNew: true,
       statusMessage: null,
     });
@@ -612,6 +634,10 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
       selectedTextBoxId: id,
       editingTextBoxId: id,
       editingDraftBefore: beforeSnapshot,
+      editingDraftSaved: cloneBoxes(bumped),
+      editingPastBefore: latest.past.map(cloneBoxes),
+      editingFutureBefore: latest.future.map(cloneBoxes),
+      editingHadMidCommit: false,
       editingIsNew: false,
     });
   },
@@ -665,6 +691,10 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
         set({
           editingTextBoxId: null,
           editingDraftBefore: null,
+          editingDraftSaved: null,
+          editingPastBefore: null,
+          editingFutureBefore: null,
+          editingHadMidCommit: false,
           editingIsNew: false,
         });
       }
@@ -674,6 +704,7 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
     const raw = finalText !== undefined ? finalText : box.text;
     const cleaned = clampTextBoxText(raw);
     const snapshotBefore = s.editingDraftBefore;
+    const lastCommitted = s.editingDraftSaved ?? snapshotBefore;
 
     if (cleaned.trim().length === 0) {
       const filtered = s.textBoxes.filter((b) => b.id !== id);
@@ -681,19 +712,38 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
         const persistedOnly = (snapshotBefore ?? filtered).filter(
           (b) => b.text.trim().length > 0
         );
+        const saved = s.editingHadMidCommit
+          ? saveTextBoxesToStorage(persistedOnly)
+          : true;
         set({
           textBoxes: persistedOnly,
+          past: s.editingHadMidCommit ? s.editingPastBefore ?? s.past : s.past,
+          future: s.editingHadMidCommit ? s.editingFutureBefore ?? s.future : s.future,
           selectedTextBoxId: null,
           editingTextBoxId: null,
           editingDraftBefore: null,
+          editingDraftSaved: null,
+          editingPastBefore: null,
+          editingFutureBefore: null,
+          editingHadMidCommit: false,
           editingIsNew: false,
+          ...(s.editingHadMidCommit
+            ? {
+                statusMessage: saved
+                  ? null
+                  : 'Could not save text box: browser storage is full.',
+              }
+            : {}),
         });
+        if (s.editingHadMidCommit) {
+          emitConnectorObjectDeleted('textbox', id);
+        }
         return false;
       }
 
       const persisted = filtered.filter((b) => b.text.trim().length > 0);
-      const nextPast = snapshotBefore
-        ? [...s.past, snapshotBefore].slice(-MAX_TEXTBOX_HISTORY)
+      const nextPast = lastCommitted
+        ? [...s.past, lastCommitted].slice(-MAX_TEXTBOX_HISTORY)
         : s.past;
       const saved = saveTextBoxesToStorage(persisted);
       set({
@@ -703,6 +753,10 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
         selectedTextBoxId: null,
         editingTextBoxId: null,
         editingDraftBefore: null,
+        editingDraftSaved: null,
+        editingPastBefore: null,
+        editingFutureBefore: null,
+        editingHadMidCommit: false,
         editingIsNew: false,
         statusMessage: saved
           ? null
@@ -759,13 +813,15 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
         : b
     );
 
-    const changed = snapshotBefore ? !boxesEqual(snapshotBefore, nextBoxes) : true;
+    const changed = lastCommitted ? !boxesEqual(lastCommitted, nextBoxes) : true;
     const nextPast =
-      changed && snapshotBefore
-        ? [...s.past, snapshotBefore].slice(-MAX_TEXTBOX_HISTORY)
+      changed && lastCommitted
+        ? [...s.past, lastCommitted].slice(-MAX_TEXTBOX_HISTORY)
         : s.past;
     const nextFuture = changed ? [] : s.future;
-    const saved = saveTextBoxesToStorage(nextBoxes);
+    const saved = changed
+      ? saveTextBoxesToStorage(nextBoxes.filter((b) => b.text.trim().length > 0))
+      : true;
 
     set({
       textBoxes: nextBoxes,
@@ -774,10 +830,18 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
       selectedTextBoxId: null,
       editingTextBoxId: null,
       editingDraftBefore: null,
+      editingDraftSaved: null,
+      editingPastBefore: null,
+      editingFutureBefore: null,
+      editingHadMidCommit: false,
       editingIsNew: false,
-      statusMessage: saved
-        ? null
-        : 'Could not save text box: browser storage is full.',
+      ...(changed
+        ? {
+            statusMessage: saved
+              ? null
+              : 'Could not save text box: browser storage is full.',
+          }
+        : {}),
     });
     emitConnectorObjectChanged('textbox', id);
     return true;
@@ -790,22 +854,55 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
       const cleanedPrev = (s.editingDraftBefore ?? s.textBoxes.filter((b) => b.id !== id)).filter(
         (b) => b.text.trim().length > 0
       );
+      const saved = s.editingHadMidCommit
+        ? saveTextBoxesToStorage(cleanedPrev)
+        : true;
       set({
         textBoxes: cleanedPrev,
+        past: s.editingHadMidCommit ? s.editingPastBefore ?? s.past : s.past,
+        future: s.editingHadMidCommit ? s.editingFutureBefore ?? s.future : s.future,
         selectedTextBoxId: null,
         editingTextBoxId: null,
         editingDraftBefore: null,
+        editingDraftSaved: null,
+        editingPastBefore: null,
+        editingFutureBefore: null,
+        editingHadMidCommit: false,
         editingIsNew: false,
+        ...(s.editingHadMidCommit
+          ? {
+              statusMessage: saved
+                ? null
+                : 'Could not save text box: browser storage is full.',
+            }
+          : {}),
       });
       emitConnectorObjectDeleted('textbox', id);
       return;
     }
+    const restored = s.editingDraftBefore ?? s.textBoxes;
+    const saved = s.editingHadMidCommit
+      ? saveTextBoxesToStorage(restored.filter((b) => b.text.trim().length > 0))
+      : true;
     set({
-      textBoxes: s.editingDraftBefore ?? s.textBoxes,
-      selectedTextBoxId: s.editingDraftBefore?.some((b) => b.id === id) ? id : null,
+      textBoxes: restored,
+      past: s.editingHadMidCommit ? s.editingPastBefore ?? s.past : s.past,
+      future: s.editingHadMidCommit ? s.editingFutureBefore ?? s.future : s.future,
+      selectedTextBoxId: restored.some((b) => b.id === id) ? id : null,
       editingTextBoxId: null,
       editingDraftBefore: null,
+      editingDraftSaved: null,
+      editingPastBefore: null,
+      editingFutureBefore: null,
+      editingHadMidCommit: false,
       editingIsNew: false,
+      ...(s.editingHadMidCommit
+        ? {
+            statusMessage: saved
+              ? null
+              : 'Could not save text box: browser storage is full.',
+          }
+        : {}),
     });
     emitConnectorObjectChanged('textbox', id);
   },
@@ -1155,24 +1252,62 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
   },
 
   clearCompletedCheckboxes: (id) => {
-    return commitBoxUpdateWithHistory(get, set, id, (box) => {
-      const result = deleteCompletedTextBoxChecks(box.text, box.blocks, box.runs, {
-        color: box.color,
-        fontFamily: box.fontFamily,
-        bold: box.bold,
-        italic: box.italic,
-        underline: box.underline,
-        strike: box.strike,
-        fontSize: box.fontSize,
-        textStyle: box.textStyle,
-      });
-      return {
-        ...box,
-        text: result.text,
-        blocks: result.blocks,
-        runs: result.runs,
-      };
+    const s = get();
+    const target = s.textBoxes.find((b) => b.id === id);
+    if (!target) return false;
+
+    const result = deleteCompletedTextBoxChecks(target.text, target.blocks, target.runs, {
+      color: target.color,
+      fontFamily: target.fontFamily,
+      bold: target.bold,
+      italic: target.italic,
+      underline: target.underline,
+      strike: target.strike,
+      fontSize: target.fontSize,
+      textStyle: target.textStyle,
     });
+
+    if (
+      result.text === target.text &&
+      blocksEqual(result.blocks, target.blocks) &&
+      runsEqual(result.runs, target.runs)
+    ) {
+      return false;
+    }
+
+    if (result.text.trim().length === 0) {
+      const prevSnapshot = cloneBoxes(s.textBoxes);
+      const nextBoxes = s.textBoxes.filter((b) => b.id !== id);
+      const nextPast = [...s.past, prevSnapshot].slice(-MAX_TEXTBOX_HISTORY);
+      const toPersist = nextBoxes.filter((b) => b.text.trim().length > 0);
+      const saved = saveTextBoxesToStorage(toPersist);
+      const wasEditing = s.editingTextBoxId === id;
+      set({
+        textBoxes: nextBoxes,
+        past: nextPast,
+        future: [],
+        selectedTextBoxId: s.selectedTextBoxId === id ? null : s.selectedTextBoxId,
+        editingTextBoxId: wasEditing ? null : s.editingTextBoxId,
+        editingDraftBefore: wasEditing ? null : s.editingDraftBefore,
+        editingDraftSaved: wasEditing ? null : s.editingDraftSaved,
+        editingPastBefore: wasEditing ? null : s.editingPastBefore,
+        editingFutureBefore: wasEditing ? null : s.editingFutureBefore,
+        editingHadMidCommit: wasEditing ? false : s.editingHadMidCommit,
+        editingIsNew: wasEditing ? false : s.editingIsNew,
+        statusMessage: saved
+          ? 'Cleared completed items; empty text box removed.'
+          : 'Could not save text box: browser storage is full.',
+      });
+      emitConnectorObjectDeleted('textbox', id);
+      return true;
+    }
+
+    return commitBoxUpdateWithHistory(get, set, id, (box) => ({
+      ...box,
+      text: result.text,
+      blocks: result.blocks,
+      runs: result.runs,
+    }));
   },
 
   applyBlockEdit: (id, nextText, nextBlocks, nextRuns) => {
@@ -1373,7 +1508,9 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
     const changed = snapshot ? !boxesEqual(snapshot, s.textBoxes) : false;
     if (changed && snapshot) {
       const nextPast = [...s.past, snapshot].slice(-MAX_TEXTBOX_HISTORY);
-      const saved = saveTextBoxesToStorage(s.textBoxes);
+      const saved = saveTextBoxesToStorage(
+        s.textBoxes.filter((b) => b.text.trim().length > 0)
+      );
       set({
         past: nextPast,
         future: [],
@@ -1412,15 +1549,22 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
     const prevSnapshot = cloneBoxes(s.textBoxes);
     const nextBoxes = s.textBoxes.filter((b) => b.id !== id);
     const nextPast = [...s.past, prevSnapshot].slice(-MAX_TEXTBOX_HISTORY);
-    const saved = saveTextBoxesToStorage(nextBoxes);
+    const saved = saveTextBoxesToStorage(
+      nextBoxes.filter((b) => b.text.trim().length > 0)
+    );
+    const wasEditing = s.editingTextBoxId === id;
     set({
       textBoxes: nextBoxes,
       past: nextPast,
       future: [],
       selectedTextBoxId: s.selectedTextBoxId === id ? null : s.selectedTextBoxId,
-      editingTextBoxId: s.editingTextBoxId === id ? null : s.editingTextBoxId,
-      editingDraftBefore: s.editingTextBoxId === id ? null : s.editingDraftBefore,
-      editingIsNew: s.editingTextBoxId === id ? false : s.editingIsNew,
+      editingTextBoxId: wasEditing ? null : s.editingTextBoxId,
+      editingDraftBefore: wasEditing ? null : s.editingDraftBefore,
+      editingDraftSaved: wasEditing ? null : s.editingDraftSaved,
+      editingPastBefore: wasEditing ? null : s.editingPastBefore,
+      editingFutureBefore: wasEditing ? null : s.editingFutureBefore,
+      editingHadMidCommit: wasEditing ? false : s.editingHadMidCommit,
+      editingIsNew: wasEditing ? false : s.editingIsNew,
       statusMessage: saved
         ? null
         : 'Could not save text box: browser storage is full.',
@@ -1439,6 +1583,7 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
     const toPersist = prev.filter((b) => b.text.trim().length > 0);
     const saved = saveTextBoxesToStorage(toPersist);
     const idSet = new Set(prev.map((b) => b.id));
+    const keepEditing = Boolean(s.editingTextBoxId && idSet.has(s.editingTextBoxId));
     set({
       textBoxes: cloneBoxes(prev),
       past: nextPast,
@@ -1447,14 +1592,13 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
         s.selectedTextBoxId && idSet.has(s.selectedTextBoxId)
           ? s.selectedTextBoxId
           : null,
-      editingTextBoxId:
-        s.editingTextBoxId && idSet.has(s.editingTextBoxId)
-          ? s.editingTextBoxId
-          : null,
-      editingDraftBefore:
-        s.editingTextBoxId && idSet.has(s.editingTextBoxId)
-          ? cloneBoxes(prev)
-          : null,
+      editingTextBoxId: keepEditing ? s.editingTextBoxId : null,
+      editingDraftBefore: keepEditing ? s.editingDraftBefore : null,
+      editingDraftSaved: keepEditing ? cloneBoxes(prev) : null,
+      editingPastBefore: keepEditing ? s.editingPastBefore : null,
+      editingFutureBefore: keepEditing ? s.editingFutureBefore : null,
+      editingHadMidCommit: keepEditing ? s.editingHadMidCommit : false,
+      editingIsNew: keepEditing ? s.editingIsNew : false,
       statusMessage: saved
         ? null
         : 'Could not save text box: browser storage is full.',
@@ -1473,6 +1617,7 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
     const toPersist = next.filter((b) => b.text.trim().length > 0);
     const saved = saveTextBoxesToStorage(toPersist);
     const idSet = new Set(next.map((b) => b.id));
+    const keepEditing = Boolean(s.editingTextBoxId && idSet.has(s.editingTextBoxId));
     set({
       textBoxes: cloneBoxes(next),
       past: nextPast,
@@ -1481,14 +1626,13 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
         s.selectedTextBoxId && idSet.has(s.selectedTextBoxId)
           ? s.selectedTextBoxId
           : null,
-      editingTextBoxId:
-        s.editingTextBoxId && idSet.has(s.editingTextBoxId)
-          ? s.editingTextBoxId
-          : null,
-      editingDraftBefore:
-        s.editingTextBoxId && idSet.has(s.editingTextBoxId)
-          ? cloneBoxes(next)
-          : null,
+      editingTextBoxId: keepEditing ? s.editingTextBoxId : null,
+      editingDraftBefore: keepEditing ? s.editingDraftBefore : null,
+      editingDraftSaved: keepEditing ? cloneBoxes(next) : null,
+      editingPastBefore: keepEditing ? s.editingPastBefore : null,
+      editingFutureBefore: keepEditing ? s.editingFutureBefore : null,
+      editingHadMidCommit: keepEditing ? s.editingHadMidCommit : false,
+      editingIsNew: keepEditing ? s.editingIsNew : false,
       statusMessage: saved
         ? null
         : 'Could not save text box: browser storage is full.',
@@ -1519,6 +1663,16 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
     return true;
   },
 
+  applyTextBoxesBatch: (textBoxes, options) => {
+    const nextBoxes = cloneBoxes(textBoxes);
+    if (options?.persist !== false) {
+      const toPersist = nextBoxes.filter((b) => b.text.trim().length > 0);
+      if (!saveTextBoxesToStorage(toPersist)) return false;
+    }
+    set({ textBoxes: nextBoxes });
+    return true;
+  },
+
   hydrateFromStorage: () => {
     const loaded = loadTextBoxesFromStorage();
     set({
@@ -1529,9 +1683,14 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
       selectedTextBoxId: null,
       editingTextBoxId: null,
       editingDraftBefore: null,
+      editingDraftSaved: null,
+      editingPastBefore: null,
+      editingFutureBefore: null,
+      editingHadMidCommit: false,
       editingIsNew: false,
       draggingTextBoxId: null,
       dragBeforeSnapshot: null,
+      statusMessage: null,
     });
   },
 }));

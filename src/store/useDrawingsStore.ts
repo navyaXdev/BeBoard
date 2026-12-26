@@ -376,6 +376,10 @@ interface DrawingsStoreState {
   undo: () => boolean;
   redo: () => boolean;
   renormalizeZIndices: (idMap: Map<string, number>) => boolean;
+  applyStrokesBatch: (
+    strokes: ReadonlyArray<DrawingStroke>,
+    options?: { persist?: boolean }
+  ) => boolean;
   hydrateFromStorage: () => void;
 }
 
@@ -849,6 +853,18 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
     if (!changed) return true;
     const ok = saveDrawingsToStorage(nextStrokes);
     if (!ok) return false;
+    set({ strokes: nextStrokes });
+    return true;
+  },
+
+  applyStrokesBatch: (strokes, options) => {
+    const nextStrokes = strokes.map((st) => ({
+      ...st,
+      points: st.points.map((pt) => ({ ...pt })),
+    }));
+    if (options?.persist !== false) {
+      if (!saveDrawingsToStorage(nextStrokes)) return false;
+    }
     set({ strokes: nextStrokes });
     return true;
   },

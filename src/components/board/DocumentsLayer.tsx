@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { useThree } from '@react-three/fiber';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
+import { useMultiSelectionStore } from '../../store/useMultiSelectionStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
@@ -173,6 +174,7 @@ export function DocumentsLayer() {
   const handleStartDrag = useCallback(
     (stackId: string, grabOffsetX: number, grabOffsetY: number) => {
       grabOffsetRef.current = { x: grabOffsetX, y: grabOffsetY };
+      useMultiSelectionStore.getState().clearMultiSelection();
       clearOtherLayerSelections('document');
       selectRope(null);
       startDocumentDrag(stackId);

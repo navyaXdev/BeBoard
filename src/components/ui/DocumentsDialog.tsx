@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, FileText, Layers, Pencil, Trash2, Upload, X } from 'lucide-react';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import {
-  DOC_DEFAULT_ASPECT_HW,
   MAX_DOCUMENT_FILES,
   MAX_DOCUMENT_TITLE_CHARS,
   type DocumentFile,
 } from '../../types/document';
 import { clampDocumentTitle } from '../../utils/documentBounds';
 import { defaultDocumentStorage } from '../../utils/documentStorage';
+import { executeLibraryPinOpen } from '../../utils/pagePickerRecovery';
 import { inspectPdfMetadata, preparePdfImport } from '../../utils/pdfLoader';
 
 function formatByteSize(bytes: number): string {
@@ -268,27 +268,30 @@ export function DocumentsDialog() {
 
   const handlePinFromLibrary = async (doc: DocumentFile) => {
     setLocalError(null);
-    let aspectHW = DOC_DEFAULT_ASPECT_HW;
+    setStatusMessage(null);
+    setIsLoadingFile(true);
     try {
-      const blob = await defaultDocumentStorage.load(doc.id);
-      if (blob) {
-        const meta = await inspectPdfMetadata(doc.id, blob);
-        aspectHW = meta.firstPageAspectHW;
-      } else {
-        setStatusMessage('PDF file could not be read from device storage.');
+      const result = await executeLibraryPinOpen({
+        docId: doc.id,
+        loadBlob: (id) => defaultDocumentStorage.load(id),
+        inspectMeta: (id, blob) => inspectPdfMetadata(id, blob),
+      });
+      if (!result.ok) {
+        setLocalError(result.error);
         return;
       }
-    } catch {
-      // Keep default aspect if inspection fallback
+      setLocalError(null);
+      closeDocumentsDialog();
+      openPickerSession({
+        mode: 'library-pin',
+        documentId: doc.id,
+        title: doc.title,
+        pageCount: doc.pageCount,
+        firstPageAspectHW: result.firstPageAspectHW,
+      });
+    } finally {
+      setIsLoadingFile(false);
     }
-    closeDocumentsDialog();
-    openPickerSession({
-      mode: 'library-pin',
-      documentId: doc.id,
-      title: doc.title,
-      pageCount: doc.pageCount,
-      firstPageAspectHW: aspectHW,
-    });
   };
 
   if (!visible) return null;

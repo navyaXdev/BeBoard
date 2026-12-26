@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useArrowsStore } from '../../store/useArrowsStore';
+import { deleteBoardSelection } from '../../utils/groupOperations';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useNotesStore } from '../../store/useNotesStore';
@@ -80,7 +81,6 @@ export function ArrowInspector() {
   const updateArrowStyle = useArrowsStore((s) => s.updateArrowStyle);
   const toggleArrowLock = useArrowsStore((s) => s.toggleArrowLock);
   const duplicateArrow = useArrowsStore((s) => s.duplicateArrow);
-  const deleteArrow = useArrowsStore((s) => s.deleteArrow);
   const clearArrowSelection = useArrowsStore((s) => s.clearArrowSelection);
   const undo = useArrowsStore((s) => s.undo);
   const redo = useArrowsStore((s) => s.redo);
@@ -148,10 +148,20 @@ export function ArrowInspector() {
                 ? 'Branch Arrow'
                 : 'Straight Arrow';
 
+  const hasModeHintPill =
+    interactionMode === 'create' ||
+    interactionMode === 'add-branch' ||
+    interactionMode === 'add-point' ||
+    interactionMode === 'delete-point';
+
   return (
     <aside
       aria-label="Arrow properties inspector"
-      className="fixed left-3 top-[104px] sm:left-4 sm:top-[108px] z-30 flex w-[min(21rem,calc(100vw-24px))] max-h-[calc(100vh-220px)] min-[1366px]:max-h-[calc(100vh-370px)] min-[1680px]:max-h-[calc(100vh-220px)] flex-col"
+      className={`fixed left-3 top-[104px] sm:left-4 sm:top-[108px] z-30 flex w-[min(21rem,calc(100vw-24px))] flex-col ${
+        hasModeHintPill
+          ? 'max-h-[calc(100dvh-268px)] min-[1040px]:max-h-[calc(100dvh-248px)]'
+          : 'max-h-[calc(100dvh-232px)] min-[1040px]:max-h-[calc(100dvh-212px)]'
+      }`}
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="hud-paper-sheet hud-paper-curl flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-[4px] p-3">
@@ -160,83 +170,92 @@ export function ArrowInspector() {
           className="hud-paper-stitch pointer-events-none absolute inset-[3px] rounded-[2px]"
         />
 
-        {/* Pinned Header */}
-        <div className="relative z-10 flex shrink-0 items-center justify-between gap-1 border-b border-[#7E6544]/55 pb-2">
-          <div className="min-w-0">
-            <h2 className="truncate font-hud-heading text-sm leading-tight text-[#2B2118]">
-              {modeBadgeLabel}
-            </h2>
-            <p className="font-hud-data text-[11px] font-bold text-[#574433]">
-              {arrow.locked
-                ? 'Locked'
-                : `${arrow.nodes.length} pts${childBranchesCount > 0 ? ` · ${childBranchesCount} branch${childBranchesCount > 1 ? 'es' : ''}` : ''}`}
-            </p>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1">
-            <button
-              type="button"
-              disabled={!canUndo}
-              onClick={() => undo()}
-              title="Undo Arrow Change"
-              aria-label="Undo arrow change"
-              className="hud-key flex h-7 w-7 items-center justify-center rounded-[2px]"
-            >
-              <Undo2 className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              disabled={!canRedo}
-              onClick={() => redo()}
-              title="Redo Arrow Change"
-              aria-label="Redo arrow change"
-              className="hud-key flex h-7 w-7 items-center justify-center rounded-[2px]"
-            >
-              <Redo2 className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => toggleArrowLock(arrow.id)}
-              aria-pressed={arrow.locked}
-              title={arrow.locked ? 'Unlock arrow' : 'Lock arrow'}
-              aria-label={arrow.locked ? 'Unlock arrow' : 'Lock arrow'}
-              className="hud-key flex h-7 w-7 items-center justify-center rounded-[2px]"
-            >
-              {arrow.locked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => duplicateArrow(arrow.id, bounds)}
-              title="Duplicate arrow"
-              aria-label="Duplicate arrow"
-              className="hud-key flex h-7 w-7 items-center justify-center rounded-[2px]"
-            >
-              <Copy className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              disabled={arrow.locked}
-              onClick={() => deleteArrow(arrow.id)}
-              title={arrow.locked ? 'Unlock before deleting' : 'Delete arrow (Delete)'}
-              aria-label="Delete arrow"
-              className="hud-key flex h-7 w-7 items-center justify-center rounded-[2px] text-[#8E2F25]"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
+        {/* Pinned Header: full title row + grouped action row (matches ShapeInspector) */}
+        <div className="relative z-10 flex shrink-0 flex-col gap-2 border-b border-[#7E6544]/55 pb-2">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <h2 className="break-words font-hud-heading text-sm leading-tight text-[#2B2118]">
+                {modeBadgeLabel}
+              </h2>
+              <p className="mt-0.5 font-hud-data text-[11px] font-bold text-[#574433]">
+                {arrow.locked
+                  ? 'Locked'
+                  : `${arrow.nodes.length} pts${childBranchesCount > 0 ? ` · ${childBranchesCount} branch${childBranchesCount > 1 ? 'es' : ''}` : ''}`}
+              </p>
+            </div>
             <button
               type="button"
               onClick={() => clearArrowSelection()}
               title="Deselect arrow (Esc)"
               aria-label="Close arrow properties"
-              className="hud-key flex h-7 w-7 items-center justify-center rounded-[2px]"
+              className="hud-key flex h-7 w-7 shrink-0 items-center justify-center rounded-[2px]"
             >
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
+
+          <div className="flex items-center gap-1.5" role="group" aria-label="Arrow actions">
+            <div className="flex flex-1 items-center gap-1">
+              <button
+                type="button"
+                disabled={!canUndo}
+                onClick={() => undo()}
+                title="Undo Arrow Change"
+                aria-label="Undo arrow change"
+                className="hud-key flex h-7 flex-1 items-center justify-center rounded-[2px]"
+              >
+                <Undo2 className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={!canRedo}
+                onClick={() => redo()}
+                title="Redo Arrow Change"
+                aria-label="Redo arrow change"
+                className="hud-key flex h-7 flex-1 items-center justify-center rounded-[2px]"
+              >
+                <Redo2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <span aria-hidden="true" className="h-5 w-[1px] bg-[#8A6F4D]/60" />
+
+            <div className="flex flex-[1.5] items-center gap-1">
+              <button
+                type="button"
+                onClick={() => toggleArrowLock(arrow.id)}
+                aria-pressed={arrow.locked}
+                title={arrow.locked ? 'Unlock arrow' : 'Lock arrow'}
+                aria-label={arrow.locked ? 'Unlock arrow' : 'Lock arrow'}
+                className="hud-key flex h-7 flex-1 items-center justify-center rounded-[2px]"
+              >
+                {arrow.locked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => duplicateArrow(arrow.id, bounds)}
+                title="Duplicate arrow"
+                aria-label="Duplicate arrow"
+                className="hud-key flex h-7 flex-1 items-center justify-center rounded-[2px]"
+              >
+                <Copy className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={arrow.locked}
+                onClick={() => deleteBoardSelection([{ kind: 'arrow', id: arrow.id }])}
+                title={arrow.locked ? 'Unlock before deleting' : 'Delete arrow (Delete)'}
+                aria-label="Delete arrow"
+                className="hud-key flex h-7 flex-1 items-center justify-center rounded-[2px] border-[#8E2F25]/60 text-[#8E2F25]"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
         </div>
 
         {/* Scrollable Inspector Body */}
-        <div className="relative z-10 mt-2 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1 font-hud-data text-xs text-[#2B2118]">
+        <div className="hud-thin-scroll relative z-10 mt-2 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden overscroll-contain pb-1 pr-1 font-hud-data text-xs text-[#2B2118]">
           {statusMessage && (
             <p className="rounded-[2px] border border-[#8E2F25] bg-[#F5D6CE] px-2 py-1 text-[11px] font-bold text-[#5A1B15]">
               {statusMessage}

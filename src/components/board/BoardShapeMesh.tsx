@@ -4,6 +4,7 @@ import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useLayerHistoryStore } from '../../store/useLayerHistoryStore';
+import { useIsMultiSelected, useMultiSelectionStore } from '../../store/useMultiSelectionStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
 import { useShapesStore } from '../../store/useShapesStore';
@@ -19,6 +20,12 @@ import {
   canInteractWithShapeCornerHandle,
 } from '../../utils/inputPriority';
 import { clearOtherLayerSelections, layerSlot } from '../../utils/layerOrder';
+import {
+  isCtrlMultiSelectClick,
+  selectSingleBoardObject,
+  toggleMultiSelectBoardObject,
+} from '../../utils/multiSelection';
+import { tryStartBoardGroupDrag } from '../../utils/groupDragController';
 import { buildBuiltInShapeGeometries } from '../../utils/shapeGeometry';
 import {
   SHAPE_SVG_DEFAULT_RES_PX,
@@ -63,6 +70,8 @@ export function BoardShapeMesh({
   const isLayerHovered = useLayerHistoryStore(
     (s) => s.hoveredLayerItem?.kind === 'shape' && s.hoveredLayerItem.id === shape.id
   );
+  const isMultiSelected = useIsMultiSelected('shape', shape.id);
+  const hasSelectionOutline = isSelected || isMultiSelected;
 
   const hitPoint = useMemo(() => new THREE.Vector3(), []);
   const projVecA = useMemo(() => new THREE.Vector3(), []);
@@ -266,6 +275,26 @@ export function BoardShapeMesh({
     }
 
     e.stopPropagation();
+    if (isCtrlMultiSelectClick(e)) {
+      toggleMultiSelectBoardObject('shape', shape.id);
+      return;
+    }
+    if (raycaster.ray.intersectPlane(BOARD_PLANE, hitPoint)) {
+      if (
+        tryStartBoardGroupDrag({
+          kind: 'shape',
+          id: shape.id,
+          worldX: hitPoint.x,
+          worldY: hitPoint.y,
+          domElement: gl.domElement,
+          camera,
+          pointerId: e.pointerId,
+        })
+      ) {
+        return;
+      }
+    }
+    useMultiSelectionStore.getState().clearMultiSelection();
     let offsetX = 0;
     let offsetY = 0;
     if (raycaster.ray.intersectPlane(BOARD_PLANE, hitPoint)) {
@@ -315,6 +344,14 @@ export function BoardShapeMesh({
         scale={[hitW, hitH, 1]}
         renderOrder={baseRenderOrder + 1}
         onPointerDown={handleBodyPointerDown}
+        onClick={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => {
+          e.stopPropagation();
+          if (e.ctrlKey || e.metaKey) return;
+          if (useViewerStore.getState().activeViewer !== null) return;
+          if (useRopesStore.getState().ropeMode) return;
+          selectSingleBoardObject('shape', shape.id);
+        }}
       >
         <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
       </mesh>
@@ -414,8 +451,8 @@ export function BoardShapeMesh({
         </mesh>
       )}
 
-      {/* Selected or Layers-hovered outline */}
-      {(isSelected || isLayerHovered) && !isViewerOpen && outlineGeom && (
+      {/* Selected, multi-selected, or Layers-hovered outline */}
+      {(hasSelectionOutline || isLayerHovered) && !isViewerOpen && outlineGeom && (
         <lineSegments
           geometry={outlineGeom}
           position={[0, 0, 0.003]}
@@ -424,14 +461,14 @@ export function BoardShapeMesh({
         >
           <lineBasicMaterial
             color={
-              isSelected
+              hasSelectionOutline
                 ? shape.locked
                   ? '#8E2F25'
                   : '#C9A46A'
                 : '#EAD9B0'
             }
-            transparent={!isSelected}
-            opacity={isSelected ? 1 : 0.85}
+            transparent={!hasSelectionOutline}
+            opacity={hasSelectionOutline ? 1 : 0.85}
           />
         </lineSegments>
       )}

@@ -10,6 +10,7 @@ import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useDrawingsStore } from '../../store/useDrawingsStore';
+import { useMultiSelectionStore } from '../../store/useMultiSelectionStore';
 import { useRopesStore } from '../../store/useRopesStore';
 import { useShapesStore } from '../../store/useShapesStore';
 import { useTextBoxesStore } from '../../store/useTextBoxesStore';
@@ -175,6 +176,7 @@ export function CameraRig() {
   const isDrawingActive = useDrawingsStore((s) => s.isDrawingActive);
   const draggingStrokeId = useDrawingsStore((s) => s.draggingStrokeId);
   const draggingTextBoxId = useTextBoxesStore((s) => s.draggingTextBoxId);
+  const isGroupDragging = useMultiSelectionStore((s) => s.isGroupDragging);
   const editingTextBoxId = useTextBoxesStore((s) => s.editingTextBoxId);
   const bounds = useBoardStore((s) => s.bounds);
   const cameraCommand = useBoardStore((s) => s.cameraCommand);
@@ -182,6 +184,26 @@ export function CameraRig() {
   const clearCameraCommand = useBoardStore((s) => s.clearCameraCommand);
   const cameraFocusTarget = useBoardStore((s) => s.cameraFocusTarget);
   const clearCameraFocusTarget = useBoardStore((s) => s.clearCameraFocusTarget);
+  const [isCtrlDown, setIsCtrlDown] = useState(false);
+
+  // Prevent OrbitControls from treating Ctrl/Cmd + left-click multi-selection as camera pan/orbit
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Control' || ev.key === 'Meta') setIsCtrlDown(true);
+    };
+    const onKeyUp = (ev: KeyboardEvent) => {
+      if (ev.key === 'Control' || ev.key === 'Meta') setIsCtrlDown(false);
+    };
+    const onBlur = () => setIsCtrlDown(false);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
 
   const requestedPreset = useCameraStore((s) => s.requestedPreset);
   const presetNonce = useCameraStore((s) => s.presetNonce);
@@ -218,8 +240,9 @@ export function CameraRig() {
     []
   );
   const centerNdc = useMemo(() => new THREE.Vector2(0, 0), []);
+  const scratchProjVec = useMemo(() => new THREE.Vector3(), []);
 
-  // Register screen-center raycaster & world-to-screen projector for sticky notes
+  // Register screen-center raycaster & zero-allocation world-to-screen projector
   useEffect(() => {
     const getCenter = () => {
       centerRaycaster.setFromCamera(centerNdc, camera);
@@ -231,18 +254,35 @@ export function CameraRig() {
       return ctrl ? { x: ctrl.target.x, y: ctrl.target.y } : { x: 0, y: 0 };
     };
 
-    const project = (x: number, y: number) => {
-      const vec = new THREE.Vector3(x, y, BOARD_FRONT_Z).project(camera);
+    const project = (x: number, y: number, z: number = BOARD_FRONT_Z) => {
+      scratchProjVec.set(x, y, z).project(camera);
+      if (
+        !Number.isFinite(scratchProjVec.x) ||
+        !Number.isFinite(scratchProjVec.y) ||
+        !Number.isFinite(scratchProjVec.z) ||
+        scratchProjVec.z < -1 ||
+        scratchProjVec.z > 1
+      ) {
+        return null;
+      }
       const rect = gl.domElement.getBoundingClientRect();
       return {
-        x: rect.left + ((vec.x + 1) / 2) * rect.width,
-        y: rect.top + ((-vec.y + 1) / 2) * rect.height,
+        x: rect.left + ((scratchProjVec.x + 1) / 2) * rect.width,
+        y: rect.top + ((-scratchProjVec.y + 1) / 2) * rect.height,
       };
     };
 
     registerCameraProjectors(getCenter, project);
     return () => registerCameraProjectors(null, null);
-  }, [camera, gl, centerRaycaster, centerNdc, frontPlane, registerCameraProjectors]);
+  }, [
+    camera,
+    gl,
+    centerRaycaster,
+    centerNdc,
+    frontPlane,
+    scratchProjVec,
+    registerCameraProjectors,
+  ]);
 
   const beginTransitionTo = useCallback(
     (endPose: SphericalPose, minDistLimit: number = MIN_DISTANCE) => {
@@ -570,7 +610,9 @@ export function CameraRig() {
         !draggingStrokeId &&
         !(isDrawOpen && drawMode !== 'select') &&
         !draggingTextBoxId &&
-        !editingTextBoxId
+        !editingTextBoxId &&
+        !isGroupDragging &&
+        !isCtrlDown
       }
       enableDamping
       dampingFactor={0.085}

@@ -329,7 +329,7 @@ interface DocumentsStoreState {
     stackId: string,
     pages: number[],
     firstPageAspectHW?: number
-  ) => void;
+  ) => boolean;
 
   renameDocumentFile: (documentId: string, nextTitle: string) => void;
 
@@ -357,6 +357,10 @@ interface DocumentsStoreState {
   deleteDocumentFile: (docId: string, storage?: DocumentBlobStore) => Promise<void>;
 
   renormalizeZIndices: (map: Map<string, number>) => boolean;
+  applyPinnedDocsBatch: (
+    pinnedDocs: ReadonlyArray<PinnedDocument>,
+    options?: { persist?: boolean }
+  ) => boolean;
   hydrateDocuments: () => void;
   runStartupOrphanCleanup: (storage?: DocumentBlobStore) => Promise<string[]>;
 }
@@ -585,10 +589,16 @@ export const useDocumentsStore = create<DocumentsStoreState>((set, get) => ({
     };
 
     const nextPinned = [...pinnedDocs, stack];
-    savePinnedDocsToStorage(nextPinned);
+    if (!savePinnedDocsToStorage(nextPinned)) {
+      set({
+        statusMessage: 'Could not save pinned stack: browser storage is unavailable or full.',
+      });
+      return null;
+    }
     set({
       pinnedDocs: nextPinned,
       selectedDocumentId: stackId,
+      statusMessage: null,
     });
     return stackId;
   },
@@ -596,13 +606,21 @@ export const useDocumentsStore = create<DocumentsStoreState>((set, get) => ({
   updateStackPages: (stackId, pages, firstPageAspectHW) => {
     const { pinnedDocs, files } = get();
     const target = pinnedDocs.find((d) => d.id === stackId);
-    if (!target) return;
+    if (!target) {
+      set({ statusMessage: 'Could not find the document stack to update.' });
+      return false;
+    }
     const doc = files.find((f) => f.id === target.documentId);
     const cleanPages = sanitizePinnedPages(pages, doc?.pageCount);
-    if (!cleanPages) return;
+    if (!cleanPages) {
+      set({ statusMessage: 'Selected page list is invalid for this document.' });
+      return false;
+    }
 
     const nextAspect =
-      firstPageAspectHW !== undefined
+      firstPageAspectHW !== undefined &&
+      Number.isFinite(firstPageAspectHW) &&
+      firstPageAspectHW > 0
         ? clampSheetRatioHW(firstPageAspectHW)
         : target.firstPageAspect;
 
@@ -611,9 +629,15 @@ export const useDocumentsStore = create<DocumentsStoreState>((set, get) => ({
         ? { ...d, pages: cleanPages, firstPageAspect: nextAspect }
         : d
     );
-    savePinnedDocsToStorage(nextPinned);
+    if (!savePinnedDocsToStorage(nextPinned)) {
+      set({
+        statusMessage: 'Could not save updated pages: browser storage is unavailable or full.',
+      });
+      return false;
+    }
     useDocumentFlipStore.getState().resetFlipState(stackId);
-    set({ pinnedDocs: nextPinned });
+    set({ pinnedDocs: nextPinned, statusMessage: null });
+    return true;
   },
 
   renameDocumentFile: (documentId, nextTitle) => {
@@ -909,6 +933,18 @@ export const useDocumentsStore = create<DocumentsStoreState>((set, get) => ({
       if (!saved) return false;
       set({ pinnedDocs: nextPinned });
     }
+    return true;
+  },
+
+  applyPinnedDocsBatch: (pinnedDocs, options) => {
+    const nextPinned = pinnedDocs.map((d) => ({
+      ...d,
+      pages: d.pages.slice(),
+    }));
+    if (options?.persist !== false) {
+      if (!savePinnedDocsToStorage(nextPinned)) return false;
+    }
+    set({ pinnedDocs: nextPinned });
     return true;
   },
 

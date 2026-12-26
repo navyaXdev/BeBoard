@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import { useArrowsStore } from './useArrowsStore';
 import { useDocumentsStore } from './useDocumentsStore';
+import {
+  registerGlobalHistoryHandler,
+  useGlobalHistoryStore,
+} from './useGlobalHistoryStore';
 import { useNotesStore } from './useNotesStore';
 import { usePhotosStore } from './usePhotosStore';
 import { useShapesStore } from './useShapesStore';
@@ -226,6 +230,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
         past: nextPast,
         future: [],
       });
+      useGlobalHistoryStore.getState().record('board');
     } else {
       set({
         draggingHandle: null,
@@ -273,6 +278,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       past: nextPast,
       future: [],
     });
+    useGlobalHistoryStore.getState().record('board');
   },
 
   applyPreset: (presetId) => {
@@ -305,6 +311,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       past: nextPast,
       future: [],
     });
+    useGlobalHistoryStore.getState().record('board');
     get().triggerCamera('fit');
   },
 
@@ -365,3 +372,25 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
 
   clearCameraFocusTarget: () => set({ cameraFocusTarget: null }),
 }));
+
+registerGlobalHistoryHandler('board', {
+  undo: () => {
+    const s = useBoardStore.getState();
+    if (s.past.length === 0) return false;
+    s.undo();
+    return true;
+  },
+  redo: () => {
+    const s = useBoardStore.getState();
+    if (s.future.length === 0) return false;
+    s.redo();
+    return true;
+  },
+  canUndo: () => useBoardStore.getState().past.length > 0,
+  canRedo: () => useBoardStore.getState().future.length > 0,
+  clearRedo: () => {
+    if (useBoardStore.getState().future.length > 0) {
+      useBoardStore.setState({ future: [] });
+    }
+  },
+});

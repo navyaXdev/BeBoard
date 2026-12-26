@@ -6,6 +6,7 @@ import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { countRopesForItem, useRopesStore } from '../../store/useRopesStore';
+import { deleteBoardSelection } from '../../utils/groupOperations';
 import { useViewerStore } from '../../store/useViewerStore';
 import { getNoteDimensions } from '../../types/note';
 import { getPhotoDimensions } from '../../types/photo';
@@ -20,6 +21,20 @@ import {
   clampRopeLabel,
 } from '../../types/rope';
 import { buildLiveConnectableSnapshot, makeConnectableKey } from '../../utils/connectables';
+import {
+  type BadgePlacementSlot,
+  ESTIMATED_TOOLBAR_SIZE,
+  FLOATING_TOOLBAR_GAP_PX,
+  type FloatingToolbarItemKind,
+  type ScreenRect,
+  computeScreenRectFromPoints,
+  getItemToolbarWorldAnchor,
+  getRotatedItemCorners,
+  resolveFloatingBadgePosition,
+  useIsAnyDialogOpen,
+} from '../../utils/floatingToolbar';
+import { layerSlot, makeLayerKey } from '../../utils/layerOrder';
+import { useBoardLayerRanks } from '../../utils/useLayerRanks';
 import { computeRopePointAt, computeRopeSag } from '../../utils/ropeGeometry';
 
 const THICKNESS_LABELS: Record<RopeThickness, string> = {
@@ -35,7 +50,6 @@ export function RopeSelectionControls() {
   const editingLabelRopeId = useRopesStore((s) => s.editingLabelRopeId);
   const isViewerOpen = useViewerStore((s) => s.activeViewer !== null);
   const updateRope = useRopesStore((s) => s.updateRope);
-  const deleteRope = useRopesStore((s) => s.deleteRope);
   const startEditingRopeLabel = useRopesStore((s) => s.startEditingRopeLabel);
   const finishEditingRopeLabel = useRopesStore((s) => s.finishEditingRopeLabel);
   const cancelEditingRopeLabel = useRopesStore((s) => s.cancelEditingRopeLabel);
@@ -87,7 +101,8 @@ export function RopeSelectionControls() {
     const place = () => {
       const snap = buildLiveConnectableSnapshot(
         useNotesStore.getState().notes,
-        usePhotosStore.getState().photos
+        usePhotosStore.getState().photos,
+        useDocumentsStore.getState().pinnedDocs
       );
       const a = snap.anchorsByKey.get(makeConnectableKey(rope.fromKind, rope.fromId));
       const b = snap.anchorsByKey.get(makeConnectableKey(rope.toKind, rope.toId));
@@ -170,7 +185,7 @@ export function RopeSelectionControls() {
 
           <button
             type="button"
-            onClick={() => deleteRope(rope.id)}
+            onClick={() => deleteBoardSelection([{ kind: 'rope', id: rope.id }])}
             aria-label="Delete rope"
             title="Delete rope (Delete)"
             className="hud-key flex min-h-[28px] items-center justify-center rounded-[2px] border border-[#8E2F25]/60 px-2 text-[#8E2F25] focus-visible:outline-2 focus-visible:outline-[#2B2118] focus-visible:outline-offset-2"
@@ -304,46 +319,64 @@ export function SelectedItemRopeBadge() {
   const pinnedDocs = useDocumentsStore((s) => s.pinnedDocs);
   const projectWorldToScreen = useCameraStore((s) => s.projectWorldToScreen);
   const isViewerOpen = useViewerStore((s) => s.activeViewer !== null);
+  const isAnyDialogOpen = useIsAnyDialogOpen();
 
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const { ranksByKey, totalCount } = useBoardLayerRanks();
+
+  const badgeRef = useRef<HTMLDivElement>(null);
+  const previousSlotRef = useRef<BadgePlacementSlot | null>(null);
+  const lastTransformRef = useRef<string>('');
 
   const selectedNote =
-    !ropeMode && !isViewerOpen && selectedNoteId && editingNoteId === null
+    !ropeMode && !isViewerOpen && !isAnyDialogOpen && selectedNoteId && editingNoteId === null
       ? notes.find((n) => n.id === selectedNoteId) ?? null
       : null;
   const selectedPhoto =
-    !ropeMode && !isViewerOpen && !selectedNote && selectedPhotoId && editingCaptionPhotoId === null
+    !ropeMode &&
+    !isViewerOpen &&
+    !isAnyDialogOpen &&
+    !selectedNote &&
+    selectedPhotoId &&
+    editingCaptionPhotoId === null
       ? photos.find((p) => p.id === selectedPhotoId) ?? null
       : null;
   const selectedDoc =
-    !ropeMode && !isViewerOpen && !selectedNote && !selectedPhoto && selectedDocumentId
+    !ropeMode &&
+    !isViewerOpen &&
+    !isAnyDialogOpen &&
+    !selectedNote &&
+    !selectedPhoto &&
+    selectedDocumentId
       ? pinnedDocs.find((d) => d.id === selectedDocumentId) ?? null
       : null;
 
   const targetItem = selectedNote
     ? {
-        kind: 'note' as const,
+        kind: 'note' as FloatingToolbarItemKind,
         id: selectedNote.id,
         x: selectedNote.x,
         y: selectedNote.y,
+        rotation: selectedNote.rotation,
         width: getNoteDimensions(selectedNote.noteSize).width,
         height: getNoteDimensions(selectedNote.noteSize).height,
       }
     : selectedPhoto
       ? {
-          kind: 'photo' as const,
+          kind: 'photo' as FloatingToolbarItemKind,
           id: selectedPhoto.id,
           x: selectedPhoto.x,
           y: selectedPhoto.y,
+          rotation: selectedPhoto.rotation,
           width: getPhotoDimensions(selectedPhoto.width, selectedPhoto.aspect).width,
           height: getPhotoDimensions(selectedPhoto.width, selectedPhoto.aspect).height,
         }
       : selectedDoc
         ? {
-            kind: 'document' as const,
+            kind: 'document' as FloatingToolbarItemKind,
             id: selectedDoc.id,
             x: selectedDoc.x,
             y: selectedDoc.y,
+            rotation: selectedDoc.rotation,
             width: getDocumentStackDimensions(
               selectedDoc.width,
               selectedDoc.firstPageAspect
@@ -359,47 +392,211 @@ export function SelectedItemRopeBadge() {
     ? countRopesForItem(ropes, targetItem.kind, targetItem.id)
     : 0;
 
+  const targetKind = targetItem?.kind ?? null;
+  const targetId = targetItem?.id ?? null;
+  const targetX = targetItem?.x ?? 0;
+  const targetY = targetItem?.y ?? 0;
+  const targetRot = targetItem?.rotation ?? 0;
+  const targetW = targetItem?.width ?? 0;
+  const targetH = targetItem?.height ?? 0;
+  const targetZ =
+    targetKind && targetId
+      ? layerSlot(
+          ranksByKey.get(makeLayerKey(targetKind, targetId)) ?? 0,
+          targetKind,
+          totalCount
+        ).z
+      : undefined;
+
+  // Reset slot hysteresis whenever the selected item changes
+  useEffect(() => {
+    previousSlotRef.current = null;
+    lastTransformRef.current = '';
+  }, [targetKind, targetId]);
+
   useLayoutEffect(() => {
-    if (!targetItem) {
-      setPos(null);
+    const el = badgeRef.current;
+    if (!targetKind || !targetId || !projectWorldToScreen || !el) {
       return;
     }
+
+    let rafId = 0;
     const place = () => {
-      if (!projectWorldToScreen) return;
-      const pt = projectWorldToScreen(
-        targetItem.x - targetItem.width / 2,
-        targetItem.y + targetItem.height / 2 + 0.16
+      const node = badgeRef.current;
+      if (!node) return;
+
+      const corners = getRotatedItemCorners(
+        targetX,
+        targetY,
+        targetW,
+        targetH,
+        targetRot
       );
-      if (!pt) {
-        setPos(null);
+      const pTL = projectWorldToScreen(corners.topLeft.x, corners.topLeft.y, targetZ);
+      const pTR = projectWorldToScreen(corners.topRight.x, corners.topRight.y, targetZ);
+      const pBL = projectWorldToScreen(corners.bottomLeft.x, corners.bottomLeft.y, targetZ);
+      const pBR = projectWorldToScreen(corners.bottomRight.x, corners.bottomRight.y, targetZ);
+
+      if (!pTL || !pTR || !pBL || !pBR) {
+        if (lastTransformRef.current !== 'hidden') {
+          lastTransformRef.current = 'hidden';
+          node.style.opacity = '0';
+          node.style.visibility = 'hidden';
+        }
         return;
       }
-      setPos({
-        left: Math.max(12, Math.min(window.innerWidth - 132, pt.x)),
-        top: Math.max(12, Math.min(window.innerHeight - 105, pt.y - 16)),
-      });
-    };
-    place();
-    window.addEventListener('resize', place);
-    window.addEventListener('pointerup', place);
-    window.addEventListener('wheel', place, { passive: true });
-    return () => {
-      window.removeEventListener('resize', place);
-      window.removeEventListener('pointerup', place);
-      window.removeEventListener('wheel', place);
-    };
-  }, [targetItem?.id, targetItem?.x, targetItem?.y, targetItem?.width, targetItem?.height, projectWorldToScreen]);
 
-  if (!targetItem || !pos) return null;
+      const itemBoundsRect = computeScreenRectFromPoints([pTL, pTR, pBL, pBR]);
+      const itemTopLeft = itemBoundsRect
+        ? { x: itemBoundsRect.left, y: itemBoundsRect.top }
+        : pTL;
+      const itemBottomLeft = itemBoundsRect
+        ? { x: itemBoundsRect.left, y: itemBoundsRect.bottom }
+        : pBL;
+      const itemBottomRight = itemBoundsRect
+        ? { x: itemBoundsRect.right, y: itemBoundsRect.bottom }
+        : pBR;
+
+      // Anchor measured live toolbar dimensions directly onto the current-frame projected
+      // world anchor so Drei <Html>'s separate useFrame update never causes 1-frame lag/overlap.
+      const anchor = getItemToolbarWorldAnchor(
+        targetKind,
+        targetX,
+        targetY,
+        targetW,
+        targetH,
+        targetRot
+      );
+      const anchorScreen = projectWorldToScreen(
+        anchor.x,
+        anchor.y,
+        (targetZ ?? 0) + anchor.localZ
+      );
+
+      const avoidRects: ScreenRect[] = [];
+      const toolbarEls = document.querySelectorAll<HTMLElement>(
+        '[data-beboard-item-toolbar="true"]'
+      );
+
+      if (toolbarEls.length === 1) {
+        const rect = toolbarEls[0].getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          if (anchorScreen) {
+            avoidRects.push({
+              left: anchorScreen.x - rect.width / 2,
+              top: anchorScreen.y - rect.height / 2,
+              right: anchorScreen.x + rect.width / 2,
+              bottom: anchorScreen.y + rect.height / 2,
+            });
+          } else {
+            avoidRects.push({
+              left: rect.left,
+              top: rect.top,
+              right: rect.right,
+              bottom: rect.bottom,
+            });
+          }
+        }
+      } else {
+        toolbarEls.forEach((tbEl) => {
+          const rect = tbEl.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            avoidRects.push({
+              left: rect.left,
+              top: rect.top,
+              right: rect.right,
+              bottom: rect.bottom,
+            });
+          }
+        });
+        if (anchorScreen) {
+          // Frame-0 / transition prediction before Drei's async createRoot finishes mounting <Html>
+          const est = ESTIMATED_TOOLBAR_SIZE[targetKind];
+          avoidRects.push({
+            left: anchorScreen.x - est.width / 2,
+            top: anchorScreen.y - est.height / 2,
+            right: anchorScreen.x + est.width / 2,
+            bottom: anchorScreen.y + est.height / 2,
+          });
+        }
+      }
+
+      const badgeWidth = node.offsetWidth || 108;
+      const badgeHeight = node.offsetHeight || 24;
+      const marginBottom = window.innerWidth < 800 ? 128 : 96;
+
+      const next = resolveFloatingBadgePosition({
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+        badgeWidth,
+        badgeHeight,
+        itemTopLeft,
+        itemBottomLeft,
+        itemBottomRight,
+        itemBoundsRect,
+        avoidRects,
+        previousSlot: previousSlotRef.current,
+        hysteresisPx: 4,
+        gap: FLOATING_TOOLBAR_GAP_PX,
+        marginX: 12,
+        marginTop: 12,
+        marginBottom,
+      });
+
+      previousSlotRef.current = next.slot;
+      const key = `${next.left},${next.top}`;
+      if (lastTransformRef.current !== key) {
+        lastTransformRef.current = key;
+        node.style.transform = `translate3d(${next.left}px, ${next.top}px, 0)`;
+        node.style.opacity = '1';
+        node.style.visibility = 'visible';
+      }
+    };
+
+    const tick = () => {
+      place();
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    place();
+    rafId = window.requestAnimationFrame(tick);
+    window.addEventListener('resize', place);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', place);
+    };
+  }, [
+    targetKind,
+    targetId,
+    targetX,
+    targetY,
+    targetRot,
+    targetW,
+    targetH,
+    targetZ,
+    count,
+    projectWorldToScreen,
+  ]);
+
+  if (!targetItem) return null;
 
   return (
     <div
+      ref={badgeRef}
       role="status"
       aria-label={`Connected ropes: ${count}`}
-      style={{ left: `${pos.left}px`, top: `${pos.top}px` }}
-      className="hud-paper-sheet pointer-events-none fixed z-20 flex items-center gap-1 rounded-[3px] border border-[#2B2118]/75 px-2 py-0.5 shadow-[0_3px_8px_rgba(0,0,0,0.4)]"
+      data-beboard-rope-badge="true"
+      style={{
+        left: 0,
+        top: 0,
+        transform: 'translate3d(-9999px, -9999px, 0)',
+        opacity: 0,
+        visibility: 'hidden',
+        willChange: 'transform',
+      }}
+      className="hud-paper-sheet pointer-events-none fixed z-[19] flex items-center gap-1 whitespace-nowrap rounded-[3px] border border-[#2B2118]/75 px-2 py-0.5 shadow-[0_3px_8px_rgba(0,0,0,0.4)]"
     >
-      <Link2 className="h-3 w-3 text-[#8E2F25]" />
+      <Link2 className="h-3 w-3 shrink-0 text-[#8E2F25]" />
       <span className="font-hud-data text-xs font-bold text-[var(--hud-ink)]">
         Connected: {count}
       </span>
