@@ -48,15 +48,22 @@ export function DocumentDeleteDialog() {
     <ConfirmDeleteDialog
       isOpen={isOpen}
       zIndexClass="z-[60]"
+      iconVariant={stack ? 'trash' : 'warning'}
       heading={stack ? 'Remove Stack From Board?' : 'Delete PDF From Library?'}
       itemLabel={title}
       itemMeta={itemMeta}
       description={
         stack
-          ? 'This removes the pinned page stack from the board. The original PDF stays safely saved in your library.'
-          : 'This permanently removes the PDF from your local library along with any pinned stacks using it on the board.'
+          ? 'This removes the pinned page stack from the board. The original PDF stays saved in your library.'
+          : 'This deletes the PDF file from your local library and removes any pinned stacks using it from the board.'
       }
-      confirmLabel={stack ? 'Remove' : 'Delete PDF'}
+      warningText={
+        file
+          ? 'Permanent action — this PDF cannot be recovered after deletion.'
+          : null
+      }
+      confirmLabel={stack ? 'Remove Stack' : 'Delete PDF'}
+      confirmPendingLabel={stack ? 'Removing...' : 'Deleting...'}
       confirmAriaLabel={
         stack ? `Confirm remove stack ${title}` : `Confirm delete PDF ${title}`
       }
@@ -67,7 +74,7 @@ export function DocumentDeleteDialog() {
       }}
       onConfirm={() => {
         if (stack) deletePinnedStack(stack.id);
-        else if (file) void deleteDocumentFile(file.id);
+        else if (file) return deleteDocumentFile(file.id);
       }}
     />
   );

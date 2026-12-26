@@ -154,16 +154,20 @@ export function PhotoDeleteDialog() {
     <ConfirmDeleteDialog
       isOpen={photo !== null}
       zIndexClass="z-50"
+      iconVariant="warning"
       heading="Remove Photo From Board?"
       itemLabel={photo?.caption ? `"${photo.caption}"` : 'Untitled evidence photo'}
-      itemMeta={photo ? 'There is no undo for photos yet.' : null}
       description="This removes the pinned photo and any connecting strings attached to it."
-      confirmLabel="Remove"
+      warningText={
+        photo ? 'Permanent action — there is no undo for photos yet.' : null
+      }
+      confirmLabel="Remove Photo"
+      confirmPendingLabel="Removing..."
       confirmAriaLabel="Confirm delete photo"
       cancelAriaLabel="Cancel delete photo"
       onCancel={() => requestDeleteConfirm(null)}
       onConfirm={() => {
-        if (photo) void deletePhoto(photo.id);
+        if (photo) return deletePhoto(photo.id);
       }}
     />
   );
