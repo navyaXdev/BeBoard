@@ -10,6 +10,7 @@ import {
   type HandleId,
   getBoardDimensions,
 } from '../../types/board';
+import { FLOATING_TOOLBAR_Z_INDEX_RANGE } from '../../utils/floatingToolbar';
 
 interface HandleDef {
   id: HandleId;
@@ -200,6 +201,7 @@ export function ResizeHandles() {
         <Html
           position={[activeHandleDef.x, activeHandleDef.y + 0.75 * scaleFactor, 0.45]}
           center
+          zIndexRange={FLOATING_TOOLBAR_Z_INDEX_RANGE}
           style={{ pointerEvents: 'none' }}
         >
           <div className="hud-brass-label whitespace-nowrap rounded-[3px] px-2.5 py-1 font-hud-data text-xs font-bold tracking-wide">
