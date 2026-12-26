@@ -4,8 +4,8 @@ const BOARD_BG_STYLE = {
   touchAction: 'pan-y',
   backgroundColor: '#12221B',
   backgroundImage:
-    'radial-gradient(ellipse 90% 70% at 50% 18%, rgba(49, 86, 68, 0.48) 0%, rgba(18, 34, 27, 0.92) 64%, rgba(6, 12, 9, 1) 100%), linear-gradient(rgba(234, 219, 184, 0.045) 1px, transparent 1px), linear-gradient(90deg, rgba(234, 219, 184, 0.045) 1px, transparent 1px)',
-  backgroundSize: '100% 100%, 32px 32px, 32px 32px',
+    'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'160\' height=\'160\' viewBox=\'0 0 160 160\'%3E%3Cfilter id=\'c\'%3E%3CfeTurbulence type=\'fractalNoise\' baseFrequency=\'0.85\' numOctaves=\'3\' stitchTiles=\'stitch\'/%3E%3CfeColorMatrix type=\'matrix\' values=\'0 0 0 0 0.88 0 0 0 0 0.9 0 0 0 0 0.86 0 0 0 0.045 0\'/%3E%3C/filter%3E%3Crect width=\'160\' height=\'160\' filter=\'url(%23c)\'/%3E%3C/svg%3E"), radial-gradient(ellipse 90% 70% at 50% 18%, rgba(49, 86, 68, 0.48) 0%, rgba(18, 34, 27, 0.92) 64%, rgba(6, 12, 9, 1) 100%), linear-gradient(rgba(234, 219, 184, 0.045) 1px, transparent 1px), linear-gradient(90deg, rgba(234, 219, 184, 0.045) 1px, transparent 1px)',
+  backgroundSize: '160px 160px, 100% 100%, 32px 32px, 32px 32px',
 } as const;
 
 /**

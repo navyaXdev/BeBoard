@@ -1,4 +1,4 @@
-export type DeviceCategory = 'desktop' | 'tablet' | 'phone';
+export type DeviceCategory = 'desktop' | 'tablet' | 'mobile' | 'unknown';
 
 export interface DeviceClassification {
   category: DeviceCategory;
@@ -34,8 +34,11 @@ const EXPLICIT_IPAD_UA_RE = /\biPad\b/i;
 const EXPLICIT_IPAD_PLATFORM_RE = /^iPad/i;
 const ANDROID_RE = /\bAndroid\b/i;
 const MOBILE_TOKEN_RE = /\bMobile\b/i;
-const TABLET_HINT_RE = /\b(Tablet|PlayBook|Kindle|Silk|SM-T|SM-X|Nexus 7|Nexus 9|Nexus 10|KF[A-Z]{2,})\b/i;
+const TABLET_HINT_RE =
+  /\b(Tablet|PlayBook|Kindle|Silk|SM-T|SM-X|Nexus 7|Nexus 9|Nexus 10|KF[A-Z]{2,})\b/i;
 const ARM_LINUX_PLATFORM_RE = /^Linux\s+(arm|aarch)/i;
+const DESKTOP_OS_RE =
+  /\b(Windows NT|Macintosh|MacIntel|Mac OS X|Linux x86_64|X11|CrOS|Win32|Win64)\b/i;
 
 interface NavigatorUADataLike {
   mobile?: boolean;
@@ -43,30 +46,35 @@ interface NavigatorUADataLike {
 }
 
 /**
- * Classifies the current device into `desktop`, `tablet`, or `phone`.
+ * Classifies the current device into `desktop`, `tablet`, `mobile`, or `unknown`.
  *
  * Official BeBoard policy:
- * - Supported: desktop PCs, laptops, desktop browsers, and tablets (iPad, Android tablets).
- * - Unsupported: mobile phones.
+ * - Supported: desktop PCs, laptops, desktop browsers, tablets (iPad, Android tablets),
+ *   and conservative fallback for `unknown` devices.
+ * - Unsupported: confidently detected mobile phones.
  *
  * Strategy:
- * 1. Explicit phone / tablet UA, platform, and Chromium `userAgentData.mobile` hints.
- * 2. Distinguishes Android phones from Android tablets without blocking all touch devices.
- * 3. Detects iPhone / Android phones in "Desktop site" mode whenever hardware signals remain
- *    exposed (`maxTouchPoints > 0`, coarse-only pointer, no hover, and phone-sized physical screen).
- * 4. Does NOT rely solely on viewport width or CSS breakpoints, so narrow desktop windows stay allowed.
+ * 1. Explicit iPad UA / platform remains supported as `tablet`.
+ * 2. Explicit phone-only OS / browser tokens (`iPhone`, `iPod`, `Windows Phone`, etc.)
+ *    classify as `mobile`.
+ * 3. Chromium `userAgentData.mobile === true` classifies as `mobile` unless conflicting
+ *    high-confidence desktop mouse/hover + large-screen desktop OS signals are present.
+ * 4. Android UAs distinguish phones (`Mobile` token or phone-sized screen) from tablets.
+ * 5. Phones in "Desktop site" mode are caught whenever reliable hardware signals remain
+ *    exposed (`maxTouchPoints`, coarse-only pointer, no hover, and phone-sized physical screen).
+ * 6. Viewport width / CSS breakpoints are never used alone, so resized desktop windows stay allowed.
  *
  * Known limitation:
- * Aggressive user-agent/client-hint spoofing or extensions that also falsify `screen.*`,
- * `navigator.platform`, `maxTouchPoints`, and pointer media queries can make a phone
- * indistinguishable from a desktop device. No client-side script can guarantee 100% detection
- * in that scenario.
+ * Aggressive user-agent/client-hint spoofing or browser extensions that also falsify
+ * `window.screen.*`, `navigator.platform`, `maxTouchPoints`, and pointer media queries
+ * can make a mobile phone indistinguishable from a desktop device. No client-side script
+ * can guarantee 100% detection in that scenario.
  */
 export function classifyDevice(input: DeviceProbeInput): DeviceClassification {
-  const ua = input.userAgent ?? '';
-  const platform = input.platform ?? '';
+  const ua = (input.userAgent ?? '').trim();
+  const platform = (input.platform ?? '').trim();
   const maxTouchPoints = input.maxTouchPoints ?? 0;
-  const uaDataPlatform = input.uaDataPlatform ?? '';
+  const uaDataPlatform = (input.uaDataPlatform ?? '').trim();
   const screenW = input.screenWidth ?? 0;
   const screenH = input.screenHeight ?? 0;
   const hasScreenMetrics = screenW > 0 && screenH > 0;
@@ -83,6 +91,9 @@ export function classifyDevice(input: DeviceProbeInput): DeviceClassification {
     !input.anyFinePointer &&
     !input.anyHover;
 
+  const hasDesktopPointer =
+    !input.coarsePointer && Boolean(input.anyFinePointer) && Boolean(input.anyHover);
+
   // 1. Explicit iPad always remains supported as a tablet
   if (EXPLICIT_IPAD_UA_RE.test(ua) || EXPLICIT_IPAD_PLATFORM_RE.test(platform)) {
     return { category: 'tablet', isSupported: true, reason: 'explicit-ipad' };
@@ -90,24 +101,37 @@ export function classifyDevice(input: DeviceProbeInput): DeviceClassification {
 
   // 2. Explicit iPhone / iPod / legacy mobile-phone OS signals
   if (EXPLICIT_PHONE_PLATFORM_RE.test(platform)) {
-    return { category: 'phone', isSupported: false, reason: 'explicit-phone-platform' };
+    return { category: 'mobile', isSupported: false, reason: 'explicit-phone-platform' };
   }
   if (EXPLICIT_PHONE_UA_RE.test(ua)) {
-    return { category: 'phone', isSupported: false, reason: 'explicit-phone-ua' };
+    return { category: 'mobile', isSupported: false, reason: 'explicit-phone-ua' };
   }
 
-  // 3. Chromium User-Agent Client Hints: `mobile: true` identifies phones, not tablets
+  // 3. Chromium User-Agent Client Hints: `mobile: true` identifies phones, not tablets.
+  //    Handle conflicting signals conservatively if a real large-screen fine-pointer desktop OS reports it.
   if (input.uaDataMobile === true) {
-    return { category: 'phone', isSupported: false, reason: 'ua-data-mobile' };
+    const looksLikeRealDesktop =
+      hasDesktopPointer &&
+      hasScreenMetrics &&
+      minScreen >= 720 &&
+      /\b(Windows|Macintosh|CrOS)\b/i.test(`${ua} ${uaDataPlatform}`);
+    if (looksLikeRealDesktop) {
+      return {
+        category: 'desktop',
+        isSupported: true,
+        reason: 'conflicting-desktop-over-uadata',
+      };
+    }
+    return { category: 'mobile', isSupported: false, reason: 'ua-data-mobile' };
   }
 
   // 4. Android UA: distinguish phone vs tablet
   if (ANDROID_RE.test(ua)) {
     if (MOBILE_TOKEN_RE.test(ua)) {
-      return { category: 'phone', isSupported: false, reason: 'android-mobile-ua' };
+      return { category: 'mobile', isSupported: false, reason: 'android-mobile-ua' };
     }
     if (hasPhoneSizedScreen && !TABLET_HINT_RE.test(ua)) {
-      return { category: 'phone', isSupported: false, reason: 'android-phone-screen' };
+      return { category: 'mobile', isSupported: false, reason: 'android-phone-screen' };
     }
     return { category: 'tablet', isSupported: true, reason: 'android-tablet-ua' };
   }
@@ -125,7 +149,7 @@ export function classifyDevice(input: DeviceProbeInput): DeviceClassification {
   const isAppleDesktopUa = /Macintosh|MacIntel/i.test(ua) || /^MacIntel$/i.test(platform);
   if (isAppleDesktopUa && maxTouchPoints > 1) {
     if (hasPhoneSizedScreen && !input.anyHover) {
-      return { category: 'phone', isSupported: false, reason: 'ios-desktop-mode-phone' };
+      return { category: 'mobile', isSupported: false, reason: 'ios-desktop-mode-phone' };
     }
     return { category: 'tablet', isSupported: true, reason: 'ipados-desktop-ua' };
   }
@@ -137,7 +161,7 @@ export function classifyDevice(input: DeviceProbeInput): DeviceClassification {
       ARM_LINUX_PLATFORM_RE.test(platform) ||
       maxTouchPoints >= 2)
   ) {
-    return { category: 'phone', isSupported: false, reason: 'touch-only-phone-hardware' };
+    return { category: 'mobile', isSupported: false, reason: 'touch-only-phone-hardware' };
   }
 
   // 7. Android tablet in Desktop site mode (large screen + Android/ARM platform + touch)
@@ -149,7 +173,24 @@ export function classifyDevice(input: DeviceProbeInput): DeviceClassification {
     return { category: 'tablet', isSupported: true, reason: 'android-tablet-desktop-ua' };
   }
 
-  return { category: 'desktop', isSupported: true, reason: 'desktop-default' };
+  // 8. Recognized desktop OS / platform
+  if (DESKTOP_OS_RE.test(`${ua} ${platform} ${uaDataPlatform}`)) {
+    return { category: 'desktop', isSupported: true, reason: 'desktop-os' };
+  }
+
+  // 9. Conservative fallback: avoid blocking legitimate unknown browsers/devices
+  return { category: 'unknown', isSupported: true, reason: 'unknown-fallback' };
+}
+
+/**
+ * Returns true only when support status changes (`supported <-> blocked`), avoiding
+ * unnecessary workspace remounts on orientation or resize changes.
+ */
+export function hasDeviceSupportChanged(
+  prev: DeviceClassification,
+  next: DeviceClassification
+): boolean {
+  return prev.isSupported !== next.isSupported;
 }
 
 function readMediaQuery(query: string): boolean | undefined {
@@ -169,7 +210,7 @@ function readMediaQuery(query: string): boolean | undefined {
  */
 export function classifyCurrentDevice(): DeviceClassification {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') {
-    return { category: 'desktop', isSupported: true, reason: 'non-browser' };
+    return { category: 'unknown', isSupported: true, reason: 'non-browser' };
   }
 
   const nav = navigator as Navigator & { userAgentData?: NavigatorUADataLike };
@@ -191,4 +232,45 @@ export function classifyCurrentDevice(): DeviceClassification {
     anyFinePointer: readMediaQuery('(any-pointer: fine)'),
     anyHover: readMediaQuery('(any-hover: hover)'),
   });
+}
+
+/**
+ * Listens for meaningful hardware/pointer/orientation changes (not continuous window resizes)
+ * and notifies only when `isSupported` actually transitions.
+ */
+export function subscribeDeviceSupportChanges(
+  initial: DeviceClassification,
+  onSupportChange: (next: DeviceClassification) => void
+): () => void {
+  if (typeof window === 'undefined') return () => {};
+  let current = initial;
+
+  const evaluate = () => {
+    const next = classifyCurrentDevice();
+    if (hasDeviceSupportChanged(current, next)) {
+      current = next;
+      onSupportChange(next);
+    }
+  };
+
+  const mqls: MediaQueryList[] = [];
+  if (typeof window.matchMedia === 'function') {
+    for (const q of ['(pointer: coarse)', '(any-pointer: fine)', '(any-hover: hover)']) {
+      try {
+        const mql = window.matchMedia(q);
+        mql.addEventListener?.('change', evaluate);
+        mqls.push(mql);
+      } catch {
+        // Ignore unsupported queries
+      }
+    }
+  }
+  window.addEventListener('orientationchange', evaluate);
+
+  return () => {
+    window.removeEventListener('orientationchange', evaluate);
+    for (const mql of mqls) {
+      mql.removeEventListener?.('change', evaluate);
+    }
+  };
 }
