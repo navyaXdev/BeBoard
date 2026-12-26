@@ -6,7 +6,10 @@ import { LayersPanel } from './components/ui/LayersPanel';
 import { ShapeInspector } from './components/ui/ShapeInspector';
 import { ArrowInspector } from './components/ui/ArrowInspector';
 import { DrawingPanel } from './components/ui/DrawingPanel';
-import { BoardTextBoxEditorOverlay } from './components/ui/BoardTextBoxEditorOverlay';
+import {
+  BoardTextBoxEditorOverlay,
+  TextBoxStatusToast,
+} from './components/ui/BoardTextBoxEditorOverlay';
 import { NoteEditorOverlay } from './components/ui/NoteEditorOverlay';
 import {
   PhotoCaptionOverlay,
@@ -844,6 +847,7 @@ export function App() {
         <PagePickerDialog />
         <DocumentDeleteDialog />
         <DocumentStatusToast />
+        <TextBoxStatusToast />
       </div>
       {activeViewer?.kind === 'note' && <NoteViewer />}
       {activeViewer?.kind === 'photo' && <PhotoViewer />}

@@ -19,6 +19,7 @@ import {
   Trash2,
   Underline,
   Undo2,
+  X,
 } from 'lucide-react';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
@@ -1871,5 +1872,69 @@ export function BoardTextBoxEditorOverlay() {
         />
       )}
     </>
+  );
+}
+
+function isTextBoxErrorStatus(message: string): boolean {
+  return /could not|failed|limit|error|unable/i.test(message);
+}
+
+export function TextBoxStatusToastView({
+  statusMessage,
+  onDismiss,
+}: {
+  statusMessage: string | null;
+  onDismiss: () => void;
+}) {
+  if (!statusMessage) return null;
+
+  const isError = isTextBoxErrorStatus(statusMessage);
+
+  return (
+    <div
+      role={isError ? 'alert' : 'status'}
+      aria-live={isError ? 'assertive' : 'polite'}
+      className={`hud-paper-sheet hud-paper-curl fixed right-4 top-40 z-50 flex max-w-[min(22rem,calc(100vw-24px))] items-center gap-2 rounded-[4px] border px-3 py-2 shadow-[0_8px_18px_rgba(0,0,0,0.55)] ${
+        isError ? 'border-[#8E2F25]' : 'border-[var(--hud-paper-stitch)]'
+      }`}
+    >
+      <span
+        className={`font-hud-data text-sm font-bold ${
+          isError ? 'text-[#8E2F25]' : 'text-[var(--hud-ink)]'
+        }`}
+      >
+        {statusMessage}
+      </span>
+      <button
+        type="button"
+        onClick={onDismiss}
+        aria-label="Dismiss text box message"
+        className="hud-key flex h-6 w-6 shrink-0 items-center justify-center rounded-[2px]"
+      >
+        <X className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Displays TextBox limit, storage-error, and item-removal status notices using
+ * the existing Detective HUD toast stack (never unmounted when selection clears).
+ */
+export function TextBoxStatusToast() {
+  const statusMessage = useTextBoxesStore((s) => s.statusMessage);
+  const clearStatusMessage = useTextBoxesStore((s) => s.clearStatusMessage);
+
+  useEffect(() => {
+    if (!statusMessage) return;
+    const t = window.setTimeout(() => clearStatusMessage(), 5000);
+    return () => window.clearTimeout(t);
+  }, [statusMessage, clearStatusMessage]);
+
+  return (
+    <TextBoxStatusToastView
+      statusMessage={statusMessage}
+      onDismiss={clearStatusMessage}
+    />
   );
 }
