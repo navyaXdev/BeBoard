@@ -10,6 +10,8 @@ import {
   BoardTextBoxEditorOverlay,
   TextBoxStatusToast,
 } from './components/ui/BoardTextBoxEditorOverlay';
+import { MultiSelectionBadge } from './components/ui/MultiSelectionBadge';
+import { DeleteToast } from './components/ui/DeleteToast';
 import { NoteEditorOverlay } from './components/ui/NoteEditorOverlay';
 import {
   PhotoCaptionOverlay,
@@ -47,7 +49,16 @@ import {
 import { useShapesStore } from './store/useShapesStore';
 import { useArrowsStore } from './store/useArrowsStore';
 import { useDrawingsStore } from './store/useDrawingsStore';
+import { useGlobalHistoryStore } from './store/useGlobalHistoryStore';
+import { useMultiSelectionStore } from './store/useMultiSelectionStore';
 import { useTextBoxesStore } from './store/useTextBoxesStore';
+import {
+  bulkReorderSelectedLayers,
+  deleteBoardSelection,
+  groupSelectedObjects,
+  pruneGroupsAgainstLiveStores,
+  ungroupSelectedObjects,
+} from './utils/groupOperations';
 import { ensureDefaultConnectorAdaptersRegistered } from './utils/connectorAdapters';
 import { useViewerStore } from './store/useViewerStore';
 import { getNoteDimensions } from './types/note';
@@ -201,6 +212,7 @@ export function App() {
     ensureDefaultConnectorAdaptersRegistered();
     if (allStoresParsedOk) {
       useArrowsStore.getState().reconcileMissingConnections();
+      pruneGroupsAgainstLiveStores(true);
     }
     void photosState.runStartupOrphanCleanup();
     void docsState.runStartupOrphanCleanup();
@@ -309,6 +321,7 @@ export function App() {
       const shapesState = useShapesStore.getState();
       const arrowsState = useArrowsStore.getState();
       const drawingsState = useDrawingsStore.getState();
+      const multiState = useMultiSelectionStore.getState();
       const tbState = useTextBoxesStore.getState();
       const viewerState = useViewerStore.getState();
       const isDocumentDialogOpen =
@@ -328,6 +341,7 @@ export function App() {
         tbState.editingTextBoxId !== null ||
         photosState.confirmDeletePhotoId !== null ||
         ropesState.editingLabelRopeId !== null ||
+        multiState.isConfirmBulkDeleteOpen ||
         isDocumentDialogOpen ||
         isTypingInInput
       ) {
@@ -365,6 +379,7 @@ export function App() {
         drawingsState.draggingStrokeId !== null ||
         drawingsState.isDrawingActive ||
         tbState.draggingTextBoxId !== null ||
+        multiState.isGroupDragging ||
         ropesState.isRopeDragging;
 
       const mod = e.ctrlKey || e.metaKey;
@@ -444,6 +459,30 @@ export function App() {
       const isBracketRight = e.code === 'BracketRight' || key === ']' || key === '}';
       const isBracketLeft = e.code === 'BracketLeft' || key === '[' || key === '{';
       if (mod && !e.altKey && (isBracketRight || isBracketLeft)) {
+        const op = isBracketRight
+          ? e.shiftKey
+            ? 'front'
+            : 'forward'
+          : e.shiftKey
+            ? 'back'
+            : 'backward';
+        if (multiState.items.length >= 2) {
+          if (
+            shouldTriggerLayerShortcut({
+              selectedItemId: 'group',
+              hasOpenEditor: false,
+              isTypingInInput,
+              isDialogOpen: isDocumentDialogOpen,
+              isViewerOpen: viewerState.activeViewer !== null,
+              isViewsOpen: useCameraStore.getState().isViewsOpen,
+              isDragging,
+            })
+          ) {
+            e.preventDefault();
+            bulkReorderSelectedLayers(op);
+            return;
+          }
+        }
         const selectedAnyId =
           docsState.selectedDocumentId ??
           photosState.selectedPhotoId ??
@@ -465,28 +504,35 @@ export function App() {
           })
         ) {
           e.preventDefault();
-          const op = isBracketRight
-            ? e.shiftKey
-              ? 'front'
-              : 'forward'
-            : e.shiftKey
-              ? 'back'
-              : 'backward';
           useLayerHistoryStore.getState().reorderSelected(op);
           return;
         }
       }
 
-      if (mod && !e.altKey && key.toLowerCase() === 'z') {
-        e.preventDefault();
+      if (mod && !e.altKey && key.toLowerCase() === 'g' && !isDragging) {
         if (e.shiftKey) {
-          redo();
-        } else {
-          undo();
+          if (ungroupSelectedObjects()) {
+            e.preventDefault();
+            return;
+          }
+        } else if (multiState.items.length >= 2) {
+          e.preventDefault();
+          groupSelectedObjects();
+          return;
+        }
+      }
+
+      if (mod && !e.altKey && key.toLowerCase() === 'z') {
+        const handled = e.shiftKey
+          ? useGlobalHistoryStore.getState().redo()
+          : useGlobalHistoryStore.getState().undo();
+        if (handled) {
+          e.preventDefault();
         }
       } else if (mod && !e.altKey && key.toLowerCase() === 'y') {
-        e.preventDefault();
-        redo();
+        if (useGlobalHistoryStore.getState().redo()) {
+          e.preventDefault();
+        }
       } else if (key.toLowerCase() === 'g' && !mod && !e.altKey) {
         toggleGrid();
       } else if (key.toLowerCase() === 'l' && !mod && !e.altKey && !isDragging) {
@@ -693,9 +739,13 @@ export function App() {
           }
         }
       } else if (key === 'Delete' && !mod && !e.altKey && !isDragging) {
-        if (ropesState.selectedRopeId) {
+        if (e.repeat) return;
+        if (multiState.items.length >= 2) {
           e.preventDefault();
-          ropesState.deleteRope(ropesState.selectedRopeId);
+          multiState.setConfirmBulkDeleteOpen(true);
+        } else if (ropesState.selectedRopeId) {
+          e.preventDefault();
+          deleteBoardSelection([{ kind: 'rope', id: ropesState.selectedRopeId }]);
         } else if (docsState.selectedDocumentId) {
           e.preventDefault();
           docsState.requestDeleteStackConfirm(docsState.selectedDocumentId);
@@ -704,19 +754,19 @@ export function App() {
           photosState.requestDeleteConfirm(photosState.selectedPhotoId);
         } else if (notesState.selectedNoteId) {
           e.preventDefault();
-          deleteNote(notesState.selectedNoteId);
+          deleteBoardSelection([{ kind: 'note', id: notesState.selectedNoteId }]);
         } else if (shapesState.selectedShapeId) {
           e.preventDefault();
-          shapesState.deleteShape(shapesState.selectedShapeId);
+          deleteBoardSelection([{ kind: 'shape', id: shapesState.selectedShapeId }]);
         } else if (arrowsState.selectedArrowId) {
           e.preventDefault();
-          arrowsState.deleteArrow(arrowsState.selectedArrowId);
+          deleteBoardSelection([{ kind: 'arrow', id: arrowsState.selectedArrowId }]);
         } else if (drawingsState.selectedStrokeId) {
           e.preventDefault();
-          drawingsState.deleteStroke(drawingsState.selectedStrokeId);
+          deleteBoardSelection([{ kind: 'annotation', id: drawingsState.selectedStrokeId }]);
         } else if (tbState.selectedTextBoxId) {
           e.preventDefault();
-          tbState.deleteTextBox(tbState.selectedTextBoxId);
+          deleteBoardSelection([{ kind: 'textbox', id: tbState.selectedTextBoxId }]);
         }
       } else if (
         key === 'Enter' &&
@@ -848,6 +898,8 @@ export function App() {
         <DocumentDeleteDialog />
         <DocumentStatusToast />
         <TextBoxStatusToast />
+        <MultiSelectionBadge />
+        <DeleteToast />
       </div>
       {activeViewer?.kind === 'note' && <NoteViewer />}
       {activeViewer?.kind === 'photo' && <PhotoViewer />}

@@ -262,8 +262,8 @@ describe('ConfirmDeleteDialog visual, safety, accessibility & responsive contrac
 
     // PhotoOverlays: permanent warning + returns promise for pending lock
     expect(photoOverlaysSource).toContain('iconVariant="warning"');
-    expect(photoOverlaysSource).toContain('Permanent action — there is no undo for photos yet.');
-    expect(photoOverlaysSource).toContain('return deletePhoto(photo.id)');
+    expect(photoOverlaysSource).toContain('You can undo this removal with Ctrl+Z or the Undo toast.');
+    expect(photoOverlaysSource).toContain("deleteBoardSelection([{ kind: 'photo', id: photo.id }])");
     expect(photoOverlaysSource).toContain('Remove Photo');
     expect(photoOverlaysSource).toContain('zIndexClass="z-50"');
   });

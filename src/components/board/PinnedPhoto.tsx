@@ -8,6 +8,7 @@ import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useLayerHistoryStore } from '../../store/useLayerHistoryStore';
+import { useIsMultiSelected } from '../../store/useMultiSelectionStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
 import { useShapesStore } from '../../store/useShapesStore';
@@ -16,6 +17,11 @@ import {
   FLOATING_TOOLBAR_Z_INDEX_RANGE,
   useIsAnyDialogOpen,
 } from '../../utils/floatingToolbar';
+import {
+  isCtrlMultiSelectClick,
+  toggleMultiSelectBoardObject,
+} from '../../utils/multiSelection';
+import { tryStartBoardGroupDrag } from '../../utils/groupDragController';
 import { projectItemScreenRect } from '../../utils/viewerMath';
 import { BOARD_FRONT_Z } from '../../types/note';
 import { type PinnedPhoto as PinnedPhotoType, getPhotoDimensions } from '../../types/photo';
@@ -80,6 +86,7 @@ export function PinnedPhoto({
   onDuplicate,
   onRequestDelete,
 }: PinnedPhotoProps) {
+  const camera = useThree((s) => s.camera);
   const gl = useThree((s) => s.gl);
   const raycaster = useThree((s) => s.raycaster);
   const size = useThree((s) => s.size);
@@ -91,6 +98,8 @@ export function PinnedPhoto({
   const isLayerHovered = useLayerHistoryStore(
     (s) => s.hoveredLayerItem?.kind === 'photo' && s.hoveredLayerItem.id === photo.id
   );
+  const isMultiSelected = useIsMultiSelected('photo', photo.id);
+  const hasSelectionOutline = isSelected || isMultiSelected;
 
   const dims = getPhotoDimensions(photo.width, photo.aspect);
   const unitDims = getPhotoDimensions(1, photo.aspect);
@@ -268,6 +277,10 @@ export function PinnedPhoto({
     }
 
     e.stopPropagation();
+    if (!isEditingCaption && isCtrlMultiSelectClick(e)) {
+      toggleMultiSelectBoardObject('photo', photo.id);
+      return;
+    }
     downPosRef.current = { x: e.clientX, y: e.clientY };
 
     let offsetX = 0;
@@ -275,6 +288,21 @@ export function PinnedPhoto({
     if (raycaster.ray.intersectPlane(BOARD_FRONT_PLANE, hitPoint)) {
       offsetX = photo.x - hitPoint.x;
       offsetY = photo.y - hitPoint.y;
+
+      if (
+        !isEditingCaption &&
+        tryStartBoardGroupDrag({
+          kind: 'photo',
+          id: photo.id,
+          worldX: hitPoint.x,
+          worldY: hitPoint.y,
+          domElement: gl.domElement,
+          camera,
+          pointerId: e.pointerId,
+        })
+      ) {
+        return;
+      }
     }
 
     onStartDrag(photo.id, offsetX, offsetY);
@@ -328,6 +356,7 @@ export function PinnedPhoto({
 
   const handleDoubleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
+    if (e.ctrlKey || e.metaKey) return;
     openPhotoViewer();
   };
 
@@ -377,6 +406,7 @@ export function PinnedPhoto({
         renderOrder={baseRenderOrder + 2}
         onPointerDown={handleBodyPointerDown}
         onPointerUp={handleBodyPointerUp}
+        onClick={(e) => e.stopPropagation()}
         onDoubleClick={handleDoubleClick}
       >
         <meshStandardMaterial
@@ -399,8 +429,8 @@ export function PinnedPhoto({
         </mesh>
       </group>
 
-      {/* Selected / hovered brass outline + 4 proportional corner scale handles + floating controls */}
-      {(isSelected || isLayerHovered) && !isViewerOpen && (
+      {/* Selected / multi-selected / hovered brass outline + 4 proportional corner scale handles + floating controls */}
+      {(hasSelectionOutline || isLayerHovered) && !isViewerOpen && (
         <lineSegments
           scale={[photo.width, photo.width, 1]}
           geometry={outlineGeom}
@@ -409,9 +439,9 @@ export function PinnedPhoto({
           raycast={() => {}}
         >
           <lineBasicMaterial
-            color={isSelected ? '#C9A46A' : '#EAD9B0'}
-            transparent={!isSelected}
-            opacity={isSelected ? 1 : 0.85}
+            color={hasSelectionOutline ? '#C9A46A' : '#EAD9B0'}
+            transparent={!hasSelectionOutline}
+            opacity={hasSelectionOutline ? 1 : 0.85}
           />
         </lineSegments>
       )}

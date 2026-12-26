@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useDrawingsStore } from '../../store/useDrawingsStore';
+import { deleteBoardSelection } from '../../utils/groupOperations';
 import { useViewerStore } from '../../store/useViewerStore';
 import {
   DRAWING_COLOR_SWATCHES,
@@ -57,7 +58,6 @@ export function DrawingPanel() {
   const setEraserThickness = useDrawingsStore((s) => s.setEraserThickness);
   const updateSelectedStroke = useDrawingsStore((s) => s.updateSelectedStroke);
   const duplicateStroke = useDrawingsStore((s) => s.duplicateStroke);
-  const deleteStroke = useDrawingsStore((s) => s.deleteStroke);
   const undo = useDrawingsStore((s) => s.undo);
   const redo = useDrawingsStore((s) => s.redo);
   const bounds = useBoardStore((s) => s.bounds);
@@ -598,7 +598,7 @@ export function DrawingPanel() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => deleteStroke(selectedStroke.id)}
+                  onClick={() => deleteBoardSelection([{ kind: 'annotation', id: selectedStroke.id }])}
                   className="hud-key flex h-7 flex-1 items-center justify-center gap-1 rounded-[2px] px-2 text-[11px] font-bold text-[#8E2F25]"
                 >
                   <Trash2 className="h-3 w-3" />

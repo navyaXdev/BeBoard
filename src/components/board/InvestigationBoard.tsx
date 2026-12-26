@@ -17,6 +17,7 @@ import { DrawingsLayer } from './DrawingsLayer';
 import { useArrowsStore } from '../../store/useArrowsStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useDrawingsStore } from '../../store/useDrawingsStore';
+import { useMultiSelectionStore } from '../../store/useMultiSelectionStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
@@ -46,7 +47,8 @@ export function InvestigationBoard() {
           toneMapping: THREE.ACESFilmicToneMapping,
           toneMappingExposure: 1.05,
         }}
-        onPointerMissed={() => {
+        onPointerMissed={(e) => {
+          if (e.ctrlKey || e.metaKey) return;
           clearSelection();
           clearPhotoSelection();
           clearDocumentSelection();
@@ -54,6 +56,7 @@ export function InvestigationBoard() {
           useShapesStore.getState().clearShapeSelection();
           useArrowsStore.getState().clearArrowSelection();
           useDrawingsStore.getState().clearStrokeSelection();
+          useMultiSelectionStore.getState().clearMultiSelection();
           const ropesState = useRopesStore.getState();
           ropesState.selectRope(null);
           if (ropesState.ropeMode && ropesState.pendingFrom) {

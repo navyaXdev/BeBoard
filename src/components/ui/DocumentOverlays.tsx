@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { X } from 'lucide-react';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
+import { deleteBoardSelection } from '../../utils/groupOperations';
 import { ConfirmDeleteDialog } from './ConfirmDeleteDialog';
 
 export function DocumentDeleteDialog() {
@@ -14,7 +15,6 @@ export function DocumentDeleteDialog() {
   const requestDeleteFileConfirm = useDocumentsStore(
     (s) => s.requestDeleteFileConfirm
   );
-  const deletePinnedStack = useDocumentsStore((s) => s.deletePinnedStack);
   const deleteDocumentFile = useDocumentsStore((s) => s.deleteDocumentFile);
 
   const stack = confirmStackId
@@ -73,7 +73,7 @@ export function DocumentDeleteDialog() {
         if (file) requestDeleteFileConfirm(null);
       }}
       onConfirm={() => {
-        if (stack) deletePinnedStack(stack.id);
+        if (stack) deleteBoardSelection([{ kind: 'document', id: stack.id }]);
         else if (file) return deleteDocumentFile(file.id);
       }}
     />

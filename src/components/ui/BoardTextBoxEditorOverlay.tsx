@@ -24,6 +24,7 @@ import {
 import { useBoardStore } from '../../store/useBoardStore';
 import { useCameraStore } from '../../store/useCameraStore';
 import { useTextBoxesStore } from '../../store/useTextBoxesStore';
+import { deleteBoardSelection } from '../../utils/groupOperations';
 import { useViewerStore } from '../../store/useViewerStore';
 import { LayerOrderButtons } from './LayerOrderButtons';
 import {
@@ -248,7 +249,6 @@ export function BoardTextBoxEditorOverlay() {
   const updateDraftLive = useTextBoxesStore((s) => s.updateDraftLive);
   const finishEditing = useTextBoxesStore((s) => s.finishEditing);
   const cancelEditing = useTextBoxesStore((s) => s.cancelEditing);
-  const deleteTextBox = useTextBoxesStore((s) => s.deleteTextBox);
 
   const setBoxTextStyle = useTextBoxesStore((s) => s.setBoxTextStyle);
   const applyTextStyleToRange = useTextBoxesStore((s) => s.applyTextStyleToRange);
@@ -1298,7 +1298,7 @@ export function BoardTextBoxEditorOverlay() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => deleteTextBox(activeBox.id)}
+                    onClick={() => deleteBoardSelection([{ kind: 'textbox', id: activeBox.id }])}
                     title="Delete text box (Delete)"
                     aria-label="Delete text box"
                     className="hud-key flex h-[26px] w-[26px] items-center justify-center rounded-[2px] text-[#8E2F25]"

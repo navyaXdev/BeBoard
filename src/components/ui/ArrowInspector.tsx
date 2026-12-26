@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useArrowsStore } from '../../store/useArrowsStore';
+import { deleteBoardSelection } from '../../utils/groupOperations';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useNotesStore } from '../../store/useNotesStore';
@@ -80,7 +81,6 @@ export function ArrowInspector() {
   const updateArrowStyle = useArrowsStore((s) => s.updateArrowStyle);
   const toggleArrowLock = useArrowsStore((s) => s.toggleArrowLock);
   const duplicateArrow = useArrowsStore((s) => s.duplicateArrow);
-  const deleteArrow = useArrowsStore((s) => s.deleteArrow);
   const clearArrowSelection = useArrowsStore((s) => s.clearArrowSelection);
   const undo = useArrowsStore((s) => s.undo);
   const redo = useArrowsStore((s) => s.redo);
@@ -243,7 +243,7 @@ export function ArrowInspector() {
               <button
                 type="button"
                 disabled={arrow.locked}
-                onClick={() => deleteArrow(arrow.id)}
+                onClick={() => deleteBoardSelection([{ kind: 'arrow', id: arrow.id }])}
                 title={arrow.locked ? 'Unlock before deleting' : 'Delete arrow (Delete)'}
                 aria-label="Delete arrow"
                 className="hud-key flex h-7 flex-1 items-center justify-center rounded-[2px] border-[#8E2F25]/60 text-[#8E2F25]"

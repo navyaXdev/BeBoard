@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
+import { useIsMultiSelected, useMultiSelectionStore } from '../../store/useMultiSelectionStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
 import { useShapesStore } from '../../store/useShapesStore';
@@ -10,6 +11,12 @@ import { getPhotoDimensions } from '../../types/photo';
 import { getDocumentStackDimensions } from '../../utils/documentBounds';
 import { ROPE_COLORS, ROPE_THICKNESS_RADIUS, type Rope } from '../../types/rope';
 import { canSelectRopeHitTube } from '../../utils/inputPriority';
+import {
+  isCtrlMultiSelectClick,
+  selectSingleBoardObject,
+  toggleMultiSelectBoardObject,
+} from '../../utils/multiSelection';
+import { useGroupsStore } from '../../store/useGroupsStore';
 import {
   ROPE_BASE_RENDER_ORDER,
   ROPE_SHADOW_RENDER_ORDER,
@@ -271,7 +278,8 @@ export function ConnectedRope({
   // Sub-millimeter deterministic tie-breaker with renderOrder separation (no large item/rope scaling)
   const microZBias = (ropeOrder % 12) * 0.0004;
   const baseRenderOrder = ROPE_BASE_RENDER_ORDER + ropeOrder * ROPE_SLOTS_PER_ROPE;
-  const showHighlight = isSelected || isHighlightedByItem;
+  const isMultiSelected = useIsMultiSelected('rope', rope.id);
+  const showHighlight = isSelected || isMultiSelected || isHighlightedByItem;
 
   useFrame(() => {
     const cache = frameCacheRef.current;
@@ -448,6 +456,18 @@ export function ConnectedRope({
     }
 
     e.stopPropagation();
+    if (isCtrlMultiSelectClick(e)) {
+      toggleMultiSelectBoardObject('rope', rope.id);
+      return;
+    }
+    const existingGroup = useGroupsStore.getState().findGroupForItem('rope', rope.id);
+    if (existingGroup && existingGroup.members.length >= 2) {
+      clearOtherLayerSelections();
+      selectRope(null);
+      useMultiSelectionStore.getState().setItems(existingGroup.members);
+      return;
+    }
+    useMultiSelectionStore.getState().clearMultiSelection();
     clearOtherLayerSelections();
     selectRope(rope.id);
   };
@@ -499,6 +519,12 @@ export function ConnectedRope({
           geometry={hitGeom}
           userData={{ hitLayer: 'rope-hit-tube', id: rope.id }}
           onPointerDown={handleHitPointerDown}
+          onClick={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            if (e.ctrlKey || e.metaKey) return;
+            selectSingleBoardObject('rope', rope.id);
+          }}
           onPointerEnter={() => {
             document.body.style.cursor = 'pointer';
           }}

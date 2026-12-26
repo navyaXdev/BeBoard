@@ -357,6 +357,10 @@ interface DocumentsStoreState {
   deleteDocumentFile: (docId: string, storage?: DocumentBlobStore) => Promise<void>;
 
   renormalizeZIndices: (map: Map<string, number>) => boolean;
+  applyPinnedDocsBatch: (
+    pinnedDocs: ReadonlyArray<PinnedDocument>,
+    options?: { persist?: boolean }
+  ) => boolean;
   hydrateDocuments: () => void;
   runStartupOrphanCleanup: (storage?: DocumentBlobStore) => Promise<string[]>;
 }
@@ -929,6 +933,18 @@ export const useDocumentsStore = create<DocumentsStoreState>((set, get) => ({
       if (!saved) return false;
       set({ pinnedDocs: nextPinned });
     }
+    return true;
+  },
+
+  applyPinnedDocsBatch: (pinnedDocs, options) => {
+    const nextPinned = pinnedDocs.map((d) => ({
+      ...d,
+      pages: d.pages.slice(),
+    }));
+    if (options?.persist !== false) {
+      if (!savePinnedDocsToStorage(nextPinned)) return false;
+    }
+    set({ pinnedDocs: nextPinned });
     return true;
   },
 

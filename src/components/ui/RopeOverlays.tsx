@@ -6,6 +6,7 @@ import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { countRopesForItem, useRopesStore } from '../../store/useRopesStore';
+import { deleteBoardSelection } from '../../utils/groupOperations';
 import { useViewerStore } from '../../store/useViewerStore';
 import { getNoteDimensions } from '../../types/note';
 import { getPhotoDimensions } from '../../types/photo';
@@ -49,7 +50,6 @@ export function RopeSelectionControls() {
   const editingLabelRopeId = useRopesStore((s) => s.editingLabelRopeId);
   const isViewerOpen = useViewerStore((s) => s.activeViewer !== null);
   const updateRope = useRopesStore((s) => s.updateRope);
-  const deleteRope = useRopesStore((s) => s.deleteRope);
   const startEditingRopeLabel = useRopesStore((s) => s.startEditingRopeLabel);
   const finishEditingRopeLabel = useRopesStore((s) => s.finishEditingRopeLabel);
   const cancelEditingRopeLabel = useRopesStore((s) => s.cancelEditingRopeLabel);
@@ -185,7 +185,7 @@ export function RopeSelectionControls() {
 
           <button
             type="button"
-            onClick={() => deleteRope(rope.id)}
+            onClick={() => deleteBoardSelection([{ kind: 'rope', id: rope.id }])}
             aria-label="Delete rope"
             title="Delete rope (Delete)"
             className="hud-key flex min-h-[28px] items-center justify-center rounded-[2px] border border-[#8E2F25]/60 px-2 text-[#8E2F25] focus-visible:outline-2 focus-visible:outline-[#2B2118] focus-visible:outline-offset-2"

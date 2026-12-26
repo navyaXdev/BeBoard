@@ -237,6 +237,10 @@ interface NotesStoreState {
   clearSelection: () => void;
   hydrateNotes: () => void;
   renormalizeZIndices: (map: Map<string, number>) => boolean;
+  applyNotesBatch: (
+    notes: ReadonlyArray<StickyNote>,
+    options?: { persist?: boolean }
+  ) => boolean;
 }
 
 const initialNotesLoad = loadNotesFromStorageWithStatus();
@@ -745,6 +749,19 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
       if (!saved) return false;
       set({ notes: nextNotes });
     }
+    return true;
+  },
+
+  applyNotesBatch: (notes, options) => {
+    const nextNotes = notes.map((n) => ({
+      ...n,
+      runs: n.runs.map((r) => ({ ...r })),
+      blocks: n.blocks.map((b) => ({ ...b })),
+    }));
+    if (options?.persist !== false) {
+      if (!saveNotesToStorage(nextNotes)) return false;
+    }
+    set({ notes: nextNotes });
     return true;
   },
 }));

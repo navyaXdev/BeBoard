@@ -465,6 +465,10 @@ interface TextBoxesStoreState {
   redo: () => boolean;
   clearStatusMessage: () => void;
   renormalizeZIndices: (map: Map<string, number>) => boolean;
+  applyTextBoxesBatch: (
+    textBoxes: ReadonlyArray<BoardTextBox>,
+    options?: { persist?: boolean }
+  ) => boolean;
   hydrateFromStorage: () => void;
 }
 
@@ -1656,6 +1660,16 @@ export const useTextBoxesStore = create<TextBoxesStoreState>((set, get) => ({
       if (!saved) return false;
       set({ textBoxes: nextBoxes });
     }
+    return true;
+  },
+
+  applyTextBoxesBatch: (textBoxes, options) => {
+    const nextBoxes = cloneBoxes(textBoxes);
+    if (options?.persist !== false) {
+      const toPersist = nextBoxes.filter((b) => b.text.trim().length > 0);
+      if (!saveTextBoxesToStorage(toPersist)) return false;
+    }
+    set({ textBoxes: nextBoxes });
     return true;
   },
 

@@ -432,6 +432,10 @@ interface ShapesStoreState {
   redo: () => boolean;
 
   renormalizeZIndices: (map: Map<string, number>) => boolean;
+  applyShapesBatch: (
+    shapes: ReadonlyArray<BoardShape>,
+    options?: { persist?: boolean }
+  ) => boolean;
   hydrateFromStorage: () => void;
 }
 
@@ -1151,6 +1155,17 @@ export const useShapesStore = create<ShapesStoreState>((set, get) => ({
       if (!saveShapesToStorage(nextShapes)) return false;
       set({ shapes: nextShapes });
     }
+    return true;
+  },
+
+  applyShapesBatch: (shapes, options) => {
+    const currentSnapshot = get().shapes;
+    const nextShapes = shapes.map((sh) => ({ ...sh }));
+    if (options?.persist !== false) {
+      if (!saveShapesToStorage(nextShapes)) return false;
+    }
+    set({ shapes: nextShapes });
+    emitConnectorSnapshotDiff('shape', currentSnapshot, nextShapes);
     return true;
   },
 

@@ -10,6 +10,7 @@ import { useNotesStore } from '../../store/useNotesStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useDrawingsStore } from '../../store/useDrawingsStore';
+import { useMultiSelectionStore } from '../../store/useMultiSelectionStore';
 import { useRopesStore } from '../../store/useRopesStore';
 import { useShapesStore } from '../../store/useShapesStore';
 import { useTextBoxesStore } from '../../store/useTextBoxesStore';
@@ -175,6 +176,7 @@ export function CameraRig() {
   const isDrawingActive = useDrawingsStore((s) => s.isDrawingActive);
   const draggingStrokeId = useDrawingsStore((s) => s.draggingStrokeId);
   const draggingTextBoxId = useTextBoxesStore((s) => s.draggingTextBoxId);
+  const isGroupDragging = useMultiSelectionStore((s) => s.isGroupDragging);
   const editingTextBoxId = useTextBoxesStore((s) => s.editingTextBoxId);
   const bounds = useBoardStore((s) => s.bounds);
   const cameraCommand = useBoardStore((s) => s.cameraCommand);
@@ -182,6 +184,26 @@ export function CameraRig() {
   const clearCameraCommand = useBoardStore((s) => s.clearCameraCommand);
   const cameraFocusTarget = useBoardStore((s) => s.cameraFocusTarget);
   const clearCameraFocusTarget = useBoardStore((s) => s.clearCameraFocusTarget);
+  const [isCtrlDown, setIsCtrlDown] = useState(false);
+
+  // Prevent OrbitControls from treating Ctrl/Cmd + left-click multi-selection as camera pan/orbit
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Control' || ev.key === 'Meta') setIsCtrlDown(true);
+    };
+    const onKeyUp = (ev: KeyboardEvent) => {
+      if (ev.key === 'Control' || ev.key === 'Meta') setIsCtrlDown(false);
+    };
+    const onBlur = () => setIsCtrlDown(false);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
 
   const requestedPreset = useCameraStore((s) => s.requestedPreset);
   const presetNonce = useCameraStore((s) => s.presetNonce);
@@ -588,7 +610,9 @@ export function CameraRig() {
         !draggingStrokeId &&
         !(isDrawOpen && drawMode !== 'select') &&
         !draggingTextBoxId &&
-        !editingTextBoxId
+        !editingTextBoxId &&
+        !isGroupDragging &&
+        !isCtrlDown
       }
       enableDamping
       dampingFactor={0.085}

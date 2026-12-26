@@ -2,7 +2,9 @@ import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useThree } from '@react-three/fiber';
 import { useBoardStore } from '../../store/useBoardStore';
+import { useMultiSelectionStore } from '../../store/useMultiSelectionStore';
 import { useNotesStore } from '../../store/useNotesStore';
+import { deleteBoardSelection } from '../../utils/groupOperations';
 import { useRopesStore } from '../../store/useRopesStore';
 import { BOARD_FRONT_Z } from '../../types/note';
 import { clearOtherLayerSelections, makeLayerKey } from '../../utils/layerOrder';
@@ -27,7 +29,6 @@ export function StickyNotesLayer() {
   const moveNoteTo = useNotesStore((s) => s.moveNoteTo);
   const endNoteDrag = useNotesStore((s) => s.endNoteDrag);
   const startEditing = useNotesStore((s) => s.startEditing);
-  const deleteNote = useNotesStore((s) => s.deleteNote);
 
   const bounds = useBoardStore((s) => s.bounds);
   const { camera, gl } = useThree();
@@ -103,12 +104,17 @@ export function StickyNotesLayer() {
   const handleStartDrag = useCallback(
     (noteId: string, grabOffsetX: number, grabOffsetY: number) => {
       grabOffsetRef.current = { x: grabOffsetX, y: grabOffsetY };
+      useMultiSelectionStore.getState().clearMultiSelection();
       clearOtherLayerSelections('note');
       useRopesStore.getState().selectRope(null);
       startNoteDrag(noteId);
     },
     [startNoteDrag]
   );
+
+  const handleDeleteNote = useCallback((noteId: string) => {
+    deleteBoardSelection([{ kind: 'note', id: noteId }]);
+  }, []);
 
   return (
     <group name="sticky-notes-layer">
@@ -122,7 +128,7 @@ export function StickyNotesLayer() {
           isEditing={editingNoteId === note.id}
           onStartDrag={handleStartDrag}
           onEdit={startEditing}
-          onDelete={deleteNote}
+          onDelete={handleDeleteNote}
         />
       ))}
     </group>

@@ -3,6 +3,7 @@ import { useCameraStore } from '../store/useCameraStore';
 import { useDocumentsStore } from '../store/useDocumentsStore';
 import { useDrawingsStore } from '../store/useDrawingsStore';
 import { useLayerHistoryStore } from '../store/useLayerHistoryStore';
+import { useMultiSelectionStore } from '../store/useMultiSelectionStore';
 import { useNotesStore } from '../store/useNotesStore';
 import { usePhotosStore } from '../store/usePhotosStore';
 import { useRopesStore } from '../store/useRopesStore';
@@ -80,18 +81,20 @@ export function clearBoardSelections(exceptKind?: 'photo' | 'document'): void {
 }
 
 /**
- * Clears all board item selections when clicking empty board space.
+ * Clears all board item selections (including multi-selection) when clicking empty board space.
  */
 export function clearAllBoardSelections(): void {
+  useMultiSelectionStore.getState().clearMultiSelection();
   clearBoardSelections();
 }
 
 /**
  * Focuses/selects a keyboard Tab target (photo or document stack) while clearing
  * incompatible selections across every other board layer, including arrows,
- * drawing strokes, and ropes.
+ * drawing strokes, ropes, and multi-selection.
  */
 export function selectTabTargetItem(kind: 'photo' | 'document', id: string): void {
+  useMultiSelectionStore.getState().clearMultiSelection();
   clearBoardSelections(kind);
   if (kind === 'photo') {
     usePhotosStore.getState().selectPhoto(id);
@@ -122,12 +125,14 @@ export function handleGlobalEscape(options: GlobalEscapeOptions): EscapeHandleRe
     docsState.confirmDeleteStackId !== null ||
     docsState.confirmDeleteFileId !== null;
 
+  const multiState = useMultiSelectionStore.getState();
   if (
     notesState.editingNoteId !== null ||
     photosState.editingCaptionPhotoId !== null ||
     tbState.editingTextBoxId !== null ||
     photosState.confirmDeletePhotoId !== null ||
     ropesState.editingLabelRopeId !== null ||
+    multiState.isConfirmBulkDeleteOpen ||
     isDocumentDialogOpen ||
     options.isTypingInInput
   ) {
@@ -146,6 +151,12 @@ export function handleGlobalEscape(options: GlobalEscapeOptions): EscapeHandleRe
   const layerHistoryState = useLayerHistoryStore.getState();
   if (layerHistoryState.isLayersPanelOpen) {
     layerHistoryState.setLayersPanelOpen(false);
+    return 'handled';
+  }
+
+  const multiEscapeState = useMultiSelectionStore.getState();
+  if (multiEscapeState.items.length > 0) {
+    multiEscapeState.clearMultiSelection();
     return 'handled';
   }
 

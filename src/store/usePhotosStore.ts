@@ -181,6 +181,10 @@ interface PhotosStoreState {
   deletePhoto: (id: string, imageStore?: ImageBlobStore) => Promise<void>;
 
   renormalizeZIndices: (map: Map<string, number>) => boolean;
+  applyPhotosBatch: (
+    photos: ReadonlyArray<PinnedPhoto>,
+    options?: { persist?: boolean }
+  ) => boolean;
   runStartupOrphanCleanup: (imageStore?: ImageBlobStore) => Promise<string[]>;
 }
 
@@ -627,6 +631,15 @@ export const usePhotosStore = create<PhotosStoreState>((set, get) => ({
       if (!saved) return false;
       set({ photos: nextPhotos });
     }
+    return true;
+  },
+
+  applyPhotosBatch: (photos, options) => {
+    const nextPhotos = photos.map((p) => ({ ...p }));
+    if (options?.persist !== false) {
+      if (!savePhotosToStorage(nextPhotos)) return false;
+    }
+    set({ photos: nextPhotos });
     return true;
   },
 

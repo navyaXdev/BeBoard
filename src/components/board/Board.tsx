@@ -167,6 +167,7 @@ export function Board() {
 
   const handleEmptyBoardClick = (e: ThreeEvent<MouseEvent>) => {
     if (e.delta > 4) return;
+    if (e.ctrlKey || e.metaKey) return;
     clearAllBoardSelections();
   };
 

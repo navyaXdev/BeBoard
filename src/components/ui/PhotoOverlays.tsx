@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, X } from 'lucide-react';
 import { useCameraStore } from '../../store/useCameraStore';
 import { usePhotosStore } from '../../store/usePhotosStore';
+import { deleteBoardSelection } from '../../utils/groupOperations';
 import { MAX_PHOTO_CAPTION_CHARS, getPhotoDimensions } from '../../types/photo';
 import { clampPhotoCaption } from '../../utils/photoBounds';
 import { ConfirmDeleteDialog } from './ConfirmDeleteDialog';
@@ -145,7 +146,6 @@ export function PhotoCaptionOverlay() {
 export function PhotoDeleteDialog() {
   const confirmId = usePhotosStore((s) => s.confirmDeletePhotoId);
   const photos = usePhotosStore((s) => s.photos);
-  const deletePhoto = usePhotosStore((s) => s.deletePhoto);
   const requestDeleteConfirm = usePhotosStore((s) => s.requestDeleteConfirm);
 
   const photo = confirmId ? photos.find((p) => p.id === confirmId) ?? null : null;
@@ -159,7 +159,7 @@ export function PhotoDeleteDialog() {
       itemLabel={photo?.caption ? `"${photo.caption}"` : 'Untitled evidence photo'}
       description="This removes the pinned photo and any connecting strings attached to it."
       warningText={
-        photo ? 'Permanent action — there is no undo for photos yet.' : null
+        photo ? 'You can undo this removal with Ctrl+Z or the Undo toast.' : null
       }
       confirmLabel="Remove Photo"
       confirmPendingLabel="Removing..."
@@ -167,7 +167,9 @@ export function PhotoDeleteDialog() {
       cancelAriaLabel="Cancel delete photo"
       onCancel={() => requestDeleteConfirm(null)}
       onConfirm={() => {
-        if (photo) return deletePhoto(photo.id);
+        if (photo) {
+          deleteBoardSelection([{ kind: 'photo', id: photo.id }]);
+        }
       }}
     />
   );

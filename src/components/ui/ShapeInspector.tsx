@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useBoardStore } from '../../store/useBoardStore';
 import { useShapesStore } from '../../store/useShapesStore';
+import { deleteBoardSelection } from '../../utils/groupOperations';
 import { useViewerStore } from '../../store/useViewerStore';
 import {
   type BoardShape,
@@ -213,7 +214,6 @@ export function ShapeInspector() {
 
   const updateShapeStyle = useShapesStore((s) => s.updateShapeStyle);
   const duplicateShape = useShapesStore((s) => s.duplicateShape);
-  const deleteShape = useShapesStore((s) => s.deleteShape);
   const flipShapeDirection = useShapesStore((s) => s.flipShapeDirection);
   const toggleShapeLock = useShapesStore((s) => s.toggleShapeLock);
   const selectShape = useShapesStore((s) => s.selectShape);
@@ -386,7 +386,7 @@ export function ShapeInspector() {
               <button
                 type="button"
                 disabled={shape.locked}
-                onClick={() => deleteShape(shape.id)}
+                onClick={() => deleteBoardSelection([{ kind: 'shape', id: shape.id }])}
                 title={shape.locked ? 'Unlock before deleting' : 'Delete shape (Delete)'}
                 aria-label="Delete shape"
                 className="hud-key flex h-8 flex-1 items-center justify-center rounded-[2px] border-[#8E2F25]/60 text-[#8E2F25]"
