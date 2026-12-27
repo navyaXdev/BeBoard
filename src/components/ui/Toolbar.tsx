@@ -31,7 +31,6 @@ import { usePhotosStore } from '../../store/usePhotosStore';
 import { useRopesStore } from '../../store/useRopesStore';
 import { useShapesStore } from '../../store/useShapesStore';
 import { ARROW_CREATION_MODES } from '../../types/arrow';
-import { getBoardDimensions } from '../../types/board';
 import { handlePhotoFileBatch } from '../../utils/uploadPhotos';
 import { ArrowsPopover } from './ArrowsPopover';
 import { ShapesPopover } from './ShapesPopover';
@@ -190,7 +189,6 @@ function EdgeSafeTooltip({
 }
 
 export function Toolbar() {
-  const bounds = useBoardStore((s) => s.bounds);
   const showGrid = useBoardStore((s) => s.showGrid);
   const isSizePanelOpen = useBoardStore((s) => s.isSizePanelOpen);
   const pastCount = useBoardStore((s) => s.past.length);
@@ -303,8 +301,6 @@ export function Toolbar() {
   const shapesBtnRef = useRef<HTMLButtonElement>(null);
   const arrowsBtnRef = useRef<HTMLButtonElement>(null);
 
-  const { width, height } = getBoardDimensions(bounds);
-
   useEffect(() => {
     if (isViewsOpen) {
       setActiveTooltip(null);
@@ -350,43 +346,6 @@ export function Toolbar() {
 
   return (
     <>
-      {/* Top-left pinned dossier tab (aged manila paper #D8C49A) */}
-      <div className="pointer-events-none fixed left-3 top-3 sm:left-4 sm:top-4 z-20">
-        <div className="relative inline-block -rotate-1">
-          {/* Tactile push-pin */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute left-1/2 -top-2 z-10 -translate-x-1/2"
-          >
-            <div className="h-3.5 w-3.5 rounded-full border border-[#5A1B15] bg-[radial-gradient(circle_at_35%_30%,#C95448_0%,#8E2F25_58%,#521610_100%)] shadow-[0_3px_4px_rgba(0,0,0,0.65)]" />
-          </div>
-
-          <button
-            type="button"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              toggleSizePanel();
-            }}
-            aria-label="Open board dimensions clipboard"
-            className="hud-paper-sheet hud-paper-curl pointer-events-auto relative flex flex-col items-start rounded-[3px] px-[22px] pt-[20px] pb-[16px] text-left transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-0.5 focus-visible:outline-2 focus-visible:outline-[#2B2118] focus-visible:outline-offset-2"
-          >
-            {/* Brass corner rivets */}
-            <span aria-hidden="true" className="hud-brass-rivet absolute left-2 top-2" />
-            <span aria-hidden="true" className="hud-brass-rivet absolute right-2 top-2" />
-
-            <span className="font-hud-heading text-sm leading-tight text-[var(--hud-ink)]">
-              BEBOARD · CASE FILE
-            </span>
-            <span className="mt-1 font-hud-data text-[13px] font-bold tracking-wide text-[var(--hud-ink-soft)]">
-              SIZE:{' '}
-              <span className="text-[var(--hud-red)]">
-                {width} × {height} u
-              </span>
-            </span>
-          </button>
-        </div>
-      </div>
-
       {/* Bottom-left Field Controls aged manila paper note (1366px+ only; always clear above toolbar deck & mode hint pill; yields while any left-edge inspector/panel is open) */}
       {!(isShapeSelected || isArrowSelected || isDrawOpen) && (
       <div
