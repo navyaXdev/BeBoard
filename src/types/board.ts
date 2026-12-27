@@ -7,6 +7,42 @@ export interface BoardBounds {
 
 export type BoardPresetId = 'small' | 'medium' | 'large' | 'wall';
 
+export type BoardType = 'chalkboard' | 'whiteboard';
+
+export const DEFAULT_BOARD_TYPE: BoardType = 'chalkboard';
+
+export interface BoardTypeOption {
+  id: BoardType;
+  label: string;
+  subtitle: string;
+  swatchBg: string;
+  swatchBorder: string;
+  gridHintColor: string;
+}
+
+export const BOARD_TYPE_OPTIONS: BoardTypeOption[] = [
+  {
+    id: 'chalkboard',
+    label: 'Green Chalkboard',
+    subtitle: 'Green matte slate',
+    swatchBg: '#152D23',
+    swatchBorder: '#4B3120',
+    gridHintColor: 'rgba(184, 238, 212, 0.35)',
+  },
+  {
+    id: 'whiteboard',
+    label: 'White Magnetic Board',
+    subtitle: 'White magnetic steel',
+    swatchBg: '#F1F3F2',
+    swatchBorder: '#9AA3AB',
+    gridHintColor: 'rgba(71, 96, 122, 0.25)',
+  },
+];
+
+export function sanitizeBoardType(value: unknown): BoardType {
+  return value === 'whiteboard' ? 'whiteboard' : DEFAULT_BOARD_TYPE;
+}
+
 export interface BoardPreset {
   id: BoardPresetId;
   label: string;

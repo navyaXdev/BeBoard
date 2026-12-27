@@ -4,6 +4,7 @@ import { useBoardStore } from '../../store/useBoardStore';
 import { useLayerHistoryStore } from '../../store/useLayerHistoryStore';
 import {
   BOARD_PRESETS,
+  BOARD_TYPE_OPTIONS,
   MAX_BOARD_HEIGHT,
   MAX_BOARD_WIDTH,
   MIN_BOARD_HEIGHT,
@@ -16,10 +17,12 @@ export function SizePanel() {
   const isOpen = useBoardStore((s) => s.isSizePanelOpen);
   const setSizePanelOpen = useBoardStore((s) => s.setSizePanelOpen);
   const bounds = useBoardStore((s) => s.bounds);
+  const boardType = useBoardStore((s) => s.boardType);
   const pastCount = useBoardStore((s) => s.past.length);
   const futureCount = useBoardStore((s) => s.future.length);
 
   const setDimensions = useBoardStore((s) => s.setDimensions);
+  const setBoardType = useBoardStore((s) => s.setBoardType);
   const applyPreset = useBoardStore((s) => s.applyPreset);
   const resetBoardSize = useBoardStore((s) => s.resetBoardSize);
   const undo = useBoardStore((s) => s.undo);
@@ -112,8 +115,64 @@ export function SizePanel() {
             </button>
           </div>
 
+          {/* Board Type Selector (Green Chalkboard / White Magnetic Board) */}
+          <div className="mt-3.5" role="group" aria-label="Board surface type">
+            <div className="mb-2 font-hud-data text-[14px] font-bold uppercase tracking-wider text-[#574433]">
+              Board Surface
+            </div>
+            <div className="grid grid-cols-2 gap-[10px]">
+              {BOARD_TYPE_OPTIONS.map((option) => {
+                const isSelected = boardType === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    tabIndex={tabIndex}
+                    aria-label={option.label}
+                    aria-pressed={isSelected}
+                    data-beboard-board-type={option.id}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      setBoardType(option.id);
+                    }}
+                    className={[
+                      'hud-paper-key relative flex min-h-[44px] flex-col items-start rounded-[2px] px-2.5 py-2 text-left',
+                      isSelected
+                        ? 'border-[#8E2F25] shadow-[0_3px_0_#8E2F25,0_4px_8px_rgba(43,33,24,0.28),inset_0_3px_0_#8E2F25]'
+                        : 'shadow-[0_3px_0_#A98E62,0_5px_0_-1px_#CBB78E,0_6px_8px_rgba(43,33,24,0.25),inset_0_3px_0_#B08D57]',
+                    ].join(' ')}
+                  >
+                    <div
+                      aria-hidden="true"
+                      className="mb-1.5 h-6 w-full rounded-[2px]"
+                      style={{
+                        backgroundColor: option.swatchBg,
+                        border: `2px solid ${option.swatchBorder}`,
+                        backgroundImage: `linear-gradient(to right, ${option.gridHintColor} 1px, transparent 1px), linear-gradient(to bottom, ${option.gridHintColor} 1px, transparent 1px)`,
+                        backgroundSize: '8px 8px',
+                      }}
+                    />
+                    <div className="flex w-full items-center justify-between gap-1">
+                      <span className="font-hud-heading text-[12px] leading-tight text-[#2B2118]">
+                        {option.id === 'chalkboard' ? 'Chalkboard' : 'Whiteboard'}
+                      </span>
+                      {isSelected && (
+                        <span className="rounded-[2px] border border-[#8E2F25] bg-[#8E2F25]/10 px-1 py-0.5 font-hud-data text-[10px] font-bold leading-none text-[#8E2F25]">
+                          SET
+                        </span>
+                      )}
+                    </div>
+                    <span className="mt-0.5 font-hud-data text-[11px] font-semibold leading-tight text-[#574433]">
+                      {option.subtitle}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Stacked Index-Card Presets */}
-          <div className="mt-3.5">
+          <div className="mt-4 border-t border-dashed border-[#7E6544]/65 pt-3.5">
             <div className="mb-2 font-hud-data text-[14px] font-bold uppercase tracking-wider text-[#574433]">
               Index Presets
             </div>

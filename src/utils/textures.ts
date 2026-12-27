@@ -107,7 +107,9 @@ function drawWrappedRadialSmudge(
 }
 
 let cachedBoardTextures: MaterialTextureSet | null = null;
+let cachedWhiteboardTextures: MaterialTextureSet | null = null;
 let cachedWoodTextures: MaterialTextureSet | null = null;
+let cachedAluminumTextures: MaterialTextureSet | null = null;
 let cachedWallTextures: MaterialTextureSet | null = null;
 
 /**
@@ -229,6 +231,170 @@ export function getBoardTextures(anisotropy = 8): MaterialTextureSet {
   };
 
   return cachedBoardTextures;
+}
+
+/**
+ * Generates seamless tileable white magnetic dry-erase porcelain-enamel textures
+ * with cool steel undertone, faint glossy variation, and near-flat micro-bump.
+ */
+export function getWhiteboardTextures(anisotropy = 8): MaterialTextureSet {
+  if (cachedWhiteboardTextures) return cachedWhiteboardTextures;
+
+  const size = 512;
+  const rng = createRng(5209);
+
+  const albedoCanvas = document.createElement('canvas');
+  albedoCanvas.width = size;
+  albedoCanvas.height = size;
+  const albedoCtx = albedoCanvas.getContext('2d')!;
+
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = size;
+  roughCanvas.height = size;
+  const roughCtx = roughCanvas.getContext('2d')!;
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = size;
+  bumpCanvas.height = size;
+  const bumpCtx = bumpCanvas.getContext('2d')!;
+
+  const albedoData = albedoCtx.createImageData(size, size);
+  const roughData = roughCtx.createImageData(size, size);
+  const bumpData = bumpCtx.createImageData(size, size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const idx = (y * size + x) * 4;
+
+      const macro = periodicFbm(u, v, 4, 3, 71);
+      const mid = periodicFbm(u, v, 12, 2, 113);
+      const micro = (rng() - 0.5) * 0.04;
+
+      // Crisp clean ceramic-enamel off-white (#F0F2F3) with subtle cool neutral depth
+      const tonal = (macro - 0.5) * 6 + (mid - 0.5) * 2.5 + micro * 10;
+      const r = Math.max(226, Math.min(248, Math.round(239 + tonal)));
+      const g = Math.max(229, Math.min(250, Math.round(241 + tonal)));
+      const b = Math.max(231, Math.min(251, Math.round(242 + tonal)));
+
+      albedoData.data[idx] = r;
+      albedoData.data[idx + 1] = g;
+      albedoData.data[idx + 2] = b;
+      albedoData.data[idx + 3] = 255;
+
+      // Low-to-satin gloss dry-erase coating (~0.22 - 0.34, avoids harsh glare)
+      const roughVal = Math.max(54, Math.min(102, Math.round(74 + (0.5 - macro) * 20 + micro * 28)));
+      roughData.data[idx] = roughVal;
+      roughData.data[idx + 1] = roughVal;
+      roughData.data[idx + 2] = roughVal;
+      roughData.data[idx + 3] = 255;
+
+      // Nearly smooth porcelain enamel with ultra-subtle flatness variation
+      const bumpVal = Math.max(112, Math.min(144, Math.round(128 + (mid - 0.5) * 14 + micro * 24)));
+      bumpData.data[idx] = bumpVal;
+      bumpData.data[idx + 1] = bumpVal;
+      bumpData.data[idx + 2] = bumpVal;
+      bumpData.data[idx + 3] = 255;
+    }
+  }
+
+  albedoCtx.putImageData(albedoData, 0, 0);
+  roughCtx.putImageData(roughData, 0, 0);
+  bumpCtx.putImageData(bumpData, 0, 0);
+
+  // Very subtle dry-erase wipe sheen variations (no green tint, no heavy ghosting)
+  for (let i = 0; i < 10; i++) {
+    const cx = rng() * size;
+    const cy = rng() * size;
+    const rx = 44 + rng() * 88;
+    const ry = 20 + rng() * 40;
+    const rot = (rng() - 0.5) * Math.PI;
+    drawWrappedRadialSmudge(albedoCtx, size, cx, cy, rx, ry, rot, 'rgba(206, 214, 222, 0.032)');
+    drawWrappedRadialSmudge(roughCtx, size, cx, cy, rx, ry, rot, 'rgba(135, 135, 135, 0.14)');
+  }
+
+  cachedWhiteboardTextures = {
+    map: configureTexture(albedoCanvas, true, anisotropy),
+    roughnessMap: configureTexture(roughCanvas, false, anisotropy),
+    bumpMap: configureTexture(bumpCanvas, false, anisotropy),
+  };
+
+  return cachedWhiteboardTextures;
+}
+
+/**
+ * Generates seamless brushed anodized aluminum textures for the magnetic whiteboard frame.
+ */
+export function getAluminumFrameTextures(anisotropy = 8): MaterialTextureSet {
+  if (cachedAluminumTextures) return cachedAluminumTextures;
+
+  const size = 512;
+  const rng = createRng(8423);
+
+  const albedoCanvas = document.createElement('canvas');
+  albedoCanvas.width = size;
+  albedoCanvas.height = size;
+  const albedoCtx = albedoCanvas.getContext('2d')!;
+
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = size;
+  roughCanvas.height = size;
+  const roughCtx = roughCanvas.getContext('2d')!;
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = size;
+  bumpCanvas.height = size;
+  const bumpCtx = bumpCanvas.getContext('2d')!;
+
+  const albedoData = albedoCtx.createImageData(size, size);
+  const roughData = roughCtx.createImageData(size, size);
+  const bumpData = bumpCtx.createImageData(size, size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    const rowStreak = (rng() - 0.5) * 10;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const idx = (y * size + x) * 4;
+
+      const brush = periodicNoise(u, v * 32, 8, 619) * 0.6 + periodicNoise(u * 2, v * 64, 16, 811) * 0.4;
+      const delta = (brush - 0.5) * 16 + rowStreak * 0.55;
+
+      const r = Math.max(150, Math.min(220, Math.round(188 + delta)));
+      const g = Math.max(154, Math.min(224, Math.round(193 + delta)));
+      const b = Math.max(160, Math.min(229, Math.round(198 + delta)));
+
+      albedoData.data[idx] = r;
+      albedoData.data[idx + 1] = g;
+      albedoData.data[idx + 2] = b;
+      albedoData.data[idx + 3] = 255;
+
+      const roughVal = Math.max(76, Math.min(138, Math.round(104 - delta * 1.4)));
+      roughData.data[idx] = roughVal;
+      roughData.data[idx + 1] = roughVal;
+      roughData.data[idx + 2] = roughVal;
+      roughData.data[idx + 3] = 255;
+
+      const bumpVal = Math.max(96, Math.min(160, Math.round(128 + delta * 1.8)));
+      bumpData.data[idx] = bumpVal;
+      bumpData.data[idx + 1] = bumpVal;
+      bumpData.data[idx + 2] = bumpVal;
+      bumpData.data[idx + 3] = 255;
+    }
+  }
+
+  albedoCtx.putImageData(albedoData, 0, 0);
+  roughCtx.putImageData(roughData, 0, 0);
+  bumpCtx.putImageData(bumpData, 0, 0);
+
+  cachedAluminumTextures = {
+    map: configureTexture(albedoCanvas, true, anisotropy),
+    roughnessMap: configureTexture(roughCanvas, false, anisotropy),
+    bumpMap: configureTexture(bumpCanvas, false, anisotropy),
+  };
+
+  return cachedAluminumTextures;
 }
 
 /**
