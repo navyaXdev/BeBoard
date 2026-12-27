@@ -39,7 +39,7 @@ function CustomSvgThumbnail({
   }, [svgMarkup]);
 
   if (!url) {
-    return <span className="h-6 w-6 rounded-[2px] bg-[#D8C49A]/50" />;
+    return <span className="h-6 w-6 rounded-[2px] bg-[var(--hud-paper)]/50" />;
   }
 
   return (
@@ -246,7 +246,7 @@ export function ShapesPopover({ anchorRef, deckRef }: ShapesPopoverProps) {
         />
 
         {/* Pinned Header + Close button (always visible while grid scrolls) */}
-        <div className="relative z-10 flex shrink-0 items-center justify-between border-b border-[#7E6544]/55 pb-2">
+        <div className="relative z-10 flex shrink-0 items-center justify-between border-b border-[var(--hud-paper-border)]/55 pb-2">
           <div>
             <h2 className="font-hud-heading text-sm leading-none tracking-[0.1em] text-[var(--hud-ink)]">
               Shapes ({shapeIcons.length})
@@ -304,7 +304,7 @@ export function ShapesPopover({ anchorRef, deckRef }: ShapesPopoverProps) {
                     <path key={`f-${i}`} d={d} fill="#2B2118" />
                   ))}
                 </svg>
-                <span className="w-full truncate text-center font-hud-data text-[10px] font-bold leading-none text-[#2B2118]">
+                <span className="w-full truncate text-center font-hud-data text-[10px] font-bold leading-none text-[var(--hud-ink)]">
                   {item.label}
                 </span>
               </button>
@@ -313,13 +313,13 @@ export function ShapesPopover({ anchorRef, deckRef }: ShapesPopoverProps) {
         </div>
 
         {/* Compact pinned Custom SVG Upload footer (saved custom thumbnails scroll internally) */}
-        <div className="relative z-10 mt-2 shrink-0 border-t border-dashed border-[#7E6544]/60 pt-2">
+        <div className="relative z-10 mt-2 shrink-0 border-t border-dashed border-[var(--hud-paper-border)]/60 pt-2">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <h3 className="font-hud-heading text-xs tracking-[0.08em] text-[#2B2118]">
+              <h3 className="font-hud-heading text-xs tracking-[0.08em] text-[var(--hud-ink)]">
                 Custom Shapes (SVG)
               </h3>
-              <p className="truncate font-hud-data text-[11px] font-semibold text-[#574433]">
+              <p className="truncate font-hud-data text-[11px] font-semibold text-[var(--hud-ink-soft)]">
                 {customShapes.length} saved · Sanitized upload
               </p>
             </div>
@@ -337,7 +337,7 @@ export function ShapesPopover({ anchorRef, deckRef }: ShapesPopoverProps) {
             <button
               type="button"
               onClick={() => svgInputRef.current?.click()}
-              className="hud-key flex h-8 shrink-0 items-center gap-1.5 rounded-[3px] px-2.5 font-hud-data text-xs font-bold text-[#2B2118]"
+              className="hud-key flex h-8 shrink-0 items-center gap-1.5 rounded-[3px] px-2.5 font-hud-data text-xs font-bold text-[var(--hud-ink)]"
             >
               <Upload className="h-3.5 w-3.5" />
               <span>Upload SVG</span>
@@ -347,7 +347,7 @@ export function ShapesPopover({ anchorRef, deckRef }: ShapesPopoverProps) {
           {uploadError && (
             <p
               role="alert"
-              className="mt-1.5 rounded-[2px] border border-[#8E2F25] bg-[#F5D6CE] px-2 py-1 font-hud-data text-xs font-bold text-[#5A1B15]"
+              className="mt-1.5 rounded-[2px] border border-[var(--hud-red)] bg-[var(--hud-danger-bg)] px-2 py-1 font-hud-data text-xs font-bold text-[var(--hud-red-ink)]"
             >
               {uploadError}
             </p>
@@ -366,7 +366,7 @@ export function ShapesPopover({ anchorRef, deckRef }: ShapesPopoverProps) {
                       className="hud-key flex h-[54px] w-full flex-col items-center justify-center gap-1 rounded-[3px] px-1"
                     >
                       <CustomSvgThumbnail svgMarkup={asset.svgMarkup} name={asset.name} />
-                      <span className="w-full truncate text-center font-hud-data text-[10px] font-bold leading-none text-[#2B2118]">
+                      <span className="w-full truncate text-center font-hud-data text-[10px] font-bold leading-none text-[var(--hud-ink)]">
                         {asset.name}
                       </span>
                     </button>
@@ -378,7 +378,7 @@ export function ShapesPopover({ anchorRef, deckRef }: ShapesPopoverProps) {
                       }}
                       title={`Remove ${asset.name}`}
                       aria-label={`Remove ${asset.name} from custom shapes`}
-                      className="absolute -right-1 -top-1 flex sm:hidden sm:group-hover:flex sm:focus:flex h-4 w-4 items-center justify-center rounded-full border border-[#2B2118] bg-[#EADBB8] text-[#8E2F25] shadow-sm"
+                      className="absolute -right-1 -top-1 flex sm:hidden sm:group-hover:flex sm:focus:flex h-4 w-4 items-center justify-center rounded-full border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] text-[var(--hud-red)] shadow-sm"
                     >
                       <Trash2 className="h-2.5 w-2.5" />
                     </button>
@@ -387,7 +387,7 @@ export function ShapesPopover({ anchorRef, deckRef }: ShapesPopoverProps) {
               </div>
             </div>
           ) : (
-            <p className="mt-1.5 font-hud-data text-[11px] text-[#574433]">
+            <p className="mt-1.5 font-hud-data text-[11px] text-[var(--hud-ink-soft)]">
               Upload a clean `.svg` (max 256 KB). Scripts &amp; external URIs are blocked.
             </p>
           )}

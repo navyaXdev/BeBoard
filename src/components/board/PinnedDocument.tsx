@@ -1163,7 +1163,7 @@ export function PinnedDocument({
                 onPointerUp={(e) => e.stopPropagation()}
                 onClick={(e) => e.stopPropagation()}
                 onDoubleClick={(e) => e.stopPropagation()}
-                className="flex w-max max-w-[calc(100vw-16px)] flex-wrap items-center justify-center gap-1 rounded-[3px] border border-[#2B2118] bg-[#D8C49A] px-1.5 py-1 shadow-[0_3px_10px_rgba(0,0,0,0.45)]"
+                className="flex w-max max-w-[calc(100vw-16px)] flex-wrap items-center justify-center gap-1 rounded-[3px] border border-[var(--hud-ink)] bg-[var(--hud-paper)] px-1.5 py-1 shadow-[0_3px_10px_rgba(0,0,0,0.45)]"
               >
               <button
                 type="button"
@@ -1174,12 +1174,12 @@ export function PinnedDocument({
                 }}
                 title={`Previous page ([) — ${title}`}
                 aria-label={`Previous page for ${title}`}
-                className="flex items-center justify-center rounded-[2px] border border-[#2B2118] bg-[#EADBB8] p-1 text-[#2B2118] hover:bg-[#F3E7C8] disabled:opacity-40"
+                className="flex items-center justify-center rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] p-1 text-[var(--hud-ink)] hover:bg-[var(--hud-key-hover)] disabled:opacity-40"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
               </button>
 
-              <span className="min-w-[2.4rem] text-center font-hud-data text-xs font-bold text-[#2B2118]">
+              <span className="min-w-[2.4rem] text-center font-hud-data text-xs font-bold text-[var(--hud-ink)]">
                 {currentIndex + 1} / {doc.pages.length}
               </span>
 
@@ -1192,7 +1192,7 @@ export function PinnedDocument({
                 }}
                 title={`Next page (]) — ${title}`}
                 aria-label={`Next page for ${title}`}
-                className="flex items-center justify-center rounded-[2px] border border-[#2B2118] bg-[#EADBB8] p-1 text-[#2B2118] hover:bg-[#F3E7C8] disabled:opacity-40"
+                className="flex items-center justify-center rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] p-1 text-[var(--hud-ink)] hover:bg-[var(--hud-key-hover)] disabled:opacity-40"
               >
                 <ChevronRight className="h-3.5 w-3.5" />
               </button>
@@ -1205,7 +1205,7 @@ export function PinnedDocument({
                 }}
                 title={`View document (Enter) — ${title}`}
                 aria-label={`View ${title} (Enter)`}
-                className="flex items-center gap-1 rounded-[2px] border border-[#2B2118] bg-[#EADBB8] px-1.5 py-0.5 font-hud-data text-xs font-bold text-[#2B2118] hover:bg-[#F3E7C8]"
+                className="flex items-center gap-1 rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] px-1.5 py-0.5 font-hud-data text-xs font-bold text-[var(--hud-ink)] hover:bg-[var(--hud-key-hover)]"
               >
                 <Eye className="h-3 w-3" />
                 <span>View</span>
@@ -1219,7 +1219,7 @@ export function PinnedDocument({
                 }}
                 title={`Choose pages — ${title}`}
                 aria-label={`Edit pinned pages for ${title}`}
-                className="flex items-center gap-1 rounded-[2px] border border-[#2B2118] bg-[#EADBB8] px-1.5 py-0.5 font-hud-data text-xs font-bold text-[#2B2118] hover:bg-[#F3E7C8]"
+                className="flex items-center gap-1 rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] px-1.5 py-0.5 font-hud-data text-xs font-bold text-[var(--hud-ink)] hover:bg-[var(--hud-key-hover)]"
               >
                 <Layers className="h-3 w-3" />
                 <span>Pages</span>
@@ -1240,7 +1240,7 @@ export function PinnedDocument({
                 }}
                 title={`Zoom to document (Z) — ${title}`}
                 aria-label={`Zoom to ${title} (Z)`}
-                className="flex items-center justify-center rounded-[2px] border border-[#2B2118] bg-[#EADBB8] p-1 text-[#2B2118] hover:bg-[#F3E7C8]"
+                className="flex items-center justify-center rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] p-1 text-[var(--hud-ink)] hover:bg-[var(--hud-key-hover)]"
               >
                 <ZoomIn className="h-3.5 w-3.5" />
               </button>
@@ -1253,7 +1253,7 @@ export function PinnedDocument({
                 }}
                 title={`Duplicate stack — ${title}`}
                 aria-label={`Duplicate ${title}`}
-                className="flex items-center justify-center rounded-[2px] border border-[#2B2118] bg-[#EADBB8] p-1 text-[#2B2118] hover:bg-[#F3E7C8]"
+                className="flex items-center justify-center rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] p-1 text-[var(--hud-ink)] hover:bg-[var(--hud-key-hover)]"
               >
                 <Copy className="h-3 w-3" />
               </button>
@@ -1268,7 +1268,7 @@ export function PinnedDocument({
                 }}
                 title={`Remove stack (Delete) — ${title}`}
                 aria-label={`Delete stack ${title}`}
-                className="flex items-center justify-center rounded-[2px] border border-[#8E2F25]/60 bg-[#EADBB8] p-1 text-[#8E2F25] hover:bg-[#F3E7C8]"
+                className="flex items-center justify-center rounded-[2px] border border-[var(--hud-red)]/60 bg-[var(--hud-key-bg)] p-1 text-[var(--hud-red)] hover:bg-[var(--hud-key-hover)]"
               >
                 <Trash2 className="h-3 w-3" />
               </button>

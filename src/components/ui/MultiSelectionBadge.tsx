@@ -85,7 +85,7 @@ export function MultiSelectionBadge() {
         role="toolbar"
         aria-label="Group selection actions"
         data-beboard-group-toolbar="true"
-        className="hud-paper-sheet hud-paper-curl pointer-events-auto fixed left-1/2 top-3 z-30 flex max-w-[calc(100vw-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-[4px] border border-[#2B2118]/75 px-2.5 py-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.48)]"
+        className="hud-paper-sheet hud-paper-curl pointer-events-auto fixed left-1/2 top-3 z-30 flex max-w-[calc(100vw-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-[4px] border border-[var(--hud-ink)]/75 px-2.5 py-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.48)]"
       >
         {/* Selection count + grouped status */}
         <div
@@ -95,13 +95,13 @@ export function MultiSelectionBadge() {
         >
           <span>{count} selected</span>
           {isExactSingleGroup && (
-            <span className="rounded-[2px] border border-[#8A6F4D]/70 bg-[#EADBB8] px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-[#5B4735]">
+            <span className="rounded-[2px] border border-[var(--hud-paper-stitch)]/70 bg-[var(--hud-key-bg)] px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-[var(--hud-ink-soft)]">
               Grouped
             </span>
           )}
         </div>
 
-        <span aria-hidden="true" className="h-4 w-px bg-[#8A6F4D]/55" />
+        <span aria-hidden="true" className="h-4 w-px bg-[var(--hud-paper-stitch)]/55" />
 
         {/* Group / Ungroup */}
         <button
@@ -129,7 +129,7 @@ export function MultiSelectionBadge() {
           </button>
         )}
 
-        <span aria-hidden="true" className="h-4 w-px bg-[#8A6F4D]/55" />
+        <span aria-hidden="true" className="h-4 w-px bg-[var(--hud-paper-stitch)]/55" />
 
         {/* Group Layer Controls */}
         <div className="flex items-center gap-1" role="group" aria-label="Group layer order">
@@ -193,7 +193,7 @@ export function MultiSelectionBadge() {
 
         {(canUndoGroup || canRedoGroup) && (
           <>
-            <span aria-hidden="true" className="h-4 w-px bg-[#8A6F4D]/55" />
+            <span aria-hidden="true" className="h-4 w-px bg-[var(--hud-paper-stitch)]/55" />
             <div className="flex items-center gap-1" role="group" aria-label="Group history">
               <button
                 type="button"
@@ -219,7 +219,7 @@ export function MultiSelectionBadge() {
           </>
         )}
 
-        <span aria-hidden="true" className="h-4 w-px bg-[#8A6F4D]/55" />
+        <span aria-hidden="true" className="h-4 w-px bg-[var(--hud-paper-stitch)]/55" />
 
         {/* Bulk Delete (opens confirmation dialog) */}
         <button
@@ -230,7 +230,7 @@ export function MultiSelectionBadge() {
           }}
           title="Delete selected items (Delete)"
           aria-label="Delete selected items"
-          className="flex h-7 items-center gap-1 rounded-[2px] border border-[#5A1B15] bg-[#8E2F25] px-2 font-hud-data text-[11px] font-bold text-[#EADBB8] shadow-[0_1.5px_0_#4F1711] transition-colors hover:bg-[#A0352A] focus-visible:outline-2 focus-visible:outline-[#2B2118] focus-visible:outline-offset-2"
+          className="flex h-7 items-center gap-1 rounded-[2px] border border-[var(--hud-red-border)] bg-[var(--hud-red)] px-2 font-hud-data text-[11px] font-bold text-[var(--hud-red-fg)] shadow-[0_1.5px_0_#4F1711] transition-colors hover:bg-[var(--hud-red-hover)] focus-visible:outline-2 focus-visible:outline-[var(--hud-focus-ring)] focus-visible:outline-offset-2"
         >
           <Trash2 className="h-3.5 w-3.5 shrink-0" />
           <span className="hidden sm:inline">Delete</span>
@@ -254,7 +254,7 @@ export function MultiSelectionBadge() {
         {errorMsg && (
           <div
             role="alert"
-            className="w-full pt-1 text-center font-hud-data text-[11px] font-bold text-[#8E2F25]"
+            className="w-full pt-1 text-center font-hud-data text-[11px] font-bold text-[var(--hud-red)]"
           >
             {errorMsg}
           </div>

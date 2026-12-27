@@ -37,9 +37,9 @@ export function ShapeColorControl({
 
   if (unsupportedNote) {
     return (
-      <div className="flex min-w-0 items-center justify-between gap-2 rounded-[2px] border border-[#7E6544]/40 bg-[#EADBB8]/50 px-2.5 py-1.5 text-[11px]">
-        <span className="font-bold text-[#2B2118]">{label}</span>
-        <span className="truncate font-semibold text-[#574433]">{unsupportedNote}</span>
+      <div className="flex min-w-0 items-center justify-between gap-2 rounded-[2px] border border-[var(--hud-paper-border)]/40 bg-[var(--hud-key-bg)]/50 px-2.5 py-1.5 text-[11px]">
+        <span className="font-bold text-[var(--hud-ink)]">{label}</span>
+        <span className="truncate font-semibold text-[var(--hud-ink-soft)]">{unsupportedNote}</span>
       </div>
     );
   }
@@ -88,7 +88,7 @@ export function ShapeColorControl({
       {/* Header + Current Color Preview */}
       <div className="mb-1.5 flex items-center justify-between gap-2 font-bold">
         <span>{label}</span>
-        <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-bold text-[#574433]">
+        <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-bold text-[var(--hud-ink-soft)]">
           <span
             aria-hidden="true"
             style={
@@ -99,7 +99,7 @@ export function ShapeColorControl({
                       'linear-gradient(135deg, #EADBB8 45%, #8E2F25 46%, #8E2F25 54%, #EADBB8 55%)',
                   }
             }
-            className="inline-block h-3.5 w-3.5 rounded-[2px] border border-[#2B2118]"
+            className="inline-block h-3.5 w-3.5 rounded-[2px] border border-[var(--hud-ink)]"
           />
           <span>{value ?? transparentLabel}</span>
         </span>
@@ -115,8 +115,8 @@ export function ShapeColorControl({
             aria-label={`${transparentLabel} ${label}`}
             aria-pressed={value === null}
             className={[
-              'h-[22px] w-[22px] shrink-0 rounded-full border border-[#2B2118] bg-[#EADBB8] text-[10px] font-bold leading-none text-[#2B2118] transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-[#2B2118] focus-visible:outline-offset-2',
-              value === null ? 'ring-2 ring-[#2B2118] ring-offset-1 ring-offset-[#D8C49A]' : '',
+              'h-[22px] w-[22px] shrink-0 rounded-full border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] text-[10px] font-bold leading-none text-[var(--hud-ink)] transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-[var(--hud-focus-ring)] focus-visible:outline-offset-2',
+              value === null ? 'ring-2 ring-[var(--hud-focus-ring)] ring-offset-1 ring-offset-[var(--hud-paper)]' : '',
             ].join(' ')}
           >
             /
@@ -133,8 +133,8 @@ export function ShapeColorControl({
             aria-pressed={value === hex}
             title={`${label} ${hex}`}
             className={[
-              'h-[22px] w-[22px] shrink-0 rounded-full border border-[#2B2118]/75 transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-[#2B2118] focus-visible:outline-offset-2',
-              value === hex ? 'ring-2 ring-[#2B2118] ring-offset-1 ring-offset-[#D8C49A]' : '',
+              'h-[22px] w-[22px] shrink-0 rounded-full border border-[var(--hud-ink)]/75 transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-[var(--hud-focus-ring)] focus-visible:outline-offset-2',
+              value === hex ? 'ring-2 ring-[var(--hud-focus-ring)] ring-offset-1 ring-offset-[var(--hud-paper)]' : '',
             ].join(' ')}
           />
         ))}
@@ -153,7 +153,7 @@ export function ShapeColorControl({
               onChange(normalized);
             }
           }}
-          className="h-8 w-8 shrink-0 cursor-pointer rounded-[2px] border border-[#2B2118] bg-[#EADBB8] p-0.5 focus-visible:outline-2 focus-visible:outline-[#2B2118] focus-visible:outline-offset-1"
+          className="h-8 w-8 shrink-0 cursor-pointer rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] p-0.5 focus-visible:outline-2 focus-visible:outline-[var(--hud-focus-ring)] focus-visible:outline-offset-1"
         />
         <input
           type="text"
@@ -175,7 +175,7 @@ export function ShapeColorControl({
               e.currentTarget.blur();
             }
           }}
-          className="h-8 min-w-0 flex-1 rounded-[2px] border border-[#2B2118]/70 bg-[#EFE3C7] px-2 py-1 font-hud-data text-xs font-bold uppercase text-[#2B2118] focus:border-[#2B2118] focus:outline-none"
+          className="h-8 min-w-0 flex-1 rounded-[2px] border border-[var(--hud-ink)]/70 bg-[var(--hud-input-bg)] px-2 py-1 font-hud-data text-xs font-bold uppercase text-[var(--hud-ink)] focus:border-[var(--hud-ink)] focus:outline-none"
         />
         {allowTransparent && value !== null && (
           <button
@@ -190,7 +190,7 @@ export function ShapeColorControl({
       </div>
 
       {hexError && (
-        <p role="alert" className="mt-1 text-[11px] font-bold text-[#8E2F25]">
+        <p role="alert" className="mt-1 text-[11px] font-bold text-[var(--hud-red)]">
           {hexError}
         </p>
       )}

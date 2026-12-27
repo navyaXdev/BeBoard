@@ -869,7 +869,7 @@ export function App() {
   }, [undo, redo, toggleGrid, selectPreset, createNoteAt, deleteNote]);
 
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-[#060908]">
+    <main className="relative h-screen w-screen overflow-hidden bg-[var(--app-bg)]">
       <div
         inert={activeViewer !== null}
         className={

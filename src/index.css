@@ -1,16 +1,25 @@
 @import "tailwindcss";
 
-:root {
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
   --font-hud-heading: 'Oswald', Impact, sans-serif;
   --font-hud-data: 'Barlow Condensed', system-ui, sans-serif;
   --font-hud-note: 'Caveat', cursive;
 
-  /* Shared Case-Paper UI tokens (used by dossier tab, Size panel, toolbar & Field Controls) */
+  /* App shell & canvas backdrop (matches original BeBoard exactly) */
+  --app-bg: #060908;
+  --app-mobile-bg: #12221B;
+
+  /* Existing BeBoard Light Theme — preserved pixel-for-pixel from HEAD */
   --hud-paper: #D8C49A;
   --hud-paper-top: #E3D2AC;
   --hud-paper-bottom: #CEB88B;
   --hud-paper-border: #7C6343;
   --hud-paper-stitch: #8A6F4D;
+  --hud-paper-gradient: linear-gradient(160deg, rgba(255, 249, 234, 0.28) 0%, rgba(216, 196, 154, 0.04) 55%, rgba(112, 82, 46, 0.14) 100%);
+  --hud-paper-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.26 0 0 0 0 0.18 0 0 0 0 0.09 0 0 0 0.075 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
 
   --hud-ink: #2B2118;
   --hud-ink-soft: #5B4735;
@@ -21,18 +30,35 @@
   --hud-key-hover: #F3E7C8;
   --hud-key-hover-top: #F8EED6;
   --hud-key-shadow: #6D563B;
+  --hud-key-border: #2B2118;
+  --hud-key-border-hover: #2B2118;
   --hud-key-disabled-bg: #DFCEAA;
+  --hud-key-disabled-border: rgba(43, 33, 24, 0.24);
+  --hud-key-highlight: rgba(255, 252, 244, 0.78);
+  --hud-key-paper-highlight: rgba(255, 252, 242, 0.72);
+  --hud-input-bg: #EFE3C7;
+  --hud-surface-recessed: #CEB88B;
 
   --hud-leather: #1F1812;
   --hud-leather-top: #2E241B;
-  --hud-leather-deep: #120D09;
+  --hud-leather-deep: #16100C;
   --hud-brass: #C9A46A;
   --hud-brass-bright: #E0BC7C;
   --hud-brass-cream: #EAD9B0;
   --hud-brass-dark: #8B6D3F;
-  --hud-red: #8E2F25;
+  --hud-brass-rivet-hi: #F2DEC0;
+  --hud-brass-rivet-mid: #C9A46A;
+  --hud-brass-rivet-lo: #6B5027;
 
-  /* HUD Layout & Control Foundation Tokens (Batch 1) */
+  --hud-red: #8E2F25;
+  --hud-red-hover: #A0352A;
+  --hud-red-border: #5A1B15;
+  --hud-red-fg: #EADBB8;
+  --hud-red-ink: #5A1B15;
+  --hud-danger-bg: #F5D6CE;
+  --hud-success-ink: #1C5E36;
+
+  /* HUD Layout & Control Foundation Tokens */
   --hud-screen-margin: 16px;
   --hud-gap: 12px;
   --hud-gap-sm: 8px;
@@ -41,9 +67,183 @@
   --hud-font-min: 12px;
   --hud-radius: 4px;
   --hud-active-bg: #2B2118;
+  --hud-active-top: #3A2D22;
+  --hud-active-hover: #34281E;
+  --hud-active-hover-top: #453629;
   --hud-active-fg: #EADBB8;
+  --hud-active-shadow: #140E09;
   --hud-focus-ring: #2B2118;
   --hud-divider: rgba(138, 111, 77, 0.72);
+  --hud-overlay-backdrop: rgba(0, 0, 0, 0.55);
+
+  /* Elevation & Shadows (exact original Light Theme values) */
+  --hud-shadow-sheet:
+    0 10px 22px rgba(0, 0, 0, 0.52),
+    0 3px 6px rgba(0, 0, 0, 0.38),
+    inset 0 1px 0 rgba(255, 250, 238, 0.52),
+    inset 0 -2px 6px rgba(105, 78, 44, 0.18);
+  --hud-shadow-curl: rgba(0, 0, 0, 0.42);
+  --hud-shadow-leather:
+    0 14px 28px rgba(0, 0, 0, 0.72),
+    0 4px 10px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(234, 217, 176, 0.24),
+    inset 0 -2px 5px rgba(0, 0, 0, 0.78);
+  --hud-shadow-key:
+    0 2.5px 0 var(--hud-key-shadow),
+    0 4px 6px rgba(43, 33, 24, 0.28),
+    inset 0 1px 0 var(--hud-key-highlight);
+  --hud-shadow-key-hover:
+    0 4px 0 var(--hud-key-shadow),
+    0 6px 10px rgba(43, 33, 24, 0.34),
+    inset 0 1px 0 rgba(255, 253, 248, 0.9);
+  --hud-shadow-key-active:
+    0 0.5px 0 var(--hud-key-shadow),
+    0 1px 3px rgba(43, 33, 24, 0.25),
+    inset 0 2px 3px rgba(43, 33, 24, 0.26);
+  --hud-shadow-paper-key:
+    0 2px 0 var(--hud-key-shadow),
+    0 3px 6px rgba(43, 33, 24, 0.25),
+    inset 0 1px 0 var(--hud-key-paper-highlight);
+  --hud-shadow-paper-key-hover:
+    0 3.5px 0 var(--hud-key-shadow),
+    0 6px 10px rgba(43, 33, 24, 0.32),
+    inset 0 1px 0 rgba(255, 253, 246, 0.85);
+  --hud-shadow-paper-key-active:
+    0 0 0 var(--hud-key-shadow),
+    inset 0 2px 4px rgba(43, 33, 24, 0.36);
+  --hud-shadow-brass:
+    0 4px 10px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 244, 214, 0.65),
+    inset 0 -1px 2px rgba(62, 43, 18, 0.55);
+  --hud-shadow-card:
+    0 3px 0 #A98E62,
+    0 5px 0 -1px #CBB78E,
+    0 6px 8px rgba(43, 33, 24, 0.25),
+    inset 0 3px 0 #B08D57;
+  --hud-shadow-card-selected:
+    0 3px 0 #8E2F25,
+    0 4px 8px rgba(43, 33, 24, 0.28),
+    inset 0 3px 0 #8E2F25;
+
+  /* Scrollbars (exact original values) */
+  --hud-scrollbar-track: rgba(138, 111, 77, 0.16);
+  --hud-scrollbar-thumb: rgba(43, 33, 24, 0.38);
+  --hud-scrollbar-thumb-hover: rgba(43, 33, 24, 0.58);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --app-bg: #060908;
+  --app-mobile-bg: #12221B;
+
+  /* Dark Theme — vintage dark-graphite aged-manila investigation workspace */
+  --hud-paper: #23211E;
+  --hud-paper-top: #2C2925;
+  --hud-paper-bottom: #1B1917;
+  --hud-paper-border: #4A443C;
+  --hud-paper-stitch: #5A5247;
+  --hud-paper-gradient: linear-gradient(160deg, rgba(234, 219, 184, 0.06) 0%, rgba(35, 33, 30, 0.0) 55%, rgba(0, 0, 0, 0.24) 100%);
+  --hud-paper-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.85 0 0 0 0 0.78 0 0 0 0 0.64 0 0 0 0.035 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+
+  --hud-ink: #E6DEC8;
+  --hud-ink-soft: #B2A690;
+  --hud-ink-disabled: #6B6358;
+
+  --hud-key-bg: #2F2B26;
+  --hud-key-top: #38332D;
+  --hud-key-hover: #3D3831;
+  --hud-key-hover-top: #474139;
+  --hud-key-shadow: #141210;
+  --hud-key-border: #4E473E;
+  --hud-key-border-hover: #6D6254;
+  --hud-key-disabled-bg: #262320;
+  --hud-key-disabled-border: rgba(230, 222, 200, 0.14);
+  --hud-key-highlight: rgba(234, 219, 184, 0.09);
+  --hud-key-paper-highlight: rgba(234, 219, 184, 0.08);
+  --hud-input-bg: #191715;
+  --hud-surface-recessed: #1A1815;
+
+  --hud-leather: #141210;
+  --hud-leather-top: #1E1B18;
+  --hud-leather-deep: #0D0B0A;
+  --hud-brass: #C29F68;
+  --hud-brass-bright: #D6B784;
+  --hud-brass-cream: #E6D7BE;
+  --hud-brass-dark: #8B6F41;
+  --hud-brass-rivet-hi: #EAD7B7;
+  --hud-brass-rivet-mid: #B8945C;
+  --hud-brass-rivet-lo: #5A4524;
+
+  --hud-red: #B84A3E;
+  --hud-red-hover: #CA594C;
+  --hud-red-border: #7A2B22;
+  --hud-red-fg: #F5EEDD;
+  --hud-red-ink: #F2ACA2;
+  --hud-danger-bg: #3D2320;
+  --hud-success-ink: #6EC491;
+
+  --hud-active-bg: #C29F68;
+  --hud-active-top: #D4B47E;
+  --hud-active-hover: #CFAF78;
+  --hud-active-hover-top: #DFC290;
+  --hud-active-fg: #1C1712;
+  --hud-active-shadow: #6E5630;
+  --hud-focus-ring: #D6B784;
+  --hud-divider: rgba(230, 222, 200, 0.16);
+  --hud-overlay-backdrop: rgba(6, 8, 10, 0.68);
+
+  --hud-shadow-sheet:
+    0 12px 28px rgba(0, 0, 0, 0.62),
+    0 3px 8px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(234, 219, 184, 0.08),
+    inset 0 -2px 6px rgba(0, 0, 0, 0.36);
+  --hud-shadow-curl: rgba(0, 0, 0, 0.50);
+  --hud-shadow-leather:
+    0 16px 32px rgba(0, 0, 0, 0.78),
+    0 4px 10px rgba(0, 0, 0, 0.60),
+    inset 0 1px 0 rgba(234, 217, 176, 0.16),
+    inset 0 -2px 5px rgba(0, 0, 0, 0.78);
+  --hud-shadow-key:
+    0 2.5px 0 var(--hud-key-shadow),
+    0 4px 6px rgba(0, 0, 0, 0.38),
+    inset 0 1px 0 var(--hud-key-highlight);
+  --hud-shadow-key-hover:
+    0 4px 0 var(--hud-key-shadow),
+    0 6px 10px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(234, 219, 184, 0.14);
+  --hud-shadow-key-active:
+    0 0.5px 0 var(--hud-key-shadow),
+    0 1px 3px rgba(0, 0, 0, 0.32),
+    inset 0 2px 3px rgba(0, 0, 0, 0.42);
+  --hud-shadow-paper-key:
+    0 2px 0 var(--hud-key-shadow),
+    0 3px 6px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 var(--hud-key-paper-highlight);
+  --hud-shadow-paper-key-hover:
+    0 3.5px 0 var(--hud-key-shadow),
+    0 6px 10px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(234, 219, 184, 0.14);
+  --hud-shadow-paper-key-active:
+    0 0 0 var(--hud-key-shadow),
+    inset 0 2px 4px rgba(0, 0, 0, 0.44);
+  --hud-shadow-brass:
+    0 4px 10px rgba(0, 0, 0, 0.62),
+    inset 0 1px 0 rgba(255, 244, 214, 0.48),
+    inset 0 -1px 2px rgba(42, 28, 12, 0.55);
+  --hud-shadow-card:
+    0 3px 0 #161412,
+    0 5px 0 -1px #24211D,
+    0 6px 10px rgba(0, 0, 0, 0.42),
+    inset 0 3px 0 #5A5042;
+  --hud-shadow-card-selected:
+    0 3px 0 var(--hud-red),
+    0 4px 8px rgba(0, 0, 0, 0.42),
+    inset 0 3px 0 var(--hud-red);
+
+  --hud-scrollbar-track: rgba(230, 222, 200, 0.06);
+  --hud-scrollbar-thumb: rgba(230, 222, 200, 0.24);
+  --hud-scrollbar-thumb-hover: rgba(230, 222, 200, 0.42);
 }
 
 @media (pointer: coarse) {
@@ -61,7 +261,8 @@
     margin: 0;
     padding: 0;
     overflow: hidden;
-    background-color: #060908;
+    background-color: var(--app-bg);
+    color: var(--hud-ink);
     font-family: var(--font-hud-data);
     touch-action: none;
   }
@@ -127,7 +328,7 @@
   text-align: left;
 }
 
-/* Shared aged manila paper surface (#D8C49A) with subtle grain & bevel.
+/* Shared aged manila / dark-graphite paper surfaces.
  * Backing surfaces live in `@layer components` so Tailwind utilities such as `.fixed` or `.absolute`
  * cleanly override default `position: relative` when elements float in viewport overlays. */
 @layer components {
@@ -136,38 +337,29 @@
     background-color: var(--hud-leather);
     background-image:
       url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cfilter id='l'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.15' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.04 0 0 0 0 0.02 0 0 0 0 0.01 0 0 0 0.22 0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23l)'/%3E%3C/svg%3E"),
-      linear-gradient(180deg, var(--hud-leather-top) 0%, var(--hud-leather) 48%, #16100C 100%);
+      linear-gradient(180deg, var(--hud-leather-top) 0%, var(--hud-leather) 48%, var(--hud-leather-deep) 100%);
     border: 1.5px solid var(--hud-brass);
-    box-shadow:
-      0 14px 28px rgba(0, 0, 0, 0.72),
-      0 4px 10px rgba(0, 0, 0, 0.55),
-      inset 0 1px 0 rgba(234, 217, 176, 0.24),
-      inset 0 -2px 5px rgba(0, 0, 0, 0.78);
+    box-shadow: var(--hud-shadow-leather);
   }
 
-  /* Shared aged manila paper surface (#D8C49A) with subtle grain & bevel */
   .hud-paper-sheet {
     position: relative;
     background-color: var(--hud-paper);
     background-image:
-      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.26 0 0 0 0 0.18 0 0 0 0 0.09 0 0 0 0.075 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E"),
-      linear-gradient(160deg, rgba(255, 249, 234, 0.28) 0%, rgba(216, 196, 154, 0.04) 55%, rgba(112, 82, 46, 0.14) 100%);
+      var(--hud-paper-noise),
+      var(--hud-paper-gradient);
     color: var(--hud-ink);
     border: 1px solid var(--hud-paper-border);
-    box-shadow:
-      0 10px 22px rgba(0, 0, 0, 0.52),
-      0 3px 6px rgba(0, 0, 0, 0.38),
-      inset 0 1px 0 rgba(255, 250, 238, 0.52),
-      inset 0 -2px 6px rgba(105, 78, 44, 0.18);
+    box-shadow: var(--hud-shadow-sheet);
   }
 }
 
-/* Thin dashed dark-brown inner stitch line */
+/* Thin dashed inner stitch line */
 .hud-paper-stitch {
   border: 1px dashed var(--hud-paper-stitch);
 }
 
-/* Subtle curled-corner lift shadows beneath paper panels (z-index: -1, never over text) */
+/* Subtle curled-corner lift shadows beneath paper panels */
 .hud-paper-curl::before,
 .hud-paper-curl::after {
   content: "";
@@ -176,7 +368,7 @@
   width: 36%;
   height: 9px;
   z-index: -1;
-  background: rgba(0, 0, 0, 0.42);
+  background: var(--hud-shadow-curl);
   filter: blur(4px);
   pointer-events: none;
 }
@@ -194,66 +386,54 @@
 /* Brushed brass plate / label / rivet accents */
 .hud-brass-label {
   background: linear-gradient(180deg, var(--hud-brass-bright) 0%, var(--hud-brass) 52%, var(--hud-brass-dark) 100%);
-  color: var(--hud-ink);
+  color: #2B2118;
   border: 1px solid var(--hud-brass-cream);
-  box-shadow:
-    0 4px 10px rgba(0, 0, 0, 0.55),
-    inset 0 1px 0 rgba(255, 244, 214, 0.65),
-    inset 0 -1px 2px rgba(62, 43, 18, 0.55);
+  box-shadow: var(--hud-shadow-brass);
 }
 
 .hud-brass-rivet {
   width: 6px;
   height: 6px;
   border-radius: 9999px;
-  background: radial-gradient(circle at 35% 30%, #F2DEC0 0%, #C9A46A 55%, #6B5027 100%);
+  background: radial-gradient(circle at 35% 30%, var(--hud-brass-rivet-hi) 0%, var(--hud-brass-rivet-mid) 55%, var(--hud-brass-rivet-lo) 100%);
   box-shadow: 0 1px 1px rgba(0, 0, 0, 0.72);
 }
 
-/* Raised cream paper key (#EADBB8) with dark ink outline, icon & label (#2B2118) */
+/* Raised interactive HUD key */
 .hud-key {
   background: linear-gradient(180deg, var(--hud-key-top) 0%, var(--hud-key-bg) 100%);
-  border: 1px solid var(--hud-ink);
+  border: 1px solid var(--hud-key-border);
   color: var(--hud-ink);
   --hud-icon-color: var(--hud-ink);
   --hud-label-color: var(--hud-ink);
-  box-shadow:
-    0 2.5px 0 var(--hud-key-shadow),
-    0 4px 6px rgba(43, 33, 24, 0.28),
-    inset 0 1px 0 rgba(255, 252, 244, 0.78);
+  box-shadow: var(--hud-shadow-key);
   transition: transform 120ms ease-out, opacity 120ms ease-out;
 }
 
 .hud-key:hover:not(:disabled):not([aria-pressed="true"]) {
   transform: translateY(-1.5px);
   background: linear-gradient(180deg, var(--hud-key-hover-top) 0%, var(--hud-key-hover) 100%);
-  border-color: var(--hud-ink);
+  border-color: var(--hud-key-border-hover);
   --hud-icon-color: var(--hud-ink);
   --hud-label-color: var(--hud-ink);
-  box-shadow:
-    0 4px 0 var(--hud-key-shadow),
-    0 6px 10px rgba(43, 33, 24, 0.34),
-    inset 0 1px 0 rgba(255, 253, 248, 0.9);
+  box-shadow: var(--hud-shadow-key-hover);
 }
 
 .hud-key:active:not(:disabled) {
   transform: translateY(2px);
-  box-shadow:
-    0 0.5px 0 var(--hud-key-shadow),
-    0 1px 3px rgba(43, 33, 24, 0.25),
-    inset 0 2px 3px rgba(43, 33, 24, 0.26);
+  box-shadow: var(--hud-shadow-key-active);
 }
 
-/* Active toggle button (Grid / Size / Fullscreen / Document Fit & 100%): dark ink #2B2118 fill with cream #EADBB8 text & icon */
+/* Active toggle button */
 .hud-key[aria-pressed="true"]:not(:disabled) {
   transform: translateY(2px);
-  background: linear-gradient(180deg, #3A2D22 0%, var(--hud-active-bg) 100%);
+  background: linear-gradient(180deg, var(--hud-active-top) 0%, var(--hud-active-bg) 100%);
   border-color: var(--hud-active-bg);
   color: var(--hud-active-fg);
   --hud-icon-color: var(--hud-active-fg);
   --hud-label-color: var(--hud-active-fg);
   box-shadow:
-    0 0.5px 0 #140E09,
+    0 0.5px 0 var(--hud-active-shadow),
     0 2px 4px rgba(43, 33, 24, 0.35),
     inset 0 1px 0 rgba(234, 219, 184, 0.2),
     inset 0 -1px 3px rgba(0, 0, 0, 0.6);
@@ -261,7 +441,7 @@
 
 .hud-key[aria-pressed="true"]:hover:not(:disabled) {
   transform: translateY(1px);
-  background: linear-gradient(180deg, #453629 0%, #34281E 100%);
+  background: linear-gradient(180deg, var(--hud-active-hover-top) 0%, var(--hud-active-hover) 100%);
 }
 
 .hud-key:focus-visible {
@@ -271,12 +451,12 @@
 
 .hud-thin-scroll {
   scrollbar-width: thin;
-  scrollbar-color: rgba(43, 33, 24, 0.45) rgba(138, 111, 77, 0.16);
+  scrollbar-color: var(--hud-scrollbar-thumb) var(--hud-scrollbar-track);
 }
 
 .hud-key:disabled {
   background: var(--hud-key-disabled-bg);
-  border-color: rgba(43, 33, 24, 0.24);
+  border-color: var(--hud-key-disabled-border);
   color: var(--hud-ink-disabled);
   --hud-icon-color: var(--hud-ink-disabled);
   --hud-label-color: var(--hud-ink-disabled);
@@ -285,53 +465,46 @@
   transform: none;
 }
 
-/* Raised cream key-caps inside the Field Controls paper note (matches .hud-key) */
+/* Raised key-caps inside the Field Controls note */
 .hud-keycap {
   background: linear-gradient(180deg, var(--hud-key-top) 0%, var(--hud-key-bg) 100%);
-  border: 1px solid var(--hud-ink);
+  border: 1px solid var(--hud-key-border);
   color: var(--hud-ink);
   box-shadow:
     0 2px 0 var(--hud-key-shadow),
-    inset 0 1px 0 rgba(255, 252, 244, 0.78);
+    inset 0 1px 0 var(--hud-key-highlight);
 }
 
-/* Raised tactile key/card on SizePanel paper sheet (uses shared key tokens) */
+/* Raised tactile key/card on SizePanel / dialogs */
 .hud-paper-key {
   background: linear-gradient(180deg, var(--hud-key-top) 0%, var(--hud-key-bg) 100%);
-  border: 1px solid var(--hud-ink);
+  border: 1px solid var(--hud-key-border);
   color: var(--hud-ink);
-  box-shadow:
-    0 2px 0 var(--hud-key-shadow),
-    0 3px 6px rgba(43, 33, 24, 0.25),
-    inset 0 1px 0 rgba(255, 252, 242, 0.72);
+  box-shadow: var(--hud-shadow-paper-key);
   transition: transform 130ms ease-out, opacity 130ms ease-out;
 }
 
 .hud-paper-key:hover:not(:disabled) {
   transform: translateY(-1.5px);
   background: linear-gradient(180deg, var(--hud-key-hover-top) 0%, var(--hud-key-hover) 100%);
-  box-shadow:
-    0 3.5px 0 var(--hud-key-shadow),
-    0 6px 10px rgba(43, 33, 24, 0.32),
-    inset 0 1px 0 rgba(255, 253, 246, 0.85);
+  border-color: var(--hud-key-border-hover);
+  box-shadow: var(--hud-shadow-paper-key-hover);
 }
 
 .hud-paper-key:active:not(:disabled),
 .hud-paper-key[aria-pressed="true"]:not(:disabled) {
   transform: translateY(2px);
-  box-shadow:
-    0 0 0 var(--hud-key-shadow),
-    inset 0 2px 4px rgba(43, 33, 24, 0.36);
+  box-shadow: var(--hud-shadow-paper-key-active);
 }
 
 .hud-paper-key:focus-visible {
-  outline: 2px solid var(--hud-ink);
+  outline: 2px solid var(--hud-focus-ring);
   outline-offset: 2px;
 }
 
 .hud-paper-key:disabled {
   background: var(--hud-key-disabled-bg);
-  border-color: rgba(43, 33, 24, 0.24);
+  border-color: var(--hud-key-disabled-border);
   color: var(--hud-ink-disabled);
   box-shadow: none;
   cursor: not-allowed;
@@ -356,21 +529,21 @@
   }
 }
 
-/* Scrollbar for clipboard panel */
+/* Scrollbar for clipboard panels & inspectors */
 ::-webkit-scrollbar {
   width: 5px;
   height: 5px;
 }
 
 ::-webkit-scrollbar-track {
-  background: rgba(138, 111, 77, 0.16);
+  background: var(--hud-scrollbar-track);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(43, 33, 24, 0.38);
+  background: var(--hud-scrollbar-thumb);
   border-radius: 2px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(43, 33, 24, 0.58);
+  background: var(--hud-scrollbar-thumb-hover);
 }

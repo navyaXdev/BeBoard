@@ -117,7 +117,7 @@ export function PhotoCaptionOverlay() {
                 cancelCaptionEditing();
               }
             }}
-            className="min-w-0 flex-1 rounded-[2px] border border-[var(--hud-ink)]/60 bg-[#EFE3C7] px-2 py-1.5 font-hud-data text-sm font-semibold text-[var(--hud-ink)] focus:border-[var(--hud-ink)] focus:outline-none"
+            className="min-w-0 flex-1 rounded-[2px] border border-[var(--hud-ink)]/60 bg-[var(--hud-input-bg)] px-2 py-1.5 font-hud-data text-sm font-semibold text-[var(--hud-ink)] focus:border-[var(--hud-ink)] focus:outline-none"
           />
 
           <button
@@ -191,9 +191,9 @@ export function PhotoStatusToast() {
     <div
       role="status"
       aria-live="polite"
-      className="hud-paper-sheet hud-paper-curl fixed right-4 top-4 z-50 flex max-w-[min(22rem,calc(100vw-24px))] items-center gap-2 rounded-[4px] border border-[#8E2F25] px-3 py-2 shadow-[0_8px_18px_rgba(0,0,0,0.55)]"
+      className="hud-paper-sheet hud-paper-curl fixed right-4 top-4 z-50 flex max-w-[min(22rem,calc(100vw-24px))] items-center gap-2 rounded-[4px] border border-[var(--hud-red)] px-3 py-2 shadow-[0_8px_18px_rgba(0,0,0,0.55)]"
     >
-      <span className="font-hud-data text-sm font-bold text-[#8E2F25]">
+      <span className="font-hud-data text-sm font-bold text-[var(--hud-red)]">
         {statusMessage}
       </span>
       <button

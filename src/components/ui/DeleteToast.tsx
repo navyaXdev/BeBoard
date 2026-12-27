@@ -23,7 +23,7 @@ export function DeleteToast() {
       role="status"
       aria-live="polite"
       data-beboard-delete-toast="true"
-      className="hud-paper-sheet pointer-events-auto fixed left-1/2 top-3 z-40 flex max-w-[calc(100vw-24px)] -translate-x-1/2 items-center gap-2.5 rounded-[4px] border border-[#8A6F4D]/65 px-3.5 py-2 shadow-[0_3px_12px_rgba(0,0,0,0.16),0_1px_3px_rgba(0,0,0,0.10),inset_0_1px_0_rgba(255,250,238,0.52),inset_0_-1px_4px_rgba(105,78,44,0.14)]"
+      className="hud-paper-sheet pointer-events-auto fixed left-1/2 top-3 z-40 flex max-w-[calc(100vw-24px)] -translate-x-1/2 items-center gap-2.5 rounded-[4px] border border-[var(--hud-paper-stitch)]/65 px-3.5 py-2 shadow-[0_3px_12px_rgba(0,0,0,0.16),0_1px_3px_rgba(0,0,0,0.10),inset_0_1px_0_rgba(255,250,238,0.52),inset_0_-1px_4px_rgba(105,78,44,0.14)]"
     >
       <span
         aria-hidden="true"
@@ -31,7 +31,7 @@ export function DeleteToast() {
       />
       <Trash2
         aria-hidden="true"
-        className="relative h-3.5 w-3.5 shrink-0 text-[#8E2F25]"
+        className="relative h-3.5 w-3.5 shrink-0 text-[var(--hud-red)]"
       />
       <span className="relative whitespace-nowrap font-hud-data text-xs font-bold tracking-wide text-[var(--hud-ink)]">
         {message}

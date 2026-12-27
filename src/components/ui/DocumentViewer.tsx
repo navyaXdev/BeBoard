@@ -801,7 +801,7 @@ export function DocumentViewer() {
             <ChevronLeft className="h-4 w-4" />
           </button>
 
-          <span className="min-w-[3.2rem] text-center font-hud-data text-sm font-bold text-[#2B2118]">
+          <span className="min-w-[3.2rem] text-center font-hud-data text-sm font-bold text-[var(--hud-ink)]">
             {currentIndex + 1} / {stack.pages.length}
           </span>
 
@@ -815,7 +815,7 @@ export function DocumentViewer() {
             <ChevronRight className="h-4 w-4" />
           </button>
 
-          <span aria-hidden="true" className="mx-0.5 h-6 w-[1px] bg-[#8A6F4D]" />
+          <span aria-hidden="true" className="mx-0.5 h-6 w-[1px] bg-[var(--hud-paper-stitch)]" />
 
           <button
             type="button"
@@ -853,7 +853,7 @@ export function DocumentViewer() {
           </button>
           <span
             aria-label={`Current zoom ${zoomPercentLabel}`}
-            className="hidden min-w-[3rem] text-center font-hud-data text-xs font-bold text-[#5B4735] sm:inline-block"
+            className="hidden min-w-[3rem] text-center font-hud-data text-xs font-bold text-[var(--hud-ink-soft)] sm:inline-block"
           >
             {zoomPercentLabel}
           </span>
@@ -1012,7 +1012,7 @@ export function DocumentViewer() {
           }
         }}
         className={[
-          'relative overflow-hidden rounded-[2px] border border-[#2B2118]/35 bg-white shadow-[0_24px_60px_rgba(0,0,0,0.6)]',
+          'relative overflow-hidden rounded-[2px] border border-[var(--hud-ink)]/35 bg-white shadow-[0_24px_60px_rgba(0,0,0,0.6)]',
           !isFit && (cssW > clipW + 1 || cssH > clipH + 1)
             ? 'cursor-grab active:cursor-grabbing'
             : 'cursor-pointer',

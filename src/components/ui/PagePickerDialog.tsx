@@ -139,16 +139,16 @@ function LazyPageThumbnail({
       aria-label={ariaLabel}
       onClick={() => onToggle(pageNumber)}
       className={[
-        'group relative flex w-[120px] flex-col items-center rounded-[3px] border p-1.5 transition-transform focus-visible:outline-2 focus-visible:outline-[#2B2118] focus-visible:outline-offset-2',
+        'group relative flex w-[120px] flex-col items-center rounded-[3px] border p-1.5 transition-transform focus-visible:outline-2 focus-visible:outline-[var(--hud-focus-ring)] focus-visible:outline-offset-2',
         selected
-          ? 'border-2 border-[#2B2118] bg-[#EADBB8] shadow-[0_3px_8px_rgba(0,0,0,0.28)]'
-          : 'border-[#8A6F4D]/70 bg-[#F4EFE4] hover:-translate-y-0.5 hover:border-[#2B2118]',
+          ? 'border-2 border-[var(--hud-ink)] bg-[var(--hud-key-bg)] shadow-[0_3px_8px_rgba(0,0,0,0.28)]'
+          : 'border-[var(--hud-paper-stitch)]/70 bg-[var(--hud-input-bg)] hover:-translate-y-0.5 hover:border-[var(--hud-ink)]',
         failed ? 'cursor-not-allowed opacity-60' : '',
       ].join(' ')}
     >
-      <div className="relative flex h-[142px] w-full items-center justify-center overflow-hidden rounded-[2px] border border-[#2B2118]/20 bg-white">
+      <div className="relative flex h-[142px] w-full items-center justify-center overflow-hidden rounded-[2px] border border-[var(--hud-ink)]/20 bg-white">
         {failed ? (
-          <span className="px-2 text-center font-hud-data text-xs font-bold text-[#8E2F25]">
+          <span className="px-2 text-center font-hud-data text-xs font-bold text-[var(--hud-red)]">
             Cannot render
           </span>
         ) : thumbUrl ? (
@@ -158,7 +158,7 @@ function LazyPageThumbnail({
             className="max-h-full max-w-full object-contain"
           />
         ) : (
-          <span className="font-hud-data text-lg font-bold text-[#5B4735]/60">
+          <span className="font-hud-data text-lg font-bold text-[var(--hud-ink-soft)]/60">
             {pageNumber}
           </span>
         )}
@@ -166,13 +166,13 @@ function LazyPageThumbnail({
         {selected && (
           <span
             aria-hidden="true"
-            className="absolute right-1 top-1 flex h-6 min-w-[24px] items-center justify-center rounded-full border border-[#2B2118] bg-[#8E2F25] px-1.5 font-hud-data text-xs font-bold text-[#EADBB8] shadow"
+            className="absolute right-1 top-1 flex h-6 min-w-[24px] items-center justify-center rounded-full border border-[var(--hud-ink)] bg-[var(--hud-red)] px-1.5 font-hud-data text-xs font-bold text-[var(--hud-red-fg)] shadow"
           >
             {selectionOrder}
           </span>
         )}
       </div>
-      <span className="mt-1 font-hud-data text-xs font-bold text-[#2B2118]">
+      <span className="mt-1 font-hud-data text-xs font-bold text-[var(--hud-ink)]">
         Page {pageNumber}
       </span>
     </button>
@@ -500,10 +500,10 @@ export function PagePickerDialog() {
         {/* Header */}
         <div className="relative flex items-start justify-between gap-2 pb-2.5">
           <div className="min-w-0">
-            <h2 className="truncate font-hud-heading text-base text-[#2B2118]">
+            <h2 className="truncate font-hud-heading text-base text-[var(--hud-ink)]">
               {session.title}
             </h2>
-            <p className="font-hud-data text-xs font-semibold text-[#5B4735]">
+            <p className="font-hud-data text-xs font-semibold text-[var(--hud-ink-soft)]">
               Pick pages in flip order (up to {MAX_STACK_PAGES} · {session.pageCount} total)
             </p>
           </div>
@@ -543,7 +543,7 @@ export function PagePickerDialog() {
                   closePicker();
                 }
               }}
-              className="min-w-[140px] flex-1 rounded-[2px] border border-[#2B2118]/65 bg-[#F7F1E1] px-2.5 py-1.5 font-hud-data text-sm font-semibold text-[#2B2118] focus:border-[#2B2118] focus:outline-none disabled:opacity-60"
+              className="min-w-[140px] flex-1 rounded-[2px] border border-[var(--hud-ink)]/65 bg-[var(--hud-input-bg)] px-2.5 py-1.5 font-hud-data text-sm font-semibold text-[var(--hud-ink)] focus:border-[var(--hud-ink)] focus:outline-none disabled:opacity-60"
               disabled={!canInteractWithPages}
             />
             <button
@@ -582,7 +582,7 @@ export function PagePickerDialog() {
         {(submitError || blobError) && (
           <div
             role="alert"
-            className="relative mb-2 rounded-[2px] border border-[#8E2F25] bg-[#EADBB8] px-3 py-1.5 font-hud-data text-xs font-bold text-[#8E2F25]"
+            className="relative mb-2 rounded-[2px] border border-[var(--hud-red)] bg-[var(--hud-key-bg)] px-3 py-1.5 font-hud-data text-xs font-bold text-[var(--hud-red)]"
           >
             {submitError ?? blobError}
           </div>
@@ -591,21 +591,21 @@ export function PagePickerDialog() {
         {(rangeError || limitMsg) && (
           <div
             role="alert"
-            className="relative mb-2 font-hud-data text-xs font-bold text-[#8E2F25]"
+            className="relative mb-2 font-hud-data text-xs font-bold text-[var(--hud-red)]"
           >
             {rangeError ?? limitMsg}
           </div>
         )}
 
         {/* Selected order tray (accessible reorder + remove) */}
-        <div className="relative mb-2.5 rounded-[3px] border border-[#8A6F4D]/70 bg-[#EADBB8]/70 p-2">
+        <div className="relative mb-2.5 rounded-[3px] border border-[var(--hud-paper-stitch)]/70 bg-[var(--hud-key-bg)]/70 p-2">
           <div className="mb-1 flex items-center justify-between">
-            <span className="font-hud-data text-xs font-bold text-[#2B2118]">
+            <span className="font-hud-data text-xs font-bold text-[var(--hud-ink)]">
               Stack Order ({selectedPages.length} / {MAX_STACK_PAGES})
             </span>
           </div>
           {selectedPages.length === 0 ? (
-            <div className="font-hud-data text-xs font-semibold text-[#5B4735]">
+            <div className="font-hud-data text-xs font-semibold text-[var(--hud-ink-soft)]">
               Click page thumbnails below or enter a range to add pages.
             </div>
           ) : (
@@ -613,9 +613,9 @@ export function PagePickerDialog() {
               {selectedPages.map((pNum, idx) => (
                 <div
                   key={pNum}
-                  className="flex items-center gap-0.5 rounded-[2px] border border-[#2B2118]/70 bg-[#F7F1E1] px-1.5 py-0.5 font-hud-data text-xs font-bold text-[#2B2118]"
+                  className="flex items-center gap-0.5 rounded-[2px] border border-[var(--hud-ink)]/70 bg-[var(--hud-input-bg)] px-1.5 py-0.5 font-hud-data text-xs font-bold text-[var(--hud-ink)]"
                 >
-                  <span className="mr-1 text-[#8E2F25]">{idx + 1}.</span>
+                  <span className="mr-1 text-[var(--hud-red)]">{idx + 1}.</span>
                   <span>p.{pNum}</span>
                   <button
                     type="button"
@@ -624,7 +624,7 @@ export function PagePickerDialog() {
                       setSelectedPages(movePageInSelection(selectedPages, idx, -1))
                     }
                     aria-label={`Move page ${pNum} earlier`}
-                    className="ml-0.5 rounded p-0.5 hover:bg-[#D8C49A] disabled:opacity-30"
+                    className="ml-0.5 rounded p-0.5 hover:bg-[var(--hud-paper)] disabled:opacity-30"
                   >
                     <ChevronLeft className="h-3 w-3" />
                   </button>
@@ -637,7 +637,7 @@ export function PagePickerDialog() {
                       setSelectedPages(movePageInSelection(selectedPages, idx, 1))
                     }
                     aria-label={`Move page ${pNum} later`}
-                    className="rounded p-0.5 hover:bg-[#D8C49A] disabled:opacity-30"
+                    className="rounded p-0.5 hover:bg-[var(--hud-paper)] disabled:opacity-30"
                   >
                     <ChevronRight className="h-3 w-3" />
                   </button>
@@ -648,7 +648,7 @@ export function PagePickerDialog() {
                       setSelectedPages(removePageFromSelection(selectedPages, pNum))
                     }
                     aria-label={`Remove page ${pNum}`}
-                    className="rounded p-0.5 text-[#8E2F25] hover:bg-[#D8C49A] disabled:opacity-30"
+                    className="rounded p-0.5 text-[var(--hud-red)] hover:bg-[var(--hud-paper)] disabled:opacity-30"
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -659,17 +659,17 @@ export function PagePickerDialog() {
         </div>
 
         {/* Thumbnail grid (~120px wide cards, lazy rendered via IntersectionObserver) */}
-        <div className="relative flex-1 overflow-y-auto rounded-[3px] border border-[#2B2118]/30 bg-[#D8C49A]/45 p-2">
+        <div className="relative flex-1 overflow-y-auto rounded-[3px] border border-[var(--hud-ink)]/30 bg-[var(--hud-paper)]/45 p-2">
           {blobStatus === 'loading' ? (
             <div
               role="status"
               aria-live="polite"
-              className="flex min-h-[160px] items-center justify-center p-6 text-center font-hud-data text-sm font-semibold text-[#5B4735]"
+              className="flex min-h-[160px] items-center justify-center p-6 text-center font-hud-data text-sm font-semibold text-[var(--hud-ink-soft)]"
             >
               Loading PDF pages from device storage...
             </div>
           ) : blobStatus === 'missing' || blobStatus === 'error' ? (
-            <div className="flex min-h-[160px] items-center justify-center p-6 text-center font-hud-data text-sm font-semibold text-[#8E2F25]">
+            <div className="flex min-h-[160px] items-center justify-center p-6 text-center font-hud-data text-sm font-semibold text-[var(--hud-red)]">
               {blobError ??
                 'PDF pages cannot be previewed because the file is unavailable.'}
             </div>

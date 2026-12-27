@@ -264,7 +264,7 @@ export function PhotoViewer() {
       }
       footer={
         photo.caption ? (
-          <p className="max-w-[min(42rem,calc(100vw-24px))] rounded-[3px] border border-[#2B2118] bg-[#EADBB8] px-3 py-1.5 text-center font-hud-note text-lg text-[#2B2118] shadow">
+          <p className="max-w-[min(42rem,calc(100vw-24px))] rounded-[3px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] px-3 py-1.5 text-center font-hud-note text-lg text-[var(--hud-ink)] shadow">
             {photo.caption}
           </p>
         ) : null
@@ -356,16 +356,16 @@ export function PhotoViewer() {
         ].join(' ')}
       >
         {status === 'loading' && (
-          <div className="flex h-full w-full animate-pulse flex-col items-center justify-center gap-2 bg-[#23201C] text-[#EADBB8]">
+          <div className="flex h-full w-full animate-pulse flex-col items-center justify-center gap-2 bg-[#23201C] text-[var(--hud-active-fg)]">
             <Maximize2 className="h-8 w-8 opacity-50" />
             <span className="font-hud-data text-sm font-bold">Loading photo...</span>
           </div>
         )}
 
         {status === 'missing' && (
-          <div className="flex h-full w-full flex-col items-center justify-center bg-[#23201C] px-4 text-center text-[#EADBB8]">
+          <div className="flex h-full w-full flex-col items-center justify-center bg-[#23201C] px-4 text-center text-[var(--hud-active-fg)]">
             <span className="font-hud-heading text-base text-[#E57368]">Image missing</span>
-            <span className="mt-1 font-hud-data text-xs text-[#D8C49A]">
+            <span className="mt-1 font-hud-data text-xs text-[var(--hud-active-fg)]">
               The original image file is unavailable on this device.
             </span>
           </div>

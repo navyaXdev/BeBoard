@@ -185,7 +185,7 @@ export function ConfirmDeleteDialog({
   return (
     <div
       data-beboard-delete-backdrop="true"
-      className={`fixed inset-0 ${zIndexClass} flex items-center justify-center bg-black/55 p-3 sm:p-4`}
+      className={`fixed inset-0 ${zIndexClass} flex items-center justify-center bg-[var(--hud-overlay-backdrop)] p-3 sm:p-4`}
       onPointerDown={(e) => {
         // Clicking outside must never accidentally confirm or dismiss deletion
         e.stopPropagation();
@@ -219,7 +219,7 @@ export function ConfirmDeleteDialog({
           <div className="flex min-w-0 items-start gap-3">
             <div
               aria-hidden="true"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#5A1B15]/65 bg-[#8E2F25]/12 text-[#8E2F25] shadow-[inset_0_1px_0_rgba(255,250,238,0.55)]"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--hud-red-border)]/65 bg-[var(--hud-red)]/12 text-[var(--hud-red)] shadow-[inset_0_1px_0_rgba(255,250,238,0.55)]"
             >
               <Icon className="h-5 w-5" strokeWidth={2} />
             </div>
@@ -241,7 +241,7 @@ export function ConfirmDeleteDialog({
 
           {/* Target item dossier readout (wraps long filenames safely at 375px) */}
           {itemLabel && (
-            <div className="min-w-0 rounded-[3px] border border-[#8A6F4D]/65 bg-[#EADBB8]/80 px-3 py-2.5 shadow-[inset_0_1px_2px_rgba(43,33,24,0.12)]">
+            <div className="min-w-0 rounded-[3px] border border-[var(--hud-paper-stitch)]/65 bg-[var(--hud-key-bg)]/80 px-3 py-2.5 shadow-[inset_0_1px_2px_rgba(43,33,24,0.12)]">
               <p className="break-words [overflow-wrap:anywhere] font-hud-data text-sm font-bold leading-snug text-[var(--hud-ink)]">
                 {itemLabel}
               </p>
@@ -257,11 +257,11 @@ export function ConfirmDeleteDialog({
           {warningText && (
             <div
               id={warningId}
-              className="flex min-w-0 items-start gap-2 rounded-[3px] border border-[#8E2F25]/45 bg-[#8E2F25]/8 px-3 py-2 text-[#5A1B15]"
+              className="flex min-w-0 items-start gap-2 rounded-[3px] border border-[var(--hud-red)]/45 bg-[var(--hud-red)]/8 px-3 py-2 text-[var(--hud-red-ink)]"
             >
               <AlertTriangle
                 aria-hidden="true"
-                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#8E2F25]"
+                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--hud-red)]"
               />
               <p className="min-w-0 flex-1 break-words font-hud-data text-xs font-bold leading-snug">
                 {warningText}
@@ -270,7 +270,7 @@ export function ConfirmDeleteDialog({
           )}
 
           {/* 5. Clearly separated Cancel and Delete actions */}
-          <div className="flex flex-col-reverse gap-2.5 border-t border-dashed border-[#8A6F4D]/70 pt-3.5 sm:flex-row sm:items-center sm:justify-end">
+          <div className="flex flex-col-reverse gap-2.5 border-t border-dashed border-[var(--hud-paper-stitch)]/70 pt-3.5 sm:flex-row sm:items-center sm:justify-end">
             <button
               ref={cancelBtnRef}
               type="button"
@@ -286,7 +286,7 @@ export function ConfirmDeleteDialog({
               disabled={isSubmitting}
               onClick={handleConfirm}
               aria-label={confirmAriaLabel}
-              className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-[3px] border border-[#5A1B15] bg-[#8E2F25] px-4 font-hud-heading text-xs leading-none text-[#EADBB8] shadow-[0_2.5px_0_#4F1711,0_4px_6px_rgba(43,33,24,0.28),inset_0_1px_0_rgba(255,235,220,0.22)] transition-transform duration-100 hover:-translate-y-0.5 hover:bg-[#A0352A] active:translate-y-0.5 active:shadow-[0_0.5px_0_#4F1711] focus-visible:outline-2 focus-visible:outline-[#2B2118] focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-65 disabled:shadow-none disabled:hover:translate-y-0 disabled:hover:bg-[#8E2F25] sm:w-auto sm:min-w-[7.75rem]"
+              className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-[3px] border border-[var(--hud-red-border)] bg-[var(--hud-red)] px-4 font-hud-heading text-xs leading-none text-[var(--hud-red-fg)] shadow-[0_2.5px_0_#4F1711,0_4px_6px_rgba(43,33,24,0.28),inset_0_1px_0_rgba(255,235,220,0.22)] transition-transform duration-100 hover:-translate-y-0.5 hover:bg-[var(--hud-red-hover)] active:translate-y-0.5 active:shadow-[0_0.5px_0_#4F1711] focus-visible:outline-2 focus-visible:outline-[var(--hud-focus-ring)] focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-65 disabled:shadow-none disabled:hover:translate-y-0 disabled:hover:bg-[var(--hud-red)] sm:w-auto sm:min-w-[7.75rem]"
             >
               <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>{isSubmitting ? confirmPendingLabel : confirmLabel}</span>

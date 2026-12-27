@@ -243,7 +243,7 @@ describe('ShapeInspector and ShapeColorControl UI layout contracts', () => {
 
     expect(shapeColorControlSource).toContain('role="alert"');
     expect(shapeColorControlSource).toContain('normalizeHexColor');
-    expect(shapeColorControlSource).toContain('ring-offset-[#D8C49A]');
+    expect(shapeColorControlSource).toContain('ring-offset-[var(--hud-paper)]');
     expect(shapeColorControlSource).toContain('h-[22px] w-[22px]');
   });
 });

@@ -172,15 +172,15 @@ function EdgeSafeTooltip({
           : { left: '-9999px', top: '-9999px' }
       }
       className={[
-        'hud-tooltip pointer-events-none fixed z-50 flex items-center gap-2 whitespace-nowrap rounded-[3px] border border-[#5B4735] bg-[#2B2118] px-2.5 py-1.5 shadow-[0_6px_14px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(234,219,184,0.2)]',
+        'hud-tooltip pointer-events-none fixed z-50 flex items-center gap-2 whitespace-nowrap rounded-[3px] border border-[var(--hud-paper-border)] bg-[var(--hud-active-bg)] px-2.5 py-1.5 shadow-[0_6px_14px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(234,219,184,0.2)]',
         tooltip && coords ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0',
       ].join(' ')}
     >
-      <span className="font-hud-data text-xs font-semibold tracking-wide text-[#EADBB8]">
+      <span className="font-hud-data text-xs font-semibold tracking-wide text-[var(--hud-active-fg)]">
         {tooltip?.label}
       </span>
       {tooltip?.shortcut && (
-        <kbd className="rounded-[2px] border border-[#EADBB8]/45 bg-[#3D2F23] px-1.5 py-0.5 font-hud-data text-xs font-bold leading-none text-[#EADBB8]">
+        <kbd className="rounded-[2px] border border-[var(--hud-paper-border)]/45 bg-[var(--hud-active-bg)] px-1.5 py-0.5 font-hud-data text-xs font-bold leading-none text-[var(--hud-active-fg)]">
           {tooltip.shortcut}
         </kbd>
       )}
@@ -772,7 +772,7 @@ export function Toolbar() {
           <div
             role="status"
             aria-live="polite"
-            className="hud-paper-sheet pointer-events-none rounded-[3px] border border-[#2B2118]/80 px-3 py-1 font-hud-data text-xs font-bold text-[var(--hud-ink)] shadow-[0_3px_8px_rgba(0,0,0,0.45)]"
+            className="hud-paper-sheet pointer-events-none rounded-[3px] border border-[var(--hud-ink)]/80 px-3 py-1 font-hud-data text-xs font-bold text-[var(--hud-ink)] shadow-[0_3px_8px_rgba(0,0,0,0.45)]"
           >
             {pendingFrom ? 'Click the second item' : 'Click the first item'}
           </div>
@@ -786,7 +786,7 @@ export function Toolbar() {
             <div
               role="status"
               aria-live="polite"
-              className="hud-paper-sheet pointer-events-auto flex items-center gap-2 rounded-[3px] border border-[#2B2118]/80 px-3 py-1 font-hud-data text-xs font-bold text-[var(--hud-ink)] shadow-[0_3px_8px_rgba(0,0,0,0.45)]"
+              className="hud-paper-sheet pointer-events-auto flex items-center gap-2 rounded-[3px] border border-[var(--hud-ink)]/80 px-3 py-1 font-hud-data text-xs font-bold text-[var(--hud-ink)] shadow-[0_3px_8px_rgba(0,0,0,0.45)]"
             >
               <span>
                 {arrowInteractionMode === 'add-branch'
@@ -823,7 +823,7 @@ export function Toolbar() {
           <div
             role="status"
             aria-live="polite"
-            className="hud-paper-sheet pointer-events-auto flex items-center gap-2 rounded-[3px] border border-[#2B2118]/80 px-3 py-1 font-hud-data text-xs font-bold text-[var(--hud-ink)] shadow-[0_3px_8px_rgba(0,0,0,0.45)]"
+            className="hud-paper-sheet pointer-events-auto flex items-center gap-2 rounded-[3px] border border-[var(--hud-ink)]/80 px-3 py-1 font-hud-data text-xs font-bold text-[var(--hud-ink)] shadow-[0_3px_8px_rgba(0,0,0,0.45)]"
           >
             <span>
               {drawInteractionMode === 'eraser'

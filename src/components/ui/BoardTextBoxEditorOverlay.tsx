@@ -945,7 +945,7 @@ export function BoardTextBoxEditorOverlay() {
                   handleApplyTextStyle(val);
                 }
               }}
-              className="h-[26px] max-w-[116px] cursor-pointer rounded-[2px] border border-[var(--hud-ink)] bg-[#EADBB8] px-1.5 font-hud-data text-xs font-bold text-[var(--hud-ink)]"
+              className="h-[26px] max-w-[116px] cursor-pointer rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] px-1.5 font-hud-data text-xs font-bold text-[var(--hud-ink)]"
             >
               {selectedStyleValue === 'mixed' && (
                 <option value="mixed" disabled>
@@ -979,7 +979,7 @@ export function BoardTextBoxEditorOverlay() {
                   handleApplyFont(val);
                 }
               }}
-              className="h-[26px] max-w-[104px] cursor-pointer rounded-[2px] border border-[var(--hud-ink)] bg-[#EADBB8] px-1.5 font-hud-data text-xs font-bold text-[var(--hud-ink)]"
+              className="h-[26px] max-w-[104px] cursor-pointer rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] px-1.5 font-hud-data text-xs font-bold text-[var(--hud-ink)]"
             >
               {selectedFontValue === 'mixed' && (
                 <option value="mixed" disabled>
@@ -1074,7 +1074,7 @@ export function BoardTextBoxEditorOverlay() {
                     stepFontSize(-1);
                   }
                 }}
-                className="h-[26px] w-9 border-y border-[var(--hud-ink)] bg-[#EFE3C7] text-center font-hud-data text-xs font-bold text-[var(--hud-ink)] focus:outline-none"
+                className="h-[26px] w-9 border-y border-[var(--hud-ink)] bg-[var(--hud-input-bg)] text-center font-hud-data text-xs font-bold text-[var(--hud-ink)] focus:outline-none"
               />
               <button
                 type="button"
@@ -1162,8 +1162,8 @@ export function BoardTextBoxEditorOverlay() {
                     className={[
                       'h-5 w-5 rounded-full border-2 transition-transform hover:scale-105',
                       active
-                        ? 'scale-105 border-[#2B2118] ring-2 ring-[#8E2F25] ring-offset-1 ring-offset-[#D8C49A]'
-                        : 'border-[#5B4735]/80',
+                        ? 'scale-105 border-[var(--hud-ink)] ring-2 ring-[var(--hud-red)] ring-offset-1 ring-offset-[var(--hud-paper)]'
+                        : 'border-[var(--hud-paper-border)]/80',
                     ].join(' ')}
                   />
                 );
@@ -1301,7 +1301,7 @@ export function BoardTextBoxEditorOverlay() {
                     onClick={() => deleteBoardSelection([{ kind: 'textbox', id: activeBox.id }])}
                     title="Delete text box (Delete)"
                     aria-label="Delete text box"
-                    className="hud-key flex h-[26px] w-[26px] items-center justify-center rounded-[2px] text-[#8E2F25]"
+                    className="hud-key flex h-[26px] w-[26px] items-center justify-center rounded-[2px] text-[var(--hud-red)]"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -1321,7 +1321,7 @@ export function BoardTextBoxEditorOverlay() {
                 <div className="flex items-center gap-1.5">
                   <span
                     aria-label="Checklist progress"
-                    className="rounded-[2px] border border-[var(--hud-paper-stitch)]/70 bg-[#E6D5B0] px-1.5 py-0.5 font-bold text-[var(--hud-ink)]"
+                    className="rounded-[2px] border border-[var(--hud-paper-stitch)]/70 bg-[var(--hud-surface-recessed)] px-1.5 py-0.5 font-bold text-[var(--hud-ink)]"
                   >
                     Done {checklistProgress.done}/{checklistProgress.total}
                   </span>
@@ -1343,7 +1343,7 @@ export function BoardTextBoxEditorOverlay() {
                           skipNextDomSyncRef.current = false;
                           clearCompletedCheckboxes(activeBox.id);
                         }}
-                        className="hud-key h-5 rounded-[2px] px-1.5 text-[11px] font-bold text-[#8E2F25]"
+                        className="hud-key h-5 rounded-[2px] px-1.5 text-[11px] font-bold text-[var(--hud-red)]"
                       >
                         Clear done
                       </button>
@@ -1354,7 +1354,7 @@ export function BoardTextBoxEditorOverlay() {
                 <span />
               )}
               {lineLimitNotice && (
-                <span role="status" className="font-bold text-[#8E2F25]">
+                <span role="status" className="font-bold text-[var(--hud-red)]">
                   Max {MAX_TEXTBOX_LINES} lines
                 </span>
               )}
@@ -1425,8 +1425,8 @@ export function BoardTextBoxEditorOverlay() {
                         className={[
                           'h-5 w-5 rounded-full border-2 transition-transform hover:scale-105',
                           active
-                            ? 'scale-105 border-[#2B2118] ring-2 ring-[#8E2F25] ring-offset-1 ring-offset-[#D8C49A]'
-                            : 'border-[#5B4735]/80',
+                            ? 'scale-105 border-[var(--hud-ink)] ring-2 ring-[var(--hud-red)] ring-offset-1 ring-offset-[var(--hud-paper)]'
+                            : 'border-[var(--hud-paper-border)]/80',
                         ].join(' ')}
                       />
                     );
@@ -1478,8 +1478,8 @@ export function BoardTextBoxEditorOverlay() {
                       className={[
                         'h-5 w-5 rounded-[3px] border-2 transition-transform hover:scale-105',
                         active
-                          ? 'scale-105 border-[#2B2118] ring-2 ring-[#8E2F25] ring-offset-1 ring-offset-[#D8C49A]'
-                          : 'border-[#5B4735]/80',
+                          ? 'scale-105 border-[var(--hud-ink)] ring-2 ring-[var(--hud-red)] ring-offset-1 ring-offset-[var(--hud-paper)]'
+                          : 'border-[var(--hud-paper-border)]/80',
                       ].join(' ')}
                     />
                   );
@@ -1530,8 +1530,8 @@ export function BoardTextBoxEditorOverlay() {
                       className={[
                         'h-5 w-5 rounded-[3px] border-2 transition-transform hover:scale-105',
                         active
-                          ? 'scale-105 border-[#2B2118] ring-2 ring-[#8E2F25] ring-offset-1 ring-offset-[#D8C49A]'
-                          : 'border-[#5B4735]/80',
+                          ? 'scale-105 border-[var(--hud-ink)] ring-2 ring-[var(--hud-red)] ring-offset-1 ring-offset-[var(--hud-paper)]'
+                          : 'border-[var(--hud-paper-border)]/80',
                       ].join(' ')}
                     />
                   );
@@ -1578,7 +1578,7 @@ export function BoardTextBoxEditorOverlay() {
                     applyCustomColorForTarget(customTarget, norm, false);
                   }
                 }}
-                className="h-7 w-8 cursor-pointer rounded-[2px] border border-[var(--hud-ink)] bg-[#EADBB8] p-0.5"
+                className="h-7 w-8 cursor-pointer rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] p-0.5"
               />
               <input
                 type="text"
@@ -1613,7 +1613,7 @@ export function BoardTextBoxEditorOverlay() {
                     }
                   }
                 }}
-                className="w-24 rounded-[2px] border border-[var(--hud-ink)]/60 bg-[#EFE3C7] px-2 py-1 font-hud-data text-xs font-bold uppercase text-[var(--hud-ink)]"
+                className="w-24 rounded-[2px] border border-[var(--hud-ink)]/60 bg-[var(--hud-input-bg)] px-2 py-1 font-hud-data text-xs font-bold uppercase text-[var(--hud-ink)]"
               />
               <button
                 type="button"
@@ -1633,7 +1633,7 @@ export function BoardTextBoxEditorOverlay() {
                 Close
               </button>
               {hexError && (
-                <span role="alert" className="font-hud-data text-xs font-bold text-[#8E2F25]">
+                <span role="alert" className="font-hud-data text-xs font-bold text-[var(--hud-red)]">
                   {hexError}
                 </span>
               )}
@@ -1895,12 +1895,12 @@ export function TextBoxStatusToastView({
       role={isError ? 'alert' : 'status'}
       aria-live={isError ? 'assertive' : 'polite'}
       className={`hud-paper-sheet hud-paper-curl fixed right-4 top-40 z-50 flex max-w-[min(22rem,calc(100vw-24px))] items-center gap-2 rounded-[4px] border px-3 py-2 shadow-[0_8px_18px_rgba(0,0,0,0.55)] ${
-        isError ? 'border-[#8E2F25]' : 'border-[var(--hud-paper-stitch)]'
+        isError ? 'border-[var(--hud-red)]' : 'border-[var(--hud-paper-stitch)]'
       }`}
     >
       <span
         className={`font-hud-data text-sm font-bold ${
-          isError ? 'text-[#8E2F25]' : 'text-[var(--hud-ink)]'
+          isError ? 'text-[var(--hud-red)]' : 'text-[var(--hud-ink)]'
         }`}
       >
         {statusMessage}

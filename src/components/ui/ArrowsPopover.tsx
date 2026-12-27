@@ -231,7 +231,7 @@ export function ArrowsPopover({ anchorRef, deckRef }: ArrowsPopoverProps) {
         />
 
         {/* Pinned header */}
-        <div className="relative z-10 flex shrink-0 items-center justify-between border-b border-[#7E6544]/55 pb-2">
+        <div className="relative z-10 flex shrink-0 items-center justify-between border-b border-[var(--hud-paper-border)]/55 pb-2">
           <div>
             <h2 className="font-hud-heading text-sm leading-none tracking-[0.1em] text-[var(--hud-ink)]">
               Arrows &amp; Paths (7 Modes)
@@ -268,7 +268,7 @@ export function ArrowsPopover({ anchorRef, deckRef }: ArrowsPopoverProps) {
                   onClick={() => chooseMode(item.mode)}
                   className="hud-key flex items-center gap-2 rounded-[3px] px-2.5 py-2 text-left"
                 >
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[2px] border border-[#2B2118]/25 bg-[#F3E7C8]/65">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[2px] border border-[var(--hud-ink)]/25 bg-[var(--hud-key-hover)]/65">
                     <ArrowModeIcon mode={item.mode} />
                   </span>
                   <span className="min-w-0 flex-1">
@@ -285,7 +285,7 @@ export function ArrowsPopover({ anchorRef, deckRef }: ArrowsPopoverProps) {
           </div>
         </div>
 
-        <div className="relative z-10 mt-2 flex shrink-0 items-center justify-between gap-2 border-t border-dashed border-[#7E6544]/60 pt-2">
+        <div className="relative z-10 mt-2 flex shrink-0 items-center justify-between gap-2 border-t border-dashed border-[var(--hud-paper-border)]/60 pt-2">
           <button
             type="button"
             aria-pressed={snapEnabled}
