@@ -1,18 +1,27 @@
-import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { type ThreeEvent, useThree } from '@react-three/fiber';
 import { useBoardStore } from '../../store/useBoardStore';
+import {
+  resolveEffectiveHazePadRatio,
+  resolveEffectiveMaterialOverride,
+  useDrawingMaterialsStore,
+} from '../../store/useDrawingMaterialsStore';
 import { useDrawingsStore } from '../../store/useDrawingsStore';
 import { useLayerHistoryStore } from '../../store/useLayerHistoryStore';
 import { useIsMultiSelected, useMultiSelectionStore } from '../../store/useMultiSelectionStore';
 import { useRopesStore } from '../../store/useRopesStore';
 import { useViewerStore } from '../../store/useViewerStore';
-import { getBoardDimensions } from '../../types/board';
+import { type BoardType, getBoardDimensions } from '../../types/board';
 import { type DrawingStroke, type StrokePoint } from '../../types/drawing';
 import {
-  acquireStrokeMaterial,
-  releaseStrokeMaterial,
-} from '../../utils/drawingMaterials';
+  hashStringToSeed,
+  resolveStrokeSeed,
+} from '../../utils/annotationMaterialConfig';
+import {
+  acquireAnnotationMaterial,
+  releaseAnnotationMaterial,
+} from '../../utils/annotationMaterialFactory';
 import {
   LAYER_Z_MIN,
   LAYER_Z_SPAN,
@@ -35,7 +44,7 @@ import {
   getStrokeBoundingBox,
   intersectRayWithBoardPlane,
   normalizeStrokePressure,
-  writeStrokeRibbonToBuffers,
+  writeSingleCoverageRibbonToBuffers,
 } from '../../utils/strokeGeometry';
 import { useBoardLayerRanks } from '../../utils/useLayerRanks';
 import { compareBoardItemsByZ } from '../../utils/zOrder';
@@ -43,34 +52,67 @@ import { compareBoardItemsByZ } from '../../utils/zOrder';
 const MAX_LIVE_SMOOTH_POINTS = 3600;
 const ERASER_DISC_GEOM = new THREE.CircleGeometry(0.96, 36);
 const ERASER_RING_GEOM = new THREE.RingGeometry(0.9, 1.0, 36);
+const NOOP_RAYCAST = () => {};
 
 interface CommittedStrokeMeshProps {
   stroke: DrawingStroke;
+  boardType: BoardType;
   stackRank: number;
   totalLayerCount: number;
   isSelected: boolean;
   isHovered: boolean;
   selectable: boolean;
-  maxAniso: number;
   onStartStrokeDrag: (strokeId: string, grabX: number, grabY: number) => void;
 }
 
 const CommittedStrokeMesh = memo(function CommittedStrokeMesh({
   stroke,
+  boardType,
   stackRank,
   totalLayerCount,
   isSelected,
   isHovered,
   selectable,
-  maxAniso,
   onStartStrokeDrag,
 }: CommittedStrokeMeshProps) {
-  const geom = useMemo(
+  const visualMeshRef = useRef<THREE.Mesh>(null);
+  const activeMatKeyRef = useRef<string | null>(null);
+
+  const chalkPrefs = useDrawingMaterialsStore((s) => s.chalk);
+  const markerPrefs = useDrawingMaterialsStore((s) => s.marker);
+  const comparisonMode = useDrawingMaterialsStore((s) => s.comparisonMode);
+
+  const matOverride = useMemo(
+    () =>
+      resolveEffectiveMaterialOverride(
+        boardType,
+        chalkPrefs,
+        markerPrefs,
+        comparisonMode,
+        stroke.tool
+      ),
+    [boardType, chalkPrefs, markerPrefs, comparisonMode, stroke.tool]
+  );
+  const hazePadRatio = resolveEffectiveHazePadRatio(
+    boardType,
+    chalkPrefs,
+    comparisonMode,
+    stroke.tool
+  );
+  const seed = resolveStrokeSeed(stroke);
+  const grainOffset = stroke.grainOffset ?? 0;
+
+  // Visual geometry (includes subtle outer dust-haze pad on chalkboard ONLY)
+  const visualGeom = useMemo(
     () =>
       buildStaticStrokeGeometry(stroke.points, stroke.thickness, {
         tool: stroke.tool,
         smoothing: stroke.smoothing,
         pressureSensitive: stroke.pressureSensitive,
+        grainSeed: seed,
+        grainOffset,
+        opacity: stroke.opacity,
+        hazePadRatio,
       }),
     [
       stroke.points,
@@ -78,26 +120,75 @@ const CommittedStrokeMesh = memo(function CommittedStrokeMesh({
       stroke.tool,
       stroke.smoothing,
       stroke.pressureSensitive,
+      stroke.opacity,
+      seed,
+      grainOffset,
+      hazePadRatio,
     ]
   );
 
   useEffect(() => {
     return () => {
-      geom.dispose();
+      visualGeom.dispose();
     };
-  }, [geom]);
+  }, [visualGeom]);
 
-  const matEntry = useMemo(
-    () =>
-      acquireStrokeMaterial(stroke.tool, stroke.color, stroke.opacity, maxAniso),
-    [stroke.tool, stroke.color, stroke.opacity, maxAniso]
-  );
+  // Separate CLEAN unpadded geometry strictly for raycasting when visual mesh is padded.
+  // Reuses visualGeom when hazePadRatio === 0 (whiteboard) so zero extra memory is spent.
+  const hitGeom = useMemo(() => {
+    if (hazePadRatio <= 0.001) return visualGeom;
+    return buildStaticStrokeGeometry(stroke.points, stroke.thickness, {
+      tool: stroke.tool,
+      smoothing: stroke.smoothing,
+      pressureSensitive: stroke.pressureSensitive,
+      grainSeed: seed,
+      grainOffset,
+      opacity: 1,
+      hazePadRatio: 0,
+    });
+  }, [
+    hazePadRatio,
+    visualGeom,
+    stroke.points,
+    stroke.thickness,
+    stroke.tool,
+    stroke.smoothing,
+    stroke.pressureSensitive,
+    seed,
+    grainOffset,
+  ]);
 
   useEffect(() => {
+    if (hitGeom === visualGeom) return;
     return () => {
-      releaseStrokeMaterial(matEntry.key);
+      hitGeom.dispose();
     };
-  }, [matEntry.key]);
+  }, [hitGeom, visualGeom]);
+
+  // Acquire new material BEFORE releasing old material so board switches never flash.
+  useLayoutEffect(() => {
+    const mesh = visualMeshRef.current;
+    const next = acquireAnnotationMaterial(
+      boardType,
+      stroke.tool,
+      stroke.color,
+      matOverride
+    );
+    const prevKey = activeMatKeyRef.current;
+    activeMatKeyRef.current = next.key;
+    if (mesh) {
+      mesh.material = next.material;
+    }
+    if (prevKey && prevKey !== next.key) {
+      releaseAnnotationMaterial(prevKey);
+    }
+    return () => {
+      if (activeMatKeyRef.current === next.key) {
+        activeMatKeyRef.current = null;
+        releaseAnnotationMaterial(next.key);
+      }
+    };
+  }, [boardType, stroke.tool, stroke.color, matOverride]);
 
   const isMultiSelected = useIsMultiSelected('annotation', stroke.id);
   const hasSelectionOutline = isSelected || isMultiSelected;
@@ -122,13 +213,37 @@ const CommittedStrokeMesh = memo(function CommittedStrokeMesh({
     };
   }, [outlineGeom]);
 
+  // Non-scene hit proxy ensures raycasting tests ONLY the unpadded clean geometry
+  // while keeping draw calls strictly at 1 per stroke (no extra rendered hit mesh).
+  const cleanHitRaycast = useMemo(() => {
+    if (!selectable) return NOOP_RAYCAST;
+    const proxy = new THREE.Mesh(hitGeom);
+    proxy.matrixAutoUpdate = false;
+    return function raycastCleanHit(
+      this: THREE.Mesh,
+      raycaster: THREE.Raycaster,
+      intersects: THREE.Intersection[]
+    ) {
+      proxy.geometry = hitGeom;
+      proxy.matrixWorld.copy(this.matrixWorld);
+      const startLen = intersects.length;
+      THREE.Mesh.prototype.raycast.call(proxy, raycaster, intersects);
+      for (let i = startLen; i < intersects.length; i++) {
+        intersects[i].object = this;
+      }
+    };
+  }, [selectable, hitGeom]);
+
   return (
     <group>
+      {/* Single rendered mesh (1 draw call/stroke even in Select mode).
+          Raycast delegates exclusively to the unpadded clean hit geometry. */}
       <mesh
+        ref={visualMeshRef}
         position={[0, 0, slot.z]}
-        geometry={geom}
+        geometry={visualGeom}
         renderOrder={slot.baseRenderOrder}
-        raycast={selectable ? THREE.Mesh.prototype.raycast : () => {}}
+        raycast={cleanHitRaycast}
         onPointerDown={(e) => {
           if (!selectable) return;
           if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -156,16 +271,14 @@ const CommittedStrokeMesh = memo(function CommittedStrokeMesh({
             document.body.style.cursor = '';
           }
         }}
-      >
-        <primitive object={matEntry.material} attach="material" />
-      </mesh>
+      />
 
       {outlineGeom && (
         <lineLoop
           geometry={outlineGeom}
           position={[0, 0, slot.z + 0.004]}
           renderOrder={SELECTION_OVERLAY_RENDER_ORDER - 4}
-          raycast={() => {}}
+          raycast={NOOP_RAYCAST}
         >
           <lineBasicMaterial
             color={hasSelectionOutline ? '#E6B84C' : '#EFE29C'}
@@ -185,8 +298,7 @@ export function DrawingsLayer() {
   const interactionMode = useDrawingsStore((s) => s.interactionMode);
   const selectedStrokeId = useDrawingsStore((s) => s.selectedStrokeId);
   const draggingStrokeId = useDrawingsStore((s) => s.draggingStrokeId);
-  const penSettings = useDrawingsStore((s) => s.penSettings);
-  const sketchSettings = useDrawingsStore((s) => s.sketchSettings);
+  const byBoardPrefs = useDrawingsStore((s) => s.byBoardPrefs);
   const eraserThickness = useDrawingsStore((s) => s.eraserThickness);
 
   const setDrawingActive = useDrawingsStore((s) => s.setDrawingActive);
@@ -200,10 +312,10 @@ export function DrawingsLayer() {
 
   const hoveredLayerItem = useLayerHistoryStore((s) => s.hoveredLayerItem);
   const bounds = useBoardStore((s) => s.bounds);
+  const boardType = useBoardStore((s) => s.boardType);
   const isViewerOpen = useViewerStore((s) => s.activeViewer !== null);
 
   const { camera, gl } = useThree();
-  const maxAniso = Math.min(8, gl.capabilities.getMaxAnisotropy());
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
   const ndc = useMemo(() => new THREE.Vector2(), []);
   const scratchVec = useMemo(() => new THREE.Vector3(), []);
@@ -214,7 +326,8 @@ export function DrawingsLayer() {
   );
   const { ranksByKey, totalCount } = useBoardLayerRanks();
 
-  // Pre-allocated live stroke ribbon buffer (zero allocations during pointermove!)
+  // Pre-allocated live stroke ribbon buffer including `aStrokeCoord` & `aStrokeMeta`
+  // (zero allocations during pointermove!)
   const liveBuffers = useMemo(() => {
     const { maxVertices, maxIndices } = estimateRibbonMaxCounts(MAX_LIVE_SMOOTH_POINTS);
     const posArr = new Float32Array(maxVertices * 3);
@@ -223,6 +336,8 @@ export function DrawingsLayer() {
       normArr[i * 3 + 2] = 1;
     }
     const uvArr = new Float32Array(maxVertices * 2);
+    const coordArr = new Float32Array(maxVertices * 2);
+    const metaArr = new Float32Array(maxVertices * 3);
     const idxArr = new Uint16Array(maxIndices);
 
     const geom = new THREE.BufferGeometry();
@@ -230,15 +345,33 @@ export function DrawingsLayer() {
     posAttr.setUsage(THREE.DynamicDrawUsage);
     const uvAttr = new THREE.BufferAttribute(uvArr, 2);
     uvAttr.setUsage(THREE.DynamicDrawUsage);
+    const coordAttr = new THREE.BufferAttribute(coordArr, 2);
+    coordAttr.setUsage(THREE.DynamicDrawUsage);
+    const metaAttr = new THREE.BufferAttribute(metaArr, 3);
+    metaAttr.setUsage(THREE.DynamicDrawUsage);
     const idxAttr = new THREE.BufferAttribute(idxArr, 1);
     idxAttr.setUsage(THREE.DynamicDrawUsage);
 
     geom.setAttribute('position', posAttr);
     geom.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
     geom.setAttribute('uv', uvAttr);
+    geom.setAttribute('aStrokeCoord', coordAttr);
+    geom.setAttribute('aStrokeMeta', metaAttr);
     geom.setIndex(idxAttr);
     geom.setDrawRange(0, 0);
-    return { geom, posArr, uvArr, idxArr, posAttr, uvAttr, idxAttr };
+    return {
+      geom,
+      posArr,
+      uvArr,
+      coordArr,
+      metaArr,
+      idxArr,
+      posAttr,
+      uvAttr,
+      coordAttr,
+      metaAttr,
+      idxAttr,
+    };
   }, []);
 
   useEffect(() => {
@@ -247,33 +380,58 @@ export function DrawingsLayer() {
     };
   }, [liveBuffers]);
 
-  const activeBrushSettings =
-    interactionMode === 'sketch' ? sketchSettings : penSettings;
+  const activeBoardPrefs = byBoardPrefs[boardType];
   const liveBrushTool = interactionMode === 'sketch' ? 'sketch' : 'pen';
-
-  const liveMatEntry = useMemo(
-    () =>
-      acquireStrokeMaterial(
-        liveBrushTool,
-        activeBrushSettings.color,
-        activeBrushSettings.opacity,
-        maxAniso
-      ),
-    [
-      liveBrushTool,
-      activeBrushSettings.color,
-      activeBrushSettings.opacity,
-      maxAniso,
-    ]
-  );
-
-  useEffect(() => {
-    return () => {
-      releaseStrokeMaterial(liveMatEntry.key);
-    };
-  }, [liveMatEntry.key]);
+  const activeBrushSettings =
+    liveBrushTool === 'sketch'
+      ? activeBoardPrefs.sketchSettings
+      : activeBoardPrefs.penSettings;
 
   const liveMeshRef = useRef<THREE.Mesh>(null);
+  const liveMatKeyRef = useRef<string | null>(null);
+  const previewSeedRef = useRef<number>(hashStringToSeed('live-stroke-0'));
+  const previewSeqRef = useRef<number>(0);
+
+  const liveChalkPrefs = useDrawingMaterialsStore((s) => s.chalk);
+  const liveMarkerPrefs = useDrawingMaterialsStore((s) => s.marker);
+  const liveComparisonMode = useDrawingMaterialsStore((s) => s.comparisonMode);
+  const liveMatOverride = useMemo(
+    () =>
+      resolveEffectiveMaterialOverride(
+        boardType,
+        liveChalkPrefs,
+        liveMarkerPrefs,
+        liveComparisonMode,
+        liveBrushTool
+      ),
+    [boardType, liveChalkPrefs, liveMarkerPrefs, liveComparisonMode, liveBrushTool]
+  );
+
+  // Acquire new live preview material BEFORE releasing old (zero flash on board/color switch)
+  useLayoutEffect(() => {
+    const mesh = liveMeshRef.current;
+    const next = acquireAnnotationMaterial(
+      boardType,
+      liveBrushTool,
+      activeBrushSettings.color,
+      liveMatOverride
+    );
+    const prevKey = liveMatKeyRef.current;
+    liveMatKeyRef.current = next.key;
+    if (mesh) {
+      mesh.material = next.material;
+    }
+    if (prevKey && prevKey !== next.key) {
+      releaseAnnotationMaterial(prevKey);
+    }
+    return () => {
+      if (liveMatKeyRef.current === next.key) {
+        liveMatKeyRef.current = null;
+        releaseAnnotationMaterial(next.key);
+      }
+    };
+  }, [boardType, liveBrushTool, activeBrushSettings.color, liveMatOverride]);
+
   const eraserCursorRef = useRef<THREE.Group>(null);
   const strokeSessionRef = useRef(createDrawingStrokeSession());
   const eraserActiveRef = useRef<{
@@ -294,14 +452,19 @@ export function DrawingsLayer() {
       return;
     }
 
-    const mode = useDrawingsStore.getState().interactionMode;
-    const tool = mode === 'sketch' ? 'sketch' : 'pen';
-    const settings =
-      tool === 'sketch'
-        ? useDrawingsStore.getState().sketchSettings
-        : useDrawingsStore.getState().penSettings;
+    const currentBoard = useBoardStore.getState().boardType;
+    const matState = useDrawingMaterialsStore.getState();
+    const s = useDrawingsStore.getState();
+    const tool = s.interactionMode === 'sketch' ? 'sketch' : 'pen';
+    const settings = s.getBrushSettingsForBoard(currentBoard, tool);
+    const hazePadRatio = resolveEffectiveHazePadRatio(
+      currentBoard,
+      matState.chalk,
+      matState.comparisonMode,
+      tool
+    );
 
-    const { indexCount } = writeStrokeRibbonToBuffers(
+    const { indexCount } = writeSingleCoverageRibbonToBuffers(
       pts,
       settings.thickness,
       liveBuffers.posArr,
@@ -311,11 +474,19 @@ export function DrawingsLayer() {
         tool,
         smoothing: settings.smoothing,
         pressureSensitive: settings.pressureSensitive,
+        grainOffset: 0,
+        grainSeed: previewSeedRef.current,
+        opacity: settings.opacity,
+        hazePadRatio,
+        outStrokeCoord: liveBuffers.coordArr,
+        outStrokeMeta: liveBuffers.metaArr,
       }
     );
 
     liveBuffers.posAttr.needsUpdate = true;
     liveBuffers.uvAttr.needsUpdate = true;
+    liveBuffers.coordAttr.needsUpdate = true;
+    liveBuffers.metaAttr.needsUpdate = true;
     liveBuffers.idxAttr.needsUpdate = true;
     liveBuffers.geom.setDrawRange(0, indexCount);
     liveBuffers.geom.computeBoundingSphere();
@@ -338,7 +509,7 @@ export function DrawingsLayer() {
     return didCancel;
   }, [liveBuffers, endEraseGesture, setDrawingActive]);
 
-  // Cancel incomplete strokes when switching tools, closing Draw panel, or Escape
+  // Cancel incomplete strokes when switching tools, closing Draw panel, or viewer opens
   useEffect(() => {
     if (
       !isDrawOpen ||
@@ -389,9 +560,10 @@ export function DrawingsLayer() {
       if (activeStrokePtr !== null && e.pointerId === activeStrokePtr) {
         const hit = raycastClientToBoard(e.clientX, e.clientY);
         if (!hit) return;
+        const currentBoard = useBoardStore.getState().boardType;
         const s = useDrawingsStore.getState();
-        const settings =
-          s.interactionMode === 'sketch' ? s.sketchSettings : s.penSettings;
+        const tool = s.interactionMode === 'sketch' ? 'sketch' : 'pen';
+        const settings = s.getBrushSettingsForBoard(currentBoard, tool);
         const added = strokeSessionRef.current.move({
           pointerId: e.pointerId,
           x: hit.x,
@@ -436,9 +608,10 @@ export function DrawingsLayer() {
       const activeStrokePtr = strokeSessionRef.current.getActivePointerId();
       if (activeStrokePtr !== null && e.pointerId === activeStrokePtr) {
         const hit = raycastClientToBoard(e.clientX, e.clientY);
+        const currentBoard = useBoardStore.getState().boardType;
         const s = useDrawingsStore.getState();
         const tool = s.interactionMode === 'sketch' ? 'sketch' : 'pen';
-        const settings = tool === 'sketch' ? s.sketchSettings : s.penSettings;
+        const settings = s.getBrushSettingsForBoard(currentBoard, tool);
         const pts = hit
           ? strokeSessionRef.current.finish({
               pointerId: e.pointerId,
@@ -449,16 +622,27 @@ export function DrawingsLayer() {
               strokeThickness: settings.thickness,
             })
           : strokeSessionRef.current.getPoints().slice();
+        const seedToCommit = previewSeedRef.current;
         strokeSessionRef.current.cancel();
         liveBuffers.geom.setDrawRange(0, 0);
         if (liveMeshRef.current) liveMeshRef.current.visible = false;
         setDrawingActive(false);
 
         if (pts && pts.length > 0) {
+          // Carry exact live preview seed + grainOffset=0 + board brush settings so there is
+          // zero visual jump at pointer-up when switching from live buffer to committed mesh.
           commitStroke({
             tool,
             points: pts,
             bounds: useBoardStore.getState().bounds,
+            color: settings.color,
+            thickness: settings.thickness,
+            opacity: settings.opacity,
+            smoothing: settings.smoothing,
+            pressureSensitive: settings.pressureSensitive,
+            grainSeed: seedToCommit,
+            grainOffset: 0,
+            preservePoints: true,
           });
         }
         return;
@@ -581,8 +765,15 @@ export function DrawingsLayer() {
       return;
     }
 
+    const currentBoard = useBoardStore.getState().boardType;
     const tool = interactionMode === 'sketch' ? 'sketch' : 'pen';
-    const settings = tool === 'sketch' ? sketchSettings : penSettings;
+    const settings = useDrawingsStore.getState().getBrushSettingsForBoard(currentBoard, tool);
+    // Assign deterministic seed for this stroke gesture before first sample renders
+    previewSeqRef.current += 1;
+    previewSeedRef.current = hashStringToSeed(
+      `stroke-live-${previewSeqRef.current}-${strokes.length}-${Math.round(hit.x * 100)}-${Math.round(hit.y * 100)}`
+    );
+
     const clamped = clampPointToBoardBounds(
       hit.x,
       hit.y,
@@ -630,6 +821,7 @@ export function DrawingsLayer() {
           <CommittedStrokeMesh
             key={stroke.id}
             stroke={stroke}
+            boardType={boardType}
             stackRank={rank}
             totalLayerCount={Math.max(1, totalCount)}
             isSelected={selectedStrokeId === stroke.id}
@@ -638,13 +830,12 @@ export function DrawingsLayer() {
               hoveredLayerItem.id === stroke.id
             }
             selectable={strokesSelectable}
-            maxAniso={maxAniso}
             onStartStrokeDrag={handleStartStrokeDrag}
           />
         );
       })}
 
-      {/* Live pre-allocated freehand ribbon preview */}
+      {/* Live pre-allocated freehand ribbon preview using the SAME board material shader */}
       <mesh
         ref={liveMeshRef}
         visible={false}
@@ -652,10 +843,8 @@ export function DrawingsLayer() {
         geometry={liveBuffers.geom}
         renderOrder={SELECTION_OVERLAY_RENDER_ORDER - 6}
         frustumCulled={false}
-        raycast={() => {}}
-      >
-        <primitive object={liveMatEntry.material} attach="material" />
-      </mesh>
+        raycast={NOOP_RAYCAST}
+      />
 
       {/* Eraser circular hit-area preview */}
       <group
@@ -666,7 +855,7 @@ export function DrawingsLayer() {
         <mesh
           geometry={ERASER_DISC_GEOM}
           renderOrder={SELECTION_OVERLAY_RENDER_ORDER}
-          raycast={() => {}}
+          raycast={NOOP_RAYCAST}
         >
           <meshBasicMaterial
             color="#F2F0E6"
@@ -680,7 +869,7 @@ export function DrawingsLayer() {
         <mesh
           geometry={ERASER_RING_GEOM}
           renderOrder={SELECTION_OVERLAY_RENDER_ORDER + 1}
-          raycast={() => {}}
+          raycast={NOOP_RAYCAST}
         >
           <meshBasicMaterial
             color="#E05A47"

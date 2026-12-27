@@ -1,4 +1,5 @@
 import { useDocumentsStore } from '../store/useDocumentsStore';
+import { useDrawingMaterialsStore } from '../store/useDrawingMaterialsStore';
 import { usePhotosStore } from '../store/usePhotosStore';
 
 /**
@@ -59,7 +60,8 @@ export function useIsAnyDialogOpen(): boolean {
   const isPhotoDeleteOpen = usePhotosStore(
     (s) => s.confirmDeletePhotoId !== null
   );
-  return isDocDialogOpen || isPhotoDeleteOpen;
+  const isDrawingMaterialsOpen = useDrawingMaterialsStore((s) => s.isDialogOpen);
+  return isDocDialogOpen || isPhotoDeleteOpen || isDrawingMaterialsOpen;
 }
 
 /** Minimum spacing in CSS pixels between floating toolbars / badges. */

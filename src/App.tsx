@@ -6,6 +6,7 @@ import { LayersPanel } from './components/ui/LayersPanel';
 import { ShapeInspector } from './components/ui/ShapeInspector';
 import { ArrowInspector } from './components/ui/ArrowInspector';
 import { DrawingPanel } from './components/ui/DrawingPanel';
+import { DrawingMaterialsDialog } from './components/ui/DrawingMaterialsDialog';
 import {
   BoardTextBoxEditorOverlay,
   TextBoxStatusToast,
@@ -49,6 +50,7 @@ import {
 import { useShapesStore } from './store/useShapesStore';
 import { useArrowsStore } from './store/useArrowsStore';
 import { useDrawingsStore } from './store/useDrawingsStore';
+import { useDrawingMaterialsStore } from './store/useDrawingMaterialsStore';
 import { useGlobalHistoryStore } from './store/useGlobalHistoryStore';
 import { useMultiSelectionStore } from './store/useMultiSelectionStore';
 import { useTextBoxesStore } from './store/useTextBoxesStore';
@@ -342,6 +344,7 @@ export function App() {
         photosState.confirmDeletePhotoId !== null ||
         ropesState.editingLabelRopeId !== null ||
         multiState.isConfirmBulkDeleteOpen ||
+        useDrawingMaterialsStore.getState().isDialogOpen ||
         isDocumentDialogOpen ||
         isTypingInInput
       ) {
@@ -885,6 +888,7 @@ export function App() {
         <ShapeInspector />
         <ArrowInspector />
         <DrawingPanel />
+        <DrawingMaterialsDialog />
         <BoardTextBoxEditorOverlay />
         <NoteEditorOverlay />
         <PhotoCaptionOverlay />

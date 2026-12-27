@@ -53,7 +53,6 @@ export function clampPointToBoardBounds(
 
 export function normalizeStrokePressure(rawPressure: number | undefined): number | undefined {
   if (typeof rawPressure !== 'number' || !Number.isFinite(rawPressure)) return undefined;
-  // Standard browsers report 0 or 0.5 on non-pressure mice; preserve actual normalized stylus/touch range
   const clamped = Math.max(0.15, Math.min(1.0, rawPressure));
   return Math.round(clamped * 100) / 100;
 }
@@ -151,6 +150,50 @@ export function smoothStrokePoints(
   return cur;
 }
 
+/**
+ * Canonical smoothing-pass mapping shared identically by geometry generation AND eraser
+ * grain-offset calculation so fragments inherit exact arc-length coordinates.
+ */
+export function smoothingToPasses(smoothing: number): number {
+  return smoothing <= 0.1 ? 0 : smoothing <= 0.45 ? 1 : smoothing <= 0.8 ? 2 : 3;
+}
+
+/**
+ * Canonical smoothed polyline spine shared identically by ribbon rendering AND eraser splitting.
+ */
+export function computeStrokeSpine(
+  rawPoints: ReadonlyArray<StrokePoint>,
+  smoothing: number
+): StrokePoint[] {
+  if (rawPoints.length === 0) return [];
+  if (rawPoints.length === 1) return [{ ...rawPoints[0] }];
+  const deduped: StrokePoint[] = [{ ...rawPoints[0] }];
+  for (let i = 1; i < rawPoints.length; i++) {
+    const prev = deduped[deduped.length - 1];
+    const cur = rawPoints[i];
+    if (Math.hypot(cur.x - prev.x, cur.y - prev.y) > 1e-6) {
+      deduped.push({ ...cur });
+    }
+  }
+  if (deduped.length < 2) return deduped;
+  return smoothStrokePoints(deduped, smoothingToPasses(smoothing));
+}
+
+/**
+ * Canonical cumulative world-space arc-length array along a polyline.
+ * Used identically by `writeStrokeRibbonToBuffers`, `buildStaticStrokeGeometry`, and `eraserEngine`.
+ */
+export function computePolylineArcLengths(
+  points: ReadonlyArray<StrokePoint>
+): Float32Array {
+  const out = new Float32Array(points.length);
+  for (let i = 1; i < points.length; i++) {
+    out[i] =
+      out[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+  }
+  return out;
+}
+
 const CAP_SEGMENTS = 8;
 
 export interface RibbonWriteResult {
@@ -158,12 +201,30 @@ export interface RibbonWriteResult {
   indexCount: number;
 }
 
+export interface StrokeRibbonOptions {
+  tool?: StrokeToolKind;
+  smoothing?: number;
+  pressureSensitive?: boolean;
+  /** Cumulative world arc-length offset inherited from erased parent stroke (default 0) */
+  grainOffset?: number;
+  /** Deterministic object seed passed via `aStrokeMeta.y` (default 0) */
+  grainSeed?: number;
+  /** Stroke opacity passed via `aStrokeMeta.x` (default 1) */
+  opacity?: number;
+  /** Extra visual-only outward ribbon pad as fraction of half-width for chalk powder haze (default 0) */
+  hazePadRatio?: number;
+  /** Optional target buffer for `aStrokeCoord` (`vec2`: arcLenWorld, acrossNorm) */
+  outStrokeCoord?: Float32Array;
+  /** Optional target buffer for `aStrokeMeta` (`vec3`: opacity, seed, strokeWidth) */
+  outStrokeMeta?: Float32Array;
+}
+
 export function estimateRibbonMaxCounts(maxSmoothPoints: number): {
   maxVertices: number;
   maxIndices: number;
 } {
-  const maxVertices = maxSmoothPoints * 2 + (CAP_SEGMENTS + 2) * 2;
-  const maxIndices = maxSmoothPoints * 6 + CAP_SEGMENTS * 6;
+  const maxVertices = maxSmoothPoints * 2 + (CAP_SEGMENTS + 2) * 2 + 8;
+  const maxIndices = maxSmoothPoints * 6 + CAP_SEGMENTS * 6 + 24;
   return { maxVertices, maxIndices };
 }
 
@@ -176,12 +237,10 @@ function resolvePointHalfWidth(
 ): number {
   let hw = baseHalfWidth;
   if (pressureSensitive && point.pressure !== undefined) {
-    // Map normalized pressure [0.15..1.0] smoothly around 1.0x
     const pressureFactor = 0.55 + point.pressure * 0.85;
     hw *= pressureFactor;
   }
   if (tool === 'sketch') {
-    // Natural hand-sketched entry/exit taper + organic subtle cadence
     const taperStart = Math.min(1, arcFraction / 0.08);
     const taperEnd = Math.min(1, (1 - arcFraction) / 0.08);
     const taper = 0.52 + 0.48 * Math.min(taperStart, taperEnd);
@@ -191,8 +250,32 @@ function resolvePointHalfWidth(
   return Math.max(0.003, hw);
 }
 
+function writeMetaAndCoord(
+  v: number,
+  arc: number,
+  across: number,
+  opacity: number,
+  seed: number,
+  strokeWidth: number,
+  outStrokeCoord?: Float32Array,
+  outStrokeMeta?: Float32Array
+): void {
+  if (outStrokeCoord) {
+    outStrokeCoord[v * 2] = arc;
+    outStrokeCoord[v * 2 + 1] = across;
+  }
+  if (outStrokeMeta) {
+    outStrokeMeta[v * 3] = opacity;
+    outStrokeMeta[v * 3 + 1] = seed;
+    outStrokeMeta[v * 3 + 2] = strokeWidth;
+  }
+}
+
 /**
- * Writes a continuous variable-width +Z-facing ribbon with smooth round caps into pre-allocated buffers.
+ * Writes a continuous +Z-facing ribbon with smooth external round caps and exact
+ * stroke-local grain coordinates (`aStrokeCoord` = `[arcLenWorld, acrossNorm]`,
+ * `aStrokeMeta` = `[opacity, seed, strokeWidth]`) into pre-allocated buffers.
+ * Zero allocations during live pointermove!
  */
 export function writeStrokeRibbonToBuffers(
   rawPoints: ReadonlyArray<StrokePoint>,
@@ -200,11 +283,7 @@ export function writeStrokeRibbonToBuffers(
   outPos: Float32Array,
   outUv: Float32Array,
   outIndex: Uint32Array | Uint16Array,
-  options: {
-    tool?: StrokeToolKind;
-    smoothing?: number;
-    pressureSensitive?: boolean;
-  } = {}
+  options: StrokeRibbonOptions = {}
 ): RibbonWriteResult {
   if (rawPoints.length === 0) {
     return { vertexCount: 0, indexCount: 0 };
@@ -213,18 +292,27 @@ export function writeStrokeRibbonToBuffers(
   const tool = options.tool ?? 'pen';
   const smoothing = options.smoothing ?? (tool === 'sketch' ? 0.78 : 0.45);
   const pressureSensitive = options.pressureSensitive ?? true;
-  const smoothPasses =
-    smoothing <= 0.1 ? 0 : smoothing <= 0.45 ? 1 : smoothing <= 0.8 ? 2 : 3;
+  const grainOffset = Number.isFinite(options.grainOffset) ? options.grainOffset! : 0;
+  const grainSeed = Number.isFinite(options.grainSeed) ? options.grainSeed! : 0;
+  const opacity = Number.isFinite(options.opacity) ? options.opacity! : 1;
+  const hazePadRatio = Math.max(0, Number.isFinite(options.hazePadRatio) ? options.hazePadRatio! : 0);
+  const outerScale = 1 + hazePadRatio;
+  const outStrokeCoord = options.outStrokeCoord;
+  const outStrokeMeta = options.outStrokeMeta;
 
   const maxAllowedVerts = Math.floor(outPos.length / 3);
   const maxAllowedIdx = outIndex.length;
   const baseHalfW = Math.max(0.004, strokeThickness * 0.5);
   const wUnit = Math.max(0.008, baseHalfW * 2);
 
-  if (rawPoints.length === 1) {
-    const p = rawPoints[0];
-    const hw = resolvePointHalfWidth(tool, baseHalfW, p, 0.5, pressureSensitive);
-    if (maxAllowedVerts < CAP_SEGMENTS + 3 || maxAllowedIdx < CAP_SEGMENTS * 3) {
+  const spine = computeStrokeSpine(rawPoints, smoothing);
+
+  // Single-dot stroke (or collapsed zero-length stroke)
+  if (spine.length === 1) {
+    const p = spine[0];
+    const hw = resolvePointHalfWidth(tool, baseHalfW, p, 0.5, pressureSensitive) * outerScale;
+    const ringCount = 12;
+    if (maxAllowedVerts < ringCount + 2 || maxAllowedIdx < ringCount * 3) {
       return { vertexCount: 0, indexCount: 0 };
     }
     outPos[0] = p.x;
@@ -232,17 +320,29 @@ export function writeStrokeRibbonToBuffers(
     outPos[2] = 0;
     outUv[0] = 0.5;
     outUv[1] = 0.5;
+    writeMetaAndCoord(0, grainOffset, 0, opacity, grainSeed, strokeThickness, outStrokeCoord, outStrokeMeta);
 
-    const ringCount = 12;
     let v = 1;
     let idx = 0;
     for (let i = 0; i <= ringCount; i++) {
       const a = (i / ringCount) * Math.PI * 2;
-      outPos[v * 3] = p.x + Math.cos(a) * hw;
-      outPos[v * 3 + 1] = p.y + Math.sin(a) * hw;
+      const dx = Math.cos(a) * hw;
+      const dy = Math.sin(a) * hw;
+      outPos[v * 3] = p.x + dx;
+      outPos[v * 3 + 1] = p.y + dy;
       outPos[v * 3 + 2] = 0;
-      outUv[v * 2] = 0.5 + 0.4 * Math.cos(a);
-      outUv[v * 2 + 1] = 0.5;
+      outUv[v * 2] = 0.5 + 0.5 * Math.cos(a);
+      outUv[v * 2 + 1] = 0.5 + 0.5 * Math.sin(a);
+      writeMetaAndCoord(
+        v,
+        grainOffset + Math.cos(a) * (hw / outerScale),
+        outerScale,
+        opacity,
+        grainSeed,
+        strokeThickness,
+        outStrokeCoord,
+        outStrokeMeta
+      );
       if (i > 0) {
         outIndex[idx++] = 0;
         outIndex[idx++] = v - 1;
@@ -253,17 +353,7 @@ export function writeStrokeRibbonToBuffers(
     return { vertexCount: v, indexCount: idx };
   }
 
-  const spine = smoothStrokePoints(rawPoints, smoothPasses);
-  if (spine.length < 2) {
-    return { vertexCount: 0, indexCount: 0 };
-  }
-
-  // Compute cumulative arc length once for UVs and sketch entry/exit tapering
-  const cumLen = new Float32Array(spine.length);
-  for (let i = 1; i < spine.length; i++) {
-    cumLen[i] =
-      cumLen[i - 1] + Math.hypot(spine[i].x - spine[i - 1].x, spine[i].y - spine[i - 1].y);
-  }
+  const cumLen = computePolylineArcLengths(spine);
   const totalLen = Math.max(1e-5, cumLen[spine.length - 1]);
 
   let v = 0;
@@ -281,25 +371,48 @@ export function writeStrokeRibbonToBuffers(
   const firstLen = Math.hypot(firstDirRawX, firstDirRawY) || 1;
   const startTx = firstDirRawX / firstLen;
   const startTy = firstDirRawY / firstLen;
-  const startHw = resolvePointHalfWidth(tool, baseHalfW, spine[0], 0, pressureSensitive);
+  const startCoreHw = resolvePointHalfWidth(tool, baseHalfW, spine[0], 0, pressureSensitive);
+  const startHw = startCoreHw * outerScale;
 
-  // Start round cap (+Z CCW)
+  // Start round cap strictly OUTSIDE the start normal plane (+Z CCW)
   const startCenterIdx = v++;
   outPos[startCenterIdx * 3] = spine[0].x;
   outPos[startCenterIdx * 3 + 1] = spine[0].y;
   outPos[startCenterIdx * 3 + 2] = 0;
   outUv[startCenterIdx * 2] = 0;
   outUv[startCenterIdx * 2 + 1] = 0.5;
+  writeMetaAndCoord(
+    startCenterIdx,
+    grainOffset,
+    0,
+    opacity,
+    grainSeed,
+    strokeThickness,
+    outStrokeCoord,
+    outStrokeMeta
+  );
 
   const startBaseAngle = Math.atan2(startTy, startTx) + Math.PI * 0.5;
   for (let c = 0; c <= CAP_SEGMENTS; c++) {
-    const a = startBaseAngle + (c / CAP_SEGMENTS) * Math.PI;
+    const theta = (c / CAP_SEGMENTS) * Math.PI;
+    const a = startBaseAngle + theta;
     const vi = v++;
     outPos[vi * 3] = spine[0].x + Math.cos(a) * startHw;
     outPos[vi * 3 + 1] = spine[0].y + Math.sin(a) * startHw;
     outPos[vi * 3 + 2] = 0;
-    outUv[vi * 2] = 0;
-    outUv[vi * 2 + 1] = 0.5 + 0.5 * Math.sin(a - startBaseAngle);
+    outUv[vi * 2] = -Math.sin(theta) * 0.5;
+    outUv[vi * 2 + 1] = 0.5 + 0.5 * Math.cos(theta);
+    // Uniform radial magnitude along semicircular cap prevents the across=0 tip pinch / flat end
+    writeMetaAndCoord(
+      vi,
+      grainOffset - Math.sin(theta) * startCoreHw,
+      outerScale,
+      opacity,
+      grainSeed,
+      strokeThickness,
+      outStrokeCoord,
+      outStrokeMeta
+    );
     if (c > 0 && idx + 3 <= maxAllowedIdx) {
       outIndex[idx++] = startCenterIdx;
       outIndex[idx++] = vi - 1;
@@ -307,7 +420,7 @@ export function writeStrokeRibbonToBuffers(
     }
   }
 
-  let bodyStartVert = v;
+  const bodyStartVert = v;
   let lastNx = -startTy;
   let lastNy = startTx;
 
@@ -326,13 +439,15 @@ export function writeStrokeRibbonToBuffers(
       lastNy = tx;
     }
 
-    const hw = resolvePointHalfWidth(
+    const coreHw = resolvePointHalfWidth(
       tool,
       baseHalfW,
       cur,
       cumLen[i] / totalLen,
       pressureSensitive
     );
+    const hw = coreHw * outerScale;
+    const arcWorld = grainOffset + cumLen[i];
     const u = cumLen[i] / wUnit;
 
     const lv = v++;
@@ -342,12 +457,32 @@ export function writeStrokeRibbonToBuffers(
     outPos[lv * 3 + 2] = 0;
     outUv[lv * 2] = u;
     outUv[lv * 2 + 1] = 0;
+    writeMetaAndCoord(
+      lv,
+      arcWorld,
+      outerScale,
+      opacity,
+      grainSeed,
+      strokeThickness,
+      outStrokeCoord,
+      outStrokeMeta
+    );
 
     outPos[rv * 3] = cur.x - lastNx * hw;
     outPos[rv * 3 + 1] = cur.y - lastNy * hw;
     outPos[rv * 3 + 2] = 0;
     outUv[rv * 2] = u;
     outUv[rv * 2 + 1] = 1;
+    writeMetaAndCoord(
+      rv,
+      arcWorld,
+      -outerScale,
+      opacity,
+      grainSeed,
+      strokeThickness,
+      outStrokeCoord,
+      outStrokeMeta
+    );
 
     if (i > 0 && idx + 6 <= maxAllowedIdx) {
       const pL = bodyStartVert + (i - 1) * 2;
@@ -361,7 +496,7 @@ export function writeStrokeRibbonToBuffers(
     }
   }
 
-  // End round cap (+Z CCW)
+  // End round cap strictly OUTSIDE the end normal plane (+Z CCW)
   const lastIdx = maxBodySpine - 1;
   const endPt = spine[lastIdx];
   const prevEnd = spine[lastIdx - 1];
@@ -370,13 +505,15 @@ export function writeStrokeRibbonToBuffers(
   const endLen = Math.hypot(endDx, endDy) || 1;
   const endTx = endDx / endLen;
   const endTy = endDy / endLen;
-  const endHw = resolvePointHalfWidth(
+  const endCoreHw = resolvePointHalfWidth(
     tool,
     baseHalfW,
     endPt,
     cumLen[lastIdx] / totalLen,
     pressureSensitive
   );
+  const endHw = endCoreHw * outerScale;
+  const endArcWorld = grainOffset + cumLen[lastIdx];
 
   if (v + CAP_SEGMENTS + 2 <= maxAllowedVerts && idx + CAP_SEGMENTS * 3 <= maxAllowedIdx) {
     const endCenterIdx = v++;
@@ -385,16 +522,38 @@ export function writeStrokeRibbonToBuffers(
     outPos[endCenterIdx * 3 + 2] = 0;
     outUv[endCenterIdx * 2] = cumLen[lastIdx] / wUnit;
     outUv[endCenterIdx * 2 + 1] = 0.5;
+    writeMetaAndCoord(
+      endCenterIdx,
+      endArcWorld,
+      0,
+      opacity,
+      grainSeed,
+      strokeThickness,
+      outStrokeCoord,
+      outStrokeMeta
+    );
 
     const endBaseAngle = Math.atan2(endTy, endTx) - Math.PI * 0.5;
     for (let c = 0; c <= CAP_SEGMENTS; c++) {
-      const a = endBaseAngle + (c / CAP_SEGMENTS) * Math.PI;
+      const theta = (c / CAP_SEGMENTS) * Math.PI;
+      const a = endBaseAngle + theta;
       const vi = v++;
       outPos[vi * 3] = endPt.x + Math.cos(a) * endHw;
       outPos[vi * 3 + 1] = endPt.y + Math.sin(a) * endHw;
       outPos[vi * 3 + 2] = 0;
-      outUv[vi * 2] = cumLen[lastIdx] / wUnit;
-      outUv[vi * 2 + 1] = 0.5;
+      outUv[vi * 2] = cumLen[lastIdx] / wUnit + Math.sin(theta) * 0.5;
+      outUv[vi * 2 + 1] = 0.5 - 0.5 * Math.cos(theta);
+      // Uniform radial magnitude along semicircular cap prevents the across=0 tip pinch / flat end
+      writeMetaAndCoord(
+        vi,
+        endArcWorld + Math.sin(theta) * endCoreHw,
+        outerScale,
+        opacity,
+        grainSeed,
+        strokeThickness,
+        outStrokeCoord,
+        outStrokeMeta
+      );
       if (c > 0) {
         outIndex[idx++] = endCenterIdx;
         outIndex[idx++] = vi - 1;
@@ -406,25 +565,578 @@ export function writeStrokeRibbonToBuffers(
   return { vertexCount: v, indexCount: idx };
 }
 
+// ---------------------------------------------------------------------------
+// Single-coverage non-overlapping triangle clip pass (eliminates dark seams
+// on sharp turns, hairpins, and width > segmentLength strokes while keeping
+// exact interpolated `aStrokeCoord`, `uv`, and `aStrokeMeta`).
+// ---------------------------------------------------------------------------
+
+interface ClippedVertex {
+  x: number;
+  y: number;
+  u: number;
+  v: number;
+  arc: number;
+  across: number;
+}
+
+interface Tri2D {
+  verts: [ClippedVertex, ClippedVertex, ClippedVertex];
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+function triSignedArea2(a: ClippedVertex, b: ClippedVertex, c: ClippedVertex): number {
+  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+
+function makeTri2D(a: ClippedVertex, b: ClippedVertex, c: ClippedVertex): Tri2D | null {
+  const s = triSignedArea2(a, b, c);
+  if (Math.abs(s) < 1e-8) return null;
+  const v1 = s >= 0 ? b : c;
+  const v2 = s >= 0 ? c : b;
+  return {
+    verts: [a, v1, v2],
+    minX: Math.min(a.x, v1.x, v2.x),
+    maxX: Math.max(a.x, v1.x, v2.x),
+    minY: Math.min(a.y, v1.y, v2.y),
+    maxY: Math.max(a.y, v1.y, v2.y),
+  };
+}
+
+function lerpVertex(a: ClippedVertex, b: ClippedVertex, t: number): ClippedVertex {
+  return {
+    x: a.x + (b.x - a.x) * t,
+    y: a.y + (b.y - a.y) * t,
+    u: a.u + (b.u - a.u) * t,
+    v: a.v + (b.v - a.v) * t,
+    arc: a.arc + (b.arc - a.arc) * t,
+    across: a.across + (b.across - a.across) * t,
+  };
+}
+
+function clipPolyEdge(
+  poly: ClippedVertex[],
+  ea: ClippedVertex,
+  eb: ClippedVertex,
+  keepInside: boolean
+): ClippedVertex[] {
+  const out: ClippedVertex[] = [];
+  if (poly.length === 0) return out;
+  const ex = eb.x - ea.x;
+  const ey = eb.y - ea.y;
+  const len = Math.hypot(ex, ey);
+  if (len < 1e-10) return out;
+  const side = (p: ClippedVertex) => (ex * (p.y - ea.y) - ey * (p.x - ea.x)) / len;
+  const eps = 1e-7;
+
+  for (let i = 0; i < poly.length; i++) {
+    const cur = poly[i];
+    const prev = poly[(i + poly.length - 1) % poly.length];
+    const dc = side(cur);
+    const dp = side(prev);
+    const curIn = keepInside ? dc >= -eps : dc <= eps;
+    const prevIn = keepInside ? dp >= -eps : dp <= eps;
+
+    if (curIn !== prevIn) {
+      const denom = dp - dc;
+      if (Math.abs(denom) > 1e-12) {
+        const t = Math.max(0, Math.min(1, dp / denom));
+        out.push(lerpVertex(prev, cur, t));
+      }
+    }
+    if (curIn) {
+      out.push(cur);
+    }
+  }
+  return out;
+}
+
+function subtractTriangle(candidate: Tri2D, existing: Tri2D): Tri2D[] {
+  if (
+    candidate.maxX <= existing.minX + 1e-7 ||
+    candidate.minX >= existing.maxX - 1e-7 ||
+    candidate.maxY <= existing.minY + 1e-7 ||
+    candidate.minY >= existing.maxY - 1e-7
+  ) {
+    return [candidate];
+  }
+
+  let rem: ClippedVertex[] = [candidate.verts[0], candidate.verts[1], candidate.verts[2]];
+  const pieces: ClippedVertex[][] = [];
+
+  for (let e = 0; e < 3; e++) {
+    const ea = existing.verts[e];
+    const eb = existing.verts[(e + 1) % 3];
+    const outside = clipPolyEdge(rem, ea, eb, false);
+    if (outside.length >= 3) {
+      pieces.push(outside);
+    }
+    rem = clipPolyEdge(rem, ea, eb, true);
+    if (rem.length < 3) {
+      // No interior intersection at all -> keep original candidate untouched
+      return [candidate];
+    }
+  }
+
+  // Verify the intersecting core actually has positive area before splitting
+  let interArea = 0;
+  for (let i = 1; i < rem.length - 1; i++) {
+    interArea += Math.abs(triSignedArea2(rem[0], rem[i], rem[i + 1]));
+  }
+  if (interArea * 0.5 < 1e-7) {
+    return [candidate];
+  }
+
+  const out: Tri2D[] = [];
+  for (const poly of pieces) {
+    for (let i = 1; i < poly.length - 1; i++) {
+      const tri = makeTri2D(poly[0], poly[i], poly[i + 1]);
+      if (tri) out.push(tri);
+    }
+  }
+  return out;
+}
+
+function deduplicateRibbonOverlaps(
+  positions: Float32Array,
+  uvs: Float32Array,
+  strokeCoords: Float32Array,
+  indices: Uint32Array | Uint16Array,
+  indexCount: number,
+  opacity: number,
+  seed: number,
+  strokeWidth: number
+): {
+  positions: Float32Array;
+  normals: Float32Array;
+  uvs: Float32Array;
+  strokeCoords: Float32Array;
+  strokeMeta: Float32Array;
+  indices: Uint16Array | Uint32Array;
+  hadOverlap: boolean;
+} {
+  const triCount = Math.floor(indexCount / 3);
+  if (triCount === 0) {
+    return {
+      positions: new Float32Array(0),
+      normals: new Float32Array(0),
+      uvs: new Float32Array(0),
+      strokeCoords: new Float32Array(0),
+      strokeMeta: new Float32Array(0),
+      indices: new Uint16Array(0),
+      hadOverlap: false,
+    };
+  }
+
+  // Uniform-grid spatial hash: O(N) broad phase instead of O(N^2) so 800 strokes &
+  // 1200-pt wiggly live strokes stay fast.
+  const cellSize = Math.max(0.08, strokeWidth * 2.5);
+  const invCell = 1 / cellSize;
+  const grid = new Map<number, number[]>();
+  const hashCell = (cx: number, cy: number) => ((cx + 32768) << 16) ^ (cy + 32768);
+
+  const insertTri = (triIdx: number, t: Tri2D) => {
+    const x0 = Math.floor(t.minX * invCell);
+    const x1 = Math.floor(t.maxX * invCell);
+    const y0 = Math.floor(t.minY * invCell);
+    const y1 = Math.floor(t.maxY * invCell);
+    for (let cy = y0; cy <= y1; cy++) {
+      for (let cx = x0; cx <= x1; cx++) {
+        const key = hashCell(cx, cy);
+        let bucket = grid.get(key);
+        if (!bucket) {
+          bucket = [];
+          grid.set(key, bucket);
+        }
+        bucket.push(triIdx);
+      }
+    }
+  };
+
+  const accepted: Tri2D[] = [];
+  const seenStamp = new Int32Array(triCount * 4 + 256);
+  let stamp = 0;
+  let hadOverlap = false;
+
+  const readVert = (vi: number): ClippedVertex => ({
+    x: positions[vi * 3],
+    y: positions[vi * 3 + 1],
+    u: uvs[vi * 2],
+    v: uvs[vi * 2 + 1],
+    arc: strokeCoords[vi * 2],
+    across: strokeCoords[vi * 2 + 1],
+  });
+
+  for (let t = 0; t < triCount; t++) {
+    const baseTri = makeTri2D(
+      readVert(indices[t * 3]),
+      readVert(indices[t * 3 + 1]),
+      readVert(indices[t * 3 + 2])
+    );
+    if (!baseTri) continue;
+
+    // Gather candidate existing triangles from overlapping spatial hash cells
+    stamp++;
+    const x0 = Math.floor(baseTri.minX * invCell);
+    const x1 = Math.floor(baseTri.maxX * invCell);
+    const y0 = Math.floor(baseTri.minY * invCell);
+    const y1 = Math.floor(baseTri.maxY * invCell);
+    const candidates: number[] = [];
+    for (let cy = y0; cy <= y1; cy++) {
+      for (let cx = x0; cx <= x1; cx++) {
+        const bucket = grid.get(hashCell(cx, cy));
+        if (!bucket) continue;
+        for (let b = 0; b < bucket.length; b++) {
+          const exIdx = bucket[b];
+          if (exIdx < seenStamp.length && seenStamp[exIdx] === stamp) continue;
+          if (exIdx < seenStamp.length) seenStamp[exIdx] = stamp;
+          candidates.push(exIdx);
+        }
+      }
+    }
+
+    let pending: Tri2D[] = [baseTri];
+    for (let c = 0; c < candidates.length && pending.length > 0; c++) {
+      const ex = accepted[candidates[c]];
+      const nextPending: Tri2D[] = [];
+      for (let p = 0; p < pending.length; p++) {
+        const cur = pending[p];
+        const sub = subtractTriangle(cur, ex);
+        if (sub.length !== 1 || sub[0] !== cur) {
+          hadOverlap = true;
+        }
+        for (let k = 0; k < sub.length; k++) {
+          nextPending.push(sub[k]);
+        }
+      }
+      pending = nextPending;
+    }
+
+    for (let p = 0; p < pending.length; p++) {
+      const idxNew = accepted.length;
+      accepted.push(pending[p]);
+      insertTri(idxNew, pending[p]);
+    }
+  }
+
+  const vertCount = accepted.length * 3;
+  const outPos = new Float32Array(vertCount * 3);
+  const outNorm = new Float32Array(vertCount * 3);
+  const outUv = new Float32Array(vertCount * 2);
+  const outCoord = new Float32Array(vertCount * 2);
+  const outMeta = new Float32Array(vertCount * 3);
+  const IndexArray = vertCount <= 65535 ? Uint16Array : Uint32Array;
+  const outIdx = new IndexArray(vertCount);
+
+  let vi = 0;
+  for (let t = 0; t < accepted.length; t++) {
+    const tri = accepted[t].verts;
+    for (let k = 0; k < 3; k++) {
+      const vert = tri[k];
+      outPos[vi * 3] = vert.x;
+      outPos[vi * 3 + 1] = vert.y;
+      outPos[vi * 3 + 2] = 0;
+      outNorm[vi * 3 + 2] = 1;
+      outUv[vi * 2] = vert.u;
+      outUv[vi * 2 + 1] = vert.v;
+      outCoord[vi * 2] = vert.arc;
+      outCoord[vi * 2 + 1] = vert.across;
+      outMeta[vi * 3] = opacity;
+      outMeta[vi * 3 + 1] = seed;
+      outMeta[vi * 3 + 2] = strokeWidth;
+      outIdx[vi] = vi;
+      vi++;
+    }
+  }
+
+  return {
+    positions: outPos,
+    normals: outNorm,
+    uvs: outUv,
+    strokeCoords: outCoord,
+    strokeMeta: outMeta,
+    indices: outIdx,
+    hadOverlap,
+  };
+}
+
+export interface RawTriangleInput {
+  x: number;
+  y: number;
+  u: number;
+  v: number;
+  arc: number;
+  across: number;
+}
+
+/**
+ * Shared single-coverage helper for arrows, shapes, and open heads.
+ * Eliminates internal overlapping triangles using the same O(N) spatial-hash clipper
+ * as freehand strokes, preserving interpolated `aStrokeCoord` and `aStrokeMeta`.
+ */
+export function buildSingleCoverageGeometryFromTriangles(
+  rawTris: ReadonlyArray<[RawTriangleInput, RawTriangleInput, RawTriangleInput]>,
+  opacity: number,
+  seed: number,
+  strokeWidth: number
+): { geometry: THREE.BufferGeometry | null; hadOverlap: boolean } {
+  if (rawTris.length === 0) return { geometry: null, hadOverlap: false };
+  const vertCount = rawTris.length * 3;
+  const tmpPos = new Float32Array(vertCount * 3);
+  const tmpUv = new Float32Array(vertCount * 2);
+  const tmpCoord = new Float32Array(vertCount * 2);
+  const tmpIdx = new Uint32Array(vertCount);
+
+  let vi = 0;
+  for (let i = 0; i < rawTris.length; i++) {
+    const tri = rawTris[i];
+    for (let k = 0; k < 3; k++) {
+      const vt = tri[k];
+      tmpPos[vi * 3] = vt.x;
+      tmpPos[vi * 3 + 1] = vt.y;
+      tmpPos[vi * 3 + 2] = 0;
+      tmpUv[vi * 2] = vt.u;
+      tmpUv[vi * 2 + 1] = vt.v;
+      tmpCoord[vi * 2] = vt.arc;
+      tmpCoord[vi * 2 + 1] = vt.across;
+      tmpIdx[vi] = vi;
+      vi++;
+    }
+  }
+
+  const clean = deduplicateRibbonOverlaps(
+    tmpPos,
+    tmpUv,
+    tmpCoord,
+    tmpIdx,
+    vertCount,
+    opacity,
+    seed,
+    strokeWidth
+  );
+  if (clean.positions.length === 0) return { geometry: null, hadOverlap: clean.hadOverlap };
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(clean.positions, 3));
+  geom.setAttribute('normal', new THREE.BufferAttribute(clean.normals, 3));
+  geom.setAttribute('uv', new THREE.BufferAttribute(clean.uvs, 2));
+  geom.setAttribute('aStrokeCoord', new THREE.BufferAttribute(clean.strokeCoords, 2));
+  geom.setAttribute('aStrokeMeta', new THREE.BufferAttribute(clean.strokeMeta, 3));
+  geom.setIndex(new THREE.BufferAttribute(clean.indices, 1));
+  geom.computeBoundingSphere();
+  return { geometry: geom, hadOverlap: clean.hadOverlap };
+}
+
+/**
+ * Subtracts `maskTris` (e.g. a shape outline) from `targetTris` (e.g. a shape fill)
+ * so fill and outline NEVER double-blend at opacity < 1, returning exact +Z CCW BufferGeometry.
+ */
+export function buildMaskedPolygonGeometry(
+  targetTris: ReadonlyArray<[RawTriangleInput, RawTriangleInput, RawTriangleInput]>,
+  maskTris: ReadonlyArray<[RawTriangleInput, RawTriangleInput, RawTriangleInput]>,
+  opacity: number,
+  seed: number,
+  strokeWidth: number
+): THREE.BufferGeometry | null {
+  if (targetTris.length === 0) return null;
+
+  const mask2D: Tri2D[] = [];
+  for (const t of maskTris) {
+    const tri = makeTri2D(t[0], t[1], t[2]);
+    if (tri) mask2D.push(tri);
+  }
+
+  const cellSize = Math.max(0.12, strokeWidth * 2.5);
+  const invCell = 1 / cellSize;
+  const grid = new Map<number, number[]>();
+  const hashCell = (cx: number, cy: number) => ((cx + 32768) << 16) ^ (cy + 32768);
+  for (let i = 0; i < mask2D.length; i++) {
+    const m = mask2D[i];
+    const x0 = Math.floor(m.minX * invCell);
+    const x1 = Math.floor(m.maxX * invCell);
+    const y0 = Math.floor(m.minY * invCell);
+    const y1 = Math.floor(m.maxY * invCell);
+    for (let cy = y0; cy <= y1; cy++) {
+      for (let cx = x0; cx <= x1; cx++) {
+        const key = hashCell(cx, cy);
+        let bucket = grid.get(key);
+        if (!bucket) {
+          bucket = [];
+          grid.set(key, bucket);
+        }
+        bucket.push(i);
+      }
+    }
+  }
+
+  const seenStamp = new Int32Array(mask2D.length + 16);
+  let stamp = 0;
+  const outTris: Tri2D[] = [];
+
+  for (const raw of targetTris) {
+    const baseTri = makeTri2D(raw[0], raw[1], raw[2]);
+    if (!baseTri) continue;
+    if (mask2D.length === 0) {
+      outTris.push(baseTri);
+      continue;
+    }
+
+    stamp++;
+    const x0 = Math.floor(baseTri.minX * invCell);
+    const x1 = Math.floor(baseTri.maxX * invCell);
+    const y0 = Math.floor(baseTri.minY * invCell);
+    const y1 = Math.floor(baseTri.maxY * invCell);
+    const cands: number[] = [];
+    for (let cy = y0; cy <= y1; cy++) {
+      for (let cx = x0; cx <= x1; cx++) {
+        const bucket = grid.get(hashCell(cx, cy));
+        if (!bucket) continue;
+        for (let b = 0; b < bucket.length; b++) {
+          const idx = bucket[b];
+          if (seenStamp[idx] === stamp) continue;
+          seenStamp[idx] = stamp;
+          cands.push(idx);
+        }
+      }
+    }
+
+    let pending: Tri2D[] = [baseTri];
+    for (let c = 0; c < cands.length && pending.length > 0; c++) {
+      const m = mask2D[cands[c]];
+      const next: Tri2D[] = [];
+      for (let p = 0; p < pending.length; p++) {
+        const sub = subtractTriangle(pending[p], m);
+        for (let k = 0; k < sub.length; k++) next.push(sub[k]);
+      }
+      pending = next;
+    }
+    for (let p = 0; p < pending.length; p++) outTris.push(pending[p]);
+  }
+
+  if (outTris.length === 0) return null;
+  const vertCount = outTris.length * 3;
+  const outPos = new Float32Array(vertCount * 3);
+  const outNorm = new Float32Array(vertCount * 3);
+  const outUv = new Float32Array(vertCount * 2);
+  const outCoord = new Float32Array(vertCount * 2);
+  const outMeta = new Float32Array(vertCount * 3);
+  const IndexArray = vertCount <= 65535 ? Uint16Array : Uint32Array;
+  const outIdx = new IndexArray(vertCount);
+
+  let vi = 0;
+  for (let t = 0; t < outTris.length; t++) {
+    const tri = outTris[t].verts;
+    for (let k = 0; k < 3; k++) {
+      const vt = tri[k];
+      outPos[vi * 3] = vt.x;
+      outPos[vi * 3 + 1] = vt.y;
+      outPos[vi * 3 + 2] = 0;
+      outNorm[vi * 3 + 2] = 1;
+      outUv[vi * 2] = vt.u;
+      outUv[vi * 2 + 1] = vt.v;
+      outCoord[vi * 2] = vt.arc;
+      outCoord[vi * 2 + 1] = vt.across;
+      outMeta[vi * 3] = opacity;
+      outMeta[vi * 3 + 1] = seed;
+      outMeta[vi * 3 + 2] = strokeWidth;
+      outIdx[vi] = vi;
+      vi++;
+    }
+  }
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(outPos, 3));
+  geom.setAttribute('normal', new THREE.BufferAttribute(outNorm, 3));
+  geom.setAttribute('uv', new THREE.BufferAttribute(outUv, 2));
+  geom.setAttribute('aStrokeCoord', new THREE.BufferAttribute(outCoord, 2));
+  geom.setAttribute('aStrokeMeta', new THREE.BufferAttribute(outMeta, 3));
+  geom.setIndex(new THREE.BufferAttribute(outIdx, 1));
+  geom.computeBoundingSphere();
+  return geom;
+}
+
+/**
+ * Single-coverage ribbon writer for pre-allocated live preview buffers.
+ * Ensures live drawing matches committed strokes with zero dark seams at hairpins/turns
+ * while staying fast via the O(N) spatial-hash clipper (only splits actual overlaps).
+ */
+export function writeSingleCoverageRibbonToBuffers(
+  rawPoints: ReadonlyArray<StrokePoint>,
+  strokeThickness: number,
+  outPos: Float32Array,
+  outUv: Float32Array,
+  outIndex: Uint32Array | Uint16Array,
+  options: StrokeRibbonOptions = {}
+): RibbonWriteResult {
+  const baseRes = writeStrokeRibbonToBuffers(
+    rawPoints,
+    strokeThickness,
+    outPos,
+    outUv,
+    outIndex,
+    options
+  );
+  if (baseRes.indexCount === 0 || !options.outStrokeCoord || !options.outStrokeMeta) {
+    return baseRes;
+  }
+
+  const opacity = Number.isFinite(options.opacity) ? options.opacity! : 1;
+  const seed = Number.isFinite(options.grainSeed) ? options.grainSeed! : 0;
+  const clean = deduplicateRibbonOverlaps(
+    outPos,
+    outUv,
+    options.outStrokeCoord,
+    outIndex,
+    baseRes.indexCount,
+    opacity,
+    seed,
+    strokeThickness
+  );
+  if (!clean.hadOverlap) {
+    return baseRes;
+  }
+
+  const maxVerts = Math.floor(outPos.length / 3);
+  const maxIdx = outIndex.length;
+  const vertCount = Math.floor(clean.positions.length / 3);
+  if (vertCount > maxVerts || clean.indices.length > maxIdx) {
+    return baseRes;
+  }
+
+  outPos.set(clean.positions);
+  outUv.set(clean.uvs);
+  options.outStrokeCoord.set(clean.strokeCoords);
+  options.outStrokeMeta.set(clean.strokeMeta);
+  outIndex.set(clean.indices);
+  return { vertexCount: vertCount, indexCount: clean.indices.length };
+}
+
+/**
+ * Builds static committed stroke geometry with single-coverage overlap elimination
+ * and stroke-local shader attributes (`aStrokeCoord`, `aStrokeMeta`).
+ */
 export function buildStaticStrokeGeometry(
   rawPoints: ReadonlyArray<StrokePoint>,
   strokeThickness: number,
-  options: {
-    tool?: StrokeToolKind;
-    smoothing?: number;
-    pressureSensitive?: boolean;
-  } = {}
+  options: StrokeRibbonOptions = {}
 ): THREE.BufferGeometry {
-  const smoothedMult =
-    (options.smoothing ?? 0.45) > 0.8 ? 8 : (options.smoothing ?? 0.45) > 0.45 ? 4 : 2;
+  const smoothing = options.smoothing ?? (options.tool === 'sketch' ? 0.78 : 0.45);
+  const smoothedMult = smoothing > 0.8 ? 8 : smoothing > 0.45 ? 4 : 2;
   const smoothedCount =
     rawPoints.length <= 2 ? rawPoints.length : rawPoints.length * smoothedMult + 8;
   const { maxVertices, maxIndices } = estimateRibbonMaxCounts(smoothedCount);
 
   const tmpPos = new Float32Array(maxVertices * 3);
-  const tmpNorm = new Float32Array(maxVertices * 3);
   const tmpUv = new Float32Array(maxVertices * 2);
+  const tmpCoord = new Float32Array(maxVertices * 2);
+  const tmpMeta = new Float32Array(maxVertices * 3);
   const tmpIdx = new Uint32Array(maxIndices);
+
+  const opacity = Number.isFinite(options.opacity) ? options.opacity! : 1;
+  const seed = Number.isFinite(options.grainSeed) ? options.grainSeed! : 0;
 
   const { vertexCount, indexCount } = writeStrokeRibbonToBuffers(
     rawPoints,
@@ -432,7 +1144,11 @@ export function buildStaticStrokeGeometry(
     tmpPos,
     tmpUv,
     tmpIdx,
-    options
+    {
+      ...options,
+      outStrokeCoord: tmpCoord,
+      outStrokeMeta: tmpMeta,
+    }
   );
 
   const geom = new THREE.BufferGeometry();
@@ -440,15 +1156,39 @@ export function buildStaticStrokeGeometry(
     return geom;
   }
 
-  for (let i = 0; i < vertexCount; i++) {
-    tmpNorm[i * 3 + 2] = 1;
+  // Eliminate self-overlap (hairpins, sharp folds, width > segLen) via O(N) spatial hash.
+  // When no overlap exists, keep compact indexed ribbon directly (saves 3x verts & memory!).
+  const clean = deduplicateRibbonOverlaps(
+    tmpPos,
+    tmpUv,
+    tmpCoord,
+    tmpIdx,
+    indexCount,
+    opacity,
+    seed,
+    strokeThickness
+  );
+
+  if (!clean.hadOverlap) {
+    const normArr = new Float32Array(vertexCount * 3);
+    for (let i = 0; i < vertexCount; i++) normArr[i * 3 + 2] = 1;
+    geom.setAttribute('position', new THREE.BufferAttribute(tmpPos.slice(0, vertexCount * 3), 3));
+    geom.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
+    geom.setAttribute('uv', new THREE.BufferAttribute(tmpUv.slice(0, vertexCount * 2), 2));
+    geom.setAttribute('aStrokeCoord', new THREE.BufferAttribute(tmpCoord.slice(0, vertexCount * 2), 2));
+    geom.setAttribute('aStrokeMeta', new THREE.BufferAttribute(tmpMeta.slice(0, vertexCount * 3), 3));
+    const IndexArray = vertexCount <= 65535 ? Uint16Array : Uint32Array;
+    geom.setIndex(new THREE.BufferAttribute(new IndexArray(tmpIdx.subarray(0, indexCount)), 1));
+    geom.computeBoundingSphere();
+    return geom;
   }
 
-  geom.setAttribute('position', new THREE.BufferAttribute(tmpPos.slice(0, vertexCount * 3), 3));
-  geom.setAttribute('normal', new THREE.BufferAttribute(tmpNorm.slice(0, vertexCount * 3), 3));
-  geom.setAttribute('uv', new THREE.BufferAttribute(tmpUv.slice(0, vertexCount * 2), 2));
-  const IndexArray = vertexCount <= 65535 ? Uint16Array : Uint32Array;
-  geom.setIndex(new THREE.BufferAttribute(new IndexArray(tmpIdx.subarray(0, indexCount)), 1));
+  geom.setAttribute('position', new THREE.BufferAttribute(clean.positions, 3));
+  geom.setAttribute('normal', new THREE.BufferAttribute(clean.normals, 3));
+  geom.setAttribute('uv', new THREE.BufferAttribute(clean.uvs, 2));
+  geom.setAttribute('aStrokeCoord', new THREE.BufferAttribute(clean.strokeCoords, 2));
+  geom.setAttribute('aStrokeMeta', new THREE.BufferAttribute(clean.strokeMeta, 3));
+  geom.setIndex(new THREE.BufferAttribute(clean.indices, 1));
   geom.computeBoundingSphere();
   return geom;
 }
@@ -533,7 +1273,6 @@ export function findHitStroke(
   worldY: number,
   extraHitRadius = 0.14
 ): DrawingStroke | null {
-  // Iterate front-to-back (highest zIndex first)
   const ordered = [...strokes].sort(
     (a, b) => b.zIndex - a.zIndex || b.createdAt - a.createdAt
   );
@@ -601,11 +1340,6 @@ export interface DrawingStrokeSession {
   getActivePointerId: () => number | null;
 }
 
-/**
- * Pure pointer session controller for freehand strokes:
- * rejects right/middle/non-primary/pinch touches, clamps samples to bounds,
- * preserves stylus/touch pressure when reported, and clears safely on cancel/Escape.
- */
 export function createDrawingStrokeSession(): DrawingStrokeSession {
   let activePointerId: number | null = null;
   const activeTouches = new Set<number>();

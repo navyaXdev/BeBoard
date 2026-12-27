@@ -1,7 +1,11 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { type ThreeEvent, useThree } from '@react-three/fiber';
+import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { useBoardStore } from '../../store/useBoardStore';
+import {
+  resolveEffectiveTextGrainOverride,
+  useDrawingMaterialsStore,
+} from '../../store/useDrawingMaterialsStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useLayerHistoryStore } from '../../store/useLayerHistoryStore';
 import { useIsMultiSelected, useMultiSelectionStore } from '../../store/useMultiSelectionStore';
@@ -15,11 +19,14 @@ import {
   type BoardTextBox,
   type TextBoxFontFamily,
 } from '../../types/textBox';
+import { type BoardType } from '../../types/board';
 import {
+  type TextBoxResTier,
   ensureBoardTextBoxTextureSync,
   ensureTextBoxFontsLoaded,
   releaseBoardTextBoxTexture,
   retainBoardTextBoxTexture,
+  selectTextBoxResolutionTier,
 } from '../../utils/boardTextBoxTextures';
 import { canInteractWithTextBoxBody } from '../../utils/inputPriority';
 import { clearOtherLayerSelections, layerSlot, makeLayerKey } from '../../utils/layerOrder';
@@ -53,6 +60,7 @@ const SHARED_OUTLINE_GEOM = createUnitOutlineGeometry();
 
 interface SingleTextBoxProps {
   box: BoardTextBox;
+  boardType: BoardType;
   stackRank: number;
   totalLayerCount?: number;
   maxAniso: number;
@@ -63,6 +71,7 @@ interface SingleTextBoxProps {
 
 const SingleBoardTextBox = memo(function SingleBoardTextBox({
   box,
+  boardType,
   stackRank,
   totalLayerCount = Math.max(1, stackRank + 1),
   maxAniso,
@@ -71,13 +80,18 @@ const SingleBoardTextBox = memo(function SingleBoardTextBox({
   isViewerOpen,
 }: SingleTextBoxProps) {
   const [fontVersion, setFontVersion] = useState(0);
+  const [resTier, setResTier] = useState<TextBoxResTier>(256);
+  const desiredTierRef = useRef<TextBoxResTier>(256);
+  const tierTimerRef = useRef<number | null>(null);
+  const projVecA = useMemo(() => new THREE.Vector3(), []);
+  const projVecB = useMemo(() => new THREE.Vector3(), []);
   const isLayerHovered = useLayerHistoryStore(
     (s) => s.hoveredLayerItem?.kind === 'textbox' && s.hoveredLayerItem.id === box.id
   );
   const isMultiSelected = useIsMultiSelected('textbox', box.id);
   const hasSelectionOutline = isSelected || isMultiSelected;
   const materialRef = useRef<THREE.MeshBasicMaterial>(null);
-  const { camera, gl, raycaster } = useThree();
+  const { camera, gl, raycaster, size } = useThree();
   const dragCleanupRef = useRef<(() => void) | null>(null);
   const checkTimerRef = useRef<number | null>(null);
   const hitVec = useMemo(() => new THREE.Vector3(), []);
@@ -120,8 +134,35 @@ const SingleBoardTextBox = memo(function SingleBoardTextBox({
     };
   }, [usedFacesKey, box.id]);
 
-  // Synchronous texture acquisition avoids untextured frame 1 (white rectangle fix).
-  // Render live 3D CanvasTexture BOTH during editing (real-time keystroke preview) and when saved.
+  // DPR-aware resolution tier with +-15% hysteresis; debounced so zoom stays smooth.
+  useFrame(() => {
+    const z = layerSlot(stackRank, 'textbox', totalLayerCount).z;
+    projVecA.set(box.x - box.width * 0.5, box.y, z).project(camera);
+    projVecB.set(box.x + box.width * 0.5, box.y, z).project(camera);
+    const dpr = gl.getPixelRatio();
+    const screenW = Math.abs(projVecB.x - projVecA.x) * 0.5 * size.width * dpr;
+    const reqPxPerUnit = screenW / Math.max(0.25, box.width);
+    const nextTier = selectTextBoxResolutionTier(reqPxPerUnit, desiredTierRef.current);
+    if (nextTier !== desiredTierRef.current) {
+      desiredTierRef.current = nextTier;
+      if (tierTimerRef.current !== null) window.clearTimeout(tierTimerRef.current);
+      tierTimerRef.current = window.setTimeout(() => {
+        tierTimerRef.current = null;
+        setResTier(desiredTierRef.current);
+      }, 150);
+    }
+  });
+
+  const chalkPrefs = useDrawingMaterialsStore((s) => s.chalk);
+  const comparisonMode = useDrawingMaterialsStore((s) => s.comparisonMode);
+  const textGrainOverride = resolveEffectiveTextGrainOverride(
+    boardType,
+    chalkPrefs,
+    comparisonMode
+  );
+
+  // Synchronous texture acquisition avoids untextured frame 1 AND keeps old texture
+  // visible until the new boardType / resolution-tier / text-grain texture is ready.
   const shouldRenderText =
     box.text.trim().length > 0 ||
     box.backgroundColor !== null ||
@@ -129,10 +170,17 @@ const SingleBoardTextBox = memo(function SingleBoardTextBox({
   const texEntry = useMemo(
     () =>
       shouldRenderText
-        ? ensureBoardTextBoxTextureSync(box, maxAniso, fontVersion)
+        ? ensureBoardTextBoxTextureSync(box, maxAniso, fontVersion, {
+            boardType,
+            pxPerUnit: resTier,
+            textGrainOverride,
+          })
         : null,
     [
       shouldRenderText,
+      boardType,
+      resTier,
+      textGrainOverride,
       box.text,
       box.color,
       box.fontFamily,
@@ -157,16 +205,25 @@ const SingleBoardTextBox = memo(function SingleBoardTextBox({
   );
 
   const texKey = texEntry?.key ?? null;
+  const activeTexKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!texKey) return;
     retainBoardTextBoxTexture(texKey);
+    const prevKey = activeTexKeyRef.current;
+    activeTexKeyRef.current = texKey;
     const tex = texEntry?.texture ?? null;
     if (materialRef.current && tex && materialRef.current.map !== tex) {
       materialRef.current.map = tex;
     }
+    if (prevKey && prevKey !== texKey) {
+      releaseBoardTextBoxTexture(prevKey, true);
+    }
     return () => {
-      releaseBoardTextBoxTexture(texKey, true);
+      if (activeTexKeyRef.current === texKey) {
+        activeTexKeyRef.current = null;
+        releaseBoardTextBoxTexture(texKey, true);
+      }
     };
   }, [texKey, texEntry]);
 
@@ -177,6 +234,10 @@ const SingleBoardTextBox = memo(function SingleBoardTextBox({
       if (checkTimerRef.current !== null) {
         window.clearTimeout(checkTimerRef.current);
         checkTimerRef.current = null;
+      }
+      if (tierTimerRef.current !== null) {
+        window.clearTimeout(tierTimerRef.current);
+        tierTimerRef.current = null;
       }
     };
   }, []);
@@ -389,6 +450,7 @@ const SingleBoardTextBox = memo(function SingleBoardTextBox({
 
 export function TextBoxesLayer() {
   const textBoxes = useTextBoxesStore((s) => s.textBoxes);
+  const boardType = useBoardStore((s) => s.boardType);
   const selectedTextBoxId = useTextBoxesStore((s) => s.selectedTextBoxId);
   const editingTextBoxId = useTextBoxesStore((s) => s.editingTextBoxId);
   const isViewerOpen = useViewerStore((s) => s.activeViewer !== null);
@@ -414,6 +476,7 @@ export function TextBoxesLayer() {
         <SingleBoardTextBox
           key={box.id}
           box={box}
+          boardType={boardType}
           stackRank={ranksByKey.get(makeLayerKey('textbox', box.id)) ?? 0}
           totalLayerCount={totalCount}
           maxAniso={maxAniso}

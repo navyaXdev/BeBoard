@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { type ThreeEvent, useThree } from '@react-three/fiber';
 import {
@@ -6,6 +6,10 @@ import {
   useArrowsStore,
 } from '../../store/useArrowsStore';
 import { useBoardStore } from '../../store/useBoardStore';
+import {
+  resolveEffectiveMaterialOverride,
+  useDrawingMaterialsStore,
+} from '../../store/useDrawingMaterialsStore';
 import { useViewerStore } from '../../store/useViewerStore';
 import { getBoardDimensions } from '../../types/board';
 import {
@@ -22,6 +26,14 @@ import type {
   MagneticSnapCandidate,
 } from '../../types/connector';
 import { BOARD_FRONT_Z } from '../../types/note';
+import {
+  getAnnotationMaterialConfig,
+  hashStringToSeed,
+} from '../../utils/annotationMaterialConfig';
+import {
+  acquireAnnotationMaterial,
+  releaseAnnotationMaterial,
+} from '../../utils/annotationMaterialFactory';
 import { buildArrowMeshData } from '../../utils/arrowGeometry';
 import {
   clampArrowPointToBoard,
@@ -140,7 +152,14 @@ export function ArrowsLayer() {
   const interactionMode = useArrowsStore((s) => s.interactionMode);
 
   const bounds = useBoardStore((s) => s.bounds);
+  const boardType = useBoardStore((s) => s.boardType);
   const isViewerOpen = useViewerStore((s) => s.activeViewer !== null);
+  const previewMatColor = getAnnotationMaterialConfig(boardType).defaultToolColors.pen || DEFAULT_ARROW_COLOR;
+  const previewSeed = useMemo(() => hashStringToSeed('arrow-live-preview'), []);
+  const previewShaftRef = useRef<THREE.Mesh>(null);
+  const previewHeadFillRef = useRef<THREE.Mesh>(null);
+  const previewHeadStrokeRef = useRef<THREE.Mesh>(null);
+  const previewMatKeyRef = useRef<string | null>(null);
 
   const startArrowDrag = useArrowsStore((s) => s.startArrowDrag);
   const moveArrowBy = useArrowsStore((s) => s.moveArrowBy);
@@ -814,9 +833,44 @@ export function ArrowsLayer() {
           updateStartCoord: true,
           updateEndCoord: true,
         });
-        return buildArrowMeshData({
-          nodes: routed.nodes,
-          segments: routed.segments,
+        return buildArrowMeshData(
+          {
+            nodes: routed.nodes,
+            segments: routed.segments,
+            strokeWidth: DEFAULT_ARROW_STROKE_WIDTH,
+            dashStyle: 'dashed',
+            lineCap: 'round',
+            lineJoin: 'miter',
+            startHead: mode === 'double' ? 'triangle' : 'none',
+            endHead: 'triangle',
+            intermediateHead: 'none',
+            arrowheadSize: DEFAULT_ARROWHEAD_SIZE,
+          },
+          { opacity: 0.9, seed: previewSeed }
+        );
+      }
+
+      const segKind: ArrowSegmentKind =
+        mode === 'curved' ? 'curved' : mode === 'elbow' ? 'elbow' : 'straight';
+      const handles =
+        segKind === 'curved' ? computeDefaultCurvedHandles(a, b, 1) : null;
+      return buildArrowMeshData(
+        {
+          nodes: [
+            {
+              id: 'tp0',
+              x: a.x,
+              y: a.y,
+              handleOut: handles?.handleOut ?? null,
+            },
+            {
+              id: 'tp1',
+              x: b.x,
+              y: b.y,
+              handleIn: handles?.handleIn ?? null,
+            },
+          ],
+          segments: [{ id: 'tps0', kind: segKind }],
           strokeWidth: DEFAULT_ARROW_STROKE_WIDTH,
           dashStyle: 'dashed',
           lineCap: 'round',
@@ -825,41 +879,12 @@ export function ArrowsLayer() {
           endHead: 'triangle',
           intermediateHead: 'none',
           arrowheadSize: DEFAULT_ARROWHEAD_SIZE,
-        });
-      }
-
-      const segKind: ArrowSegmentKind =
-        mode === 'curved' ? 'curved' : mode === 'elbow' ? 'elbow' : 'straight';
-      const handles =
-        segKind === 'curved' ? computeDefaultCurvedHandles(a, b, 1) : null;
-      return buildArrowMeshData({
-        nodes: [
-          {
-            id: 'tp0',
-            x: a.x,
-            y: a.y,
-            handleOut: handles?.handleOut ?? null,
-          },
-          {
-            id: 'tp1',
-            x: b.x,
-            y: b.y,
-            handleIn: handles?.handleIn ?? null,
-          },
-        ],
-        segments: [{ id: 'tps0', kind: segKind }],
-        strokeWidth: DEFAULT_ARROW_STROKE_WIDTH,
-        dashStyle: 'dashed',
-        lineCap: 'round',
-        lineJoin: 'miter',
-        startHead: mode === 'double' ? 'triangle' : 'none',
-        endHead: 'triangle',
-        intermediateHead: 'none',
-        arrowheadSize: DEFAULT_ARROWHEAD_SIZE,
-      });
+        },
+        { opacity: 0.9, seed: previewSeed }
+      );
     }
     return null;
-  }, [draft, cursorWorld, activeCreationMode, snapPreview]);
+  }, [draft, cursorWorld, activeCreationMode, snapPreview, previewSeed]);
 
   useEffect(() => {
     return () => {
@@ -870,6 +895,51 @@ export function ArrowsLayer() {
       previewBuilt?.hitGeom?.dispose();
     };
   }, [previewBuilt]);
+
+  const chalkPrefs = useDrawingMaterialsStore((s) => s.chalk);
+  const markerPrefs = useDrawingMaterialsStore((s) => s.marker);
+  const comparisonMode = useDrawingMaterialsStore((s) => s.comparisonMode);
+  const previewMatOverride = useMemo(
+    () =>
+      resolveEffectiveMaterialOverride(
+        boardType,
+        chalkPrefs,
+        markerPrefs,
+        comparisonMode,
+        'pen'
+      ),
+    [boardType, chalkPrefs, markerPrefs, comparisonMode]
+  );
+
+  useLayoutEffect(() => {
+    if (!previewBuilt) {
+      if (previewMatKeyRef.current) {
+        releaseAnnotationMaterial(previewMatKeyRef.current);
+        previewMatKeyRef.current = null;
+      }
+      return;
+    }
+    const next = acquireAnnotationMaterial(
+      boardType,
+      'pen',
+      previewMatColor,
+      previewMatOverride
+    );
+    const prevKey = previewMatKeyRef.current;
+    previewMatKeyRef.current = next.key;
+    if (previewShaftRef.current) previewShaftRef.current.material = next.material;
+    if (previewHeadFillRef.current) previewHeadFillRef.current.material = next.material;
+    if (previewHeadStrokeRef.current) previewHeadStrokeRef.current.material = next.material;
+    if (prevKey && prevKey !== next.key) {
+      releaseAnnotationMaterial(prevKey);
+    }
+    return () => {
+      if (previewMatKeyRef.current === next.key) {
+        previewMatKeyRef.current = null;
+        releaseAnnotationMaterial(next.key);
+      }
+    };
+  }, [boardType, previewMatColor, previewMatOverride, previewBuilt]);
 
   const snapOutlineGeom = useMemo(() => {
     if (!snapPreview) return null;
@@ -1024,59 +1094,32 @@ export function ArrowsLayer() {
         </mesh>
       )}
 
-      {/* Live ghost arrow preview */}
+      {/* Live ghost arrow preview (shares production single-coverage chalk/marker shader) */}
       {previewBuilt && (
         <group position={[0, 0, overlayZ + 0.008]}>
           {previewBuilt.shaftGeom && (
             <mesh
+              ref={previewShaftRef}
               geometry={previewBuilt.shaftGeom}
               renderOrder={SELECTION_OVERLAY_RENDER_ORDER}
               raycast={() => {}}
-            >
-              <meshBasicMaterial
-                color={DEFAULT_ARROW_COLOR}
-                transparent
-                opacity={0.9}
-                depthTest={false}
-                depthWrite={false}
-                toneMapped={false}
-                side={THREE.DoubleSide}
-              />
-            </mesh>
+            />
           )}
           {previewBuilt.headFillGeom && (
             <mesh
+              ref={previewHeadFillRef}
               geometry={previewBuilt.headFillGeom}
               renderOrder={SELECTION_OVERLAY_RENDER_ORDER + 1}
               raycast={() => {}}
-            >
-              <meshBasicMaterial
-                color={DEFAULT_ARROW_COLOR}
-                transparent
-                opacity={0.95}
-                depthTest={false}
-                depthWrite={false}
-                toneMapped={false}
-                side={THREE.DoubleSide}
-              />
-            </mesh>
+            />
           )}
           {previewBuilt.headStrokeGeom && (
             <mesh
+              ref={previewHeadStrokeRef}
               geometry={previewBuilt.headStrokeGeom}
               renderOrder={SELECTION_OVERLAY_RENDER_ORDER + 1}
               raycast={() => {}}
-            >
-              <meshBasicMaterial
-                color={DEFAULT_ARROW_COLOR}
-                transparent
-                opacity={0.95}
-                depthTest={false}
-                depthWrite={false}
-                toneMapped={false}
-                side={THREE.DoubleSide}
-              />
-            </mesh>
+            />
           )}
         </group>
       )}

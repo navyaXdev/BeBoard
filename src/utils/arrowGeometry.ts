@@ -12,6 +12,11 @@ import {
   sampleFullArrowPath,
   type Vec2,
 } from './arrowPath';
+import {
+  type RawTriangleInput,
+  buildMaskedPolygonGeometry,
+  buildSingleCoverageGeometryFromTriangles,
+} from './strokeGeometry';
 
 export interface BuiltArrowGeometries {
   shaftGeom: THREE.BufferGeometry | null;
@@ -20,6 +25,12 @@ export interface BuiltArrowGeometries {
   highlightGeom: THREE.BufferGeometry | null;
   hitGeom: THREE.BufferGeometry | null;
   outlinePts: Vec2[];
+}
+
+export interface ArrowMeshBuildOptions {
+  opacity?: number;
+  seed?: number;
+  hazePadRatio?: number;
 }
 
 /**
@@ -31,70 +42,82 @@ export function computeArrowHandleScaleForDistance(distance: number): number {
   return Math.max(0.68, Math.min(2.2, distance / 17.5));
 }
 
+function makeVert(
+  x: number,
+  y: number,
+  arc: number,
+  across: number,
+  u = arc,
+  v = across * 0.5 + 0.5
+): RawTriangleInput {
+  return { x, y, u, v, arc, across };
+}
+
 /**
- * Emits a triangle enforcing strict +Z counter-clockwise (CCW) front-face winding so WebGL
- * never culls quads, caps, bevels, miter wedges, or arrowheads under FrontSide rendering.
+ * Emits a triangle enforcing strict +Z counter-clockwise (CCW) front-face winding.
  */
-function appendTriangle(
-  positions: number[],
-  ax: number,
-  ay: number,
-  bx: number,
-  by: number,
-  cx: number,
-  cy: number
+function appendRawTri(
+  tris: RawTriangleInput[][],
+  a: RawTriangleInput,
+  b: RawTriangleInput,
+  c: RawTriangleInput
 ): void {
-  const cross = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  const cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
   if (cross >= 0) {
-    positions.push(ax, ay, 0, bx, by, 0, cx, cy, 0);
+    tris.push([a, b, c]);
   } else {
-    positions.push(ax, ay, 0, cx, cy, 0, bx, by, 0);
+    tris.push([a, c, b]);
   }
 }
 
-function appendQuad(
-  positions: number[],
-  ax: number,
-  ay: number,
-  bx: number,
-  by: number,
-  cx: number,
-  cy: number,
-  dx: number,
-  dy: number
+function appendRawQuad(
+  tris: RawTriangleInput[][],
+  a: RawTriangleInput,
+  b: RawTriangleInput,
+  c: RawTriangleInput,
+  d: RawTriangleInput
 ): void {
-  appendTriangle(positions, ax, ay, cx, cy, bx, by);
-  appendTriangle(positions, cx, cy, dx, dy, bx, by);
+  appendRawTri(tris, a, c, b);
+  appendRawTri(tris, c, d, b);
 }
 
-function appendDisc(
-  positions: number[],
+function appendRawDisc(
+  tris: RawTriangleInput[][],
   cx: number,
   cy: number,
   radius: number,
-  segments = 16
+  arcCenter: number,
+  segments = 16,
+  outerScale = 1
 ): void {
+  const center = makeVert(cx, cy, arcCenter, 0, 0.5, 0.5);
   for (let i = 0; i < segments; i++) {
     const a0 = (i / segments) * Math.PI * 2;
     const a1 = ((i + 1) / segments) * Math.PI * 2;
-    appendTriangle(
-      positions,
-      cx,
-      cy,
+    const p0 = makeVert(
       cx + Math.cos(a0) * radius,
       cy + Math.sin(a0) * radius,
-      cx + Math.cos(a1) * radius,
-      cy + Math.sin(a1) * radius
+      arcCenter + Math.cos(a0) * (radius / outerScale),
+      outerScale
     );
+    const p1 = makeVert(
+      cx + Math.cos(a1) * radius,
+      cy + Math.sin(a1) * radius,
+      arcCenter + Math.cos(a1) * (radius / outerScale),
+      outerScale
+    );
+    appendRawTri(tris, center, p0, p1);
   }
 }
 
-function appendCap(
-  positions: number[],
+function appendRawCap(
+  tris: RawTriangleInput[][],
   pt: Vec2,
   dirOutward: Vec2,
   halfW: number,
-  cap: ArrowLineCap
+  cap: ArrowLineCap,
+  arcAtPt: number,
+  outerScale: number
 ): void {
   if (cap === 'butt') return;
   if (cap === 'square') {
@@ -102,44 +125,54 @@ function appendCap(
     const ny = dirOutward.x;
     const ex = pt.x + dirOutward.x * halfW;
     const ey = pt.y + dirOutward.y * halfW;
-    appendQuad(
-      positions,
-      pt.x + nx * halfW,
-      pt.y + ny * halfW,
-      ex + nx * halfW,
-      ey + ny * halfW,
-      pt.x - nx * halfW,
-      pt.y - ny * halfW,
-      ex - nx * halfW,
-      ey - ny * halfW
+    const coreHw = halfW / outerScale;
+    appendRawQuad(
+      tris,
+      makeVert(pt.x + nx * halfW, pt.y + ny * halfW, arcAtPt, outerScale),
+      makeVert(ex + nx * halfW, ey + ny * halfW, arcAtPt + coreHw, outerScale),
+      makeVert(pt.x - nx * halfW, pt.y - ny * halfW, arcAtPt, -outerScale),
+      makeVert(ex - nx * halfW, ey - ny * halfW, arcAtPt + coreHw, -outerScale)
     );
     return;
   }
 
   const baseAngle = Math.atan2(dirOutward.y, dirOutward.x);
   const segs = 10;
+  const center = makeVert(pt.x, pt.y, arcAtPt, 0);
+  const coreHw = halfW / outerScale;
   for (let i = 0; i < segs; i++) {
-    const a0 = baseAngle - Math.PI / 2 + (i / segs) * Math.PI;
-    const a1 = baseAngle - Math.PI / 2 + ((i + 1) / segs) * Math.PI;
-    appendTriangle(
-      positions,
-      pt.x,
-      pt.y,
-      pt.x + Math.cos(a0) * halfW,
-      pt.y + Math.sin(a0) * halfW,
-      pt.x + Math.cos(a1) * halfW,
-      pt.y + Math.sin(a1) * halfW
+    const t0 = -Math.PI / 2 + (i / segs) * Math.PI;
+    const t1 = -Math.PI / 2 + ((i + 1) / segs) * Math.PI;
+    const a0 = baseAngle + t0;
+    const a1 = baseAngle + t1;
+    appendRawTri(
+      tris,
+      center,
+      makeVert(
+        pt.x + Math.cos(a0) * halfW,
+        pt.y + Math.sin(a0) * halfW,
+        arcAtPt + Math.cos(t0) * coreHw,
+        outerScale
+      ),
+      makeVert(
+        pt.x + Math.cos(a1) * halfW,
+        pt.y + Math.sin(a1) * halfW,
+        arcAtPt + Math.cos(t1) * coreHw,
+        outerScale
+      )
     );
   }
 }
 
-function appendPolylineRibbon(
-  positions: number[],
+function appendPolylineRibbonTris(
+  tris: RawTriangleInput[][],
   rawPoints: ReadonlyArray<Vec2>,
   halfW: number,
   startCap: ArrowLineCap,
   endCap: ArrowLineCap,
-  lineJoin: ArrowLineJoin
+  lineJoin: ArrowLineJoin,
+  startArcOffset = 0,
+  outerScale = 1
 ): void {
   const pts: Vec2[] = [];
   for (const p of rawPoints) {
@@ -151,11 +184,13 @@ function appendPolylineRibbon(
   if (pts.length < 2) return;
 
   const segDirs: Vec2[] = [];
+  const cumArc: number[] = [startArcOffset];
   for (let i = 0; i < pts.length - 1; i++) {
     const dx = pts[i + 1].x - pts[i].x;
     const dy = pts[i + 1].y - pts[i].y;
     const l = Math.hypot(dx, dy) || 1;
     segDirs.push({ x: dx / l, y: dy / l });
+    cumArc.push(cumArc[i] + l);
   }
 
   for (let i = 0; i < pts.length - 1; i++) {
@@ -164,31 +199,40 @@ function appendPolylineRibbon(
     const dir = segDirs[i];
     const nx = -dir.y;
     const ny = dir.x;
-    appendQuad(
-      positions,
-      a.x + nx * halfW,
-      a.y + ny * halfW,
-      b.x + nx * halfW,
-      b.y + ny * halfW,
-      a.x - nx * halfW,
-      a.y - ny * halfW,
-      b.x - nx * halfW,
-      b.y - ny * halfW
+    const arcA = cumArc[i];
+    const arcB = cumArc[i + 1];
+
+    appendRawQuad(
+      tris,
+      makeVert(a.x + nx * halfW, a.y + ny * halfW, arcA, outerScale),
+      makeVert(b.x + nx * halfW, b.y + ny * halfW, arcB, outerScale),
+      makeVert(a.x - nx * halfW, a.y - ny * halfW, arcA, -outerScale),
+      makeVert(b.x - nx * halfW, b.y - ny * halfW, arcB, -outerScale)
     );
 
     if (i < pts.length - 2) {
       const joint = b;
       const nextDir = segDirs[i + 1];
       if (lineJoin === 'round') {
-        appendDisc(positions, joint.x, joint.y, halfW, 10);
+        appendRawDisc(tris, joint.x, joint.y, halfW, arcB, 10, outerScale);
       } else {
         const n1 = { x: -dir.y, y: dir.x };
         const n2 = { x: -nextDir.y, y: nextDir.x };
         const cross = dir.x * nextDir.y - dir.y * nextDir.x;
         const sign = cross >= 0 ? -1 : 1;
-        const p1 = { x: joint.x + n1.x * halfW * sign, y: joint.y + n1.y * halfW * sign };
-        const p2 = { x: joint.x + n2.x * halfW * sign, y: joint.y + n2.y * halfW * sign };
-        appendTriangle(positions, joint.x, joint.y, p1.x, p1.y, p2.x, p2.y);
+        const p1 = makeVert(
+          joint.x + n1.x * halfW * sign,
+          joint.y + n1.y * halfW * sign,
+          arcB,
+          sign * outerScale
+        );
+        const p2 = makeVert(
+          joint.x + n2.x * halfW * sign,
+          joint.y + n2.y * halfW * sign,
+          arcB,
+          sign * outerScale
+        );
+        appendRawTri(tris, makeVert(joint.x, joint.y, arcB, 0), p1, p2);
 
         if (lineJoin === 'miter') {
           const avgX = n1.x + n2.x;
@@ -199,40 +243,55 @@ function appendPolylineRibbon(
             const my = avgY / avgLen;
             const dot = mx * n1.x + my * n1.y;
             const miterLen = Math.abs(dot) > 0.35 ? Math.min(2.2, 1 / dot) * halfW : halfW * 2.2;
-            const apex = { x: joint.x + mx * miterLen * sign, y: joint.y + my * miterLen * sign };
-            appendTriangle(positions, p1.x, p1.y, apex.x, apex.y, p2.x, p2.y);
+            const apex = makeVert(
+              joint.x + mx * miterLen * sign,
+              joint.y + my * miterLen * sign,
+              arcB,
+              sign * outerScale
+            );
+            appendRawTri(tris, p1, apex, p2);
           }
         }
       }
     }
   }
 
-  appendCap(
-    positions,
+  appendRawCap(
+    tris,
     pts[0],
     { x: -segDirs[0].x, y: -segDirs[0].y },
     halfW,
-    startCap
+    startCap,
+    cumArc[0],
+    outerScale
   );
-  appendCap(
-    positions,
+  appendRawCap(
+    tris,
     pts[pts.length - 1],
     segDirs[segDirs.length - 1],
     halfW,
-    endCap
+    endCap,
+    cumArc[cumArc.length - 1],
+    outerScale
   );
 }
 
+/**
+ * Splits a polyline into dash runs while returning each run's exact continuous
+ * cumulative `startArcOffset` (gaps advance arc length so grain NEVER resets!).
+ */
 function sampleDashedSubPaths(
   pts: ReadonlyArray<Vec2>,
   dashLen: number,
   gapLen: number
-): Vec2[][] {
+): Array<{ points: Vec2[]; startArcOffset: number }> {
   if (pts.length < 2) return [];
-  const runs: Vec2[][] = [];
+  const runs: Array<{ points: Vec2[]; startArcOffset: number }> = [];
   let inDash = true;
   let remaining = dashLen;
+  let totalArc = 0;
   let current: Vec2[] = [{ ...pts[0] }];
+  let currentStartArc = 0;
 
   for (let i = 0; i < pts.length - 1; i++) {
     const a = pts[i];
@@ -249,12 +308,15 @@ function sampleDashedSubPaths(
       const step = Math.min(remaining, segLen - cursor);
       cursor += step;
       remaining -= step;
+      const worldArcNow = totalArc + cursor;
       const pt = { x: a.x + ux * cursor, y: a.y + uy * cursor };
       if (inDash) current.push(pt);
 
       if (remaining <= 1e-6) {
         if (inDash) {
-          if (current.length >= 2) runs.push(current);
+          if (current.length >= 2) {
+            runs.push({ points: current, startArcOffset: currentStartArc });
+          }
           current = [];
           inDash = false;
           remaining = gapLen;
@@ -262,13 +324,15 @@ function sampleDashedSubPaths(
           inDash = true;
           remaining = dashLen;
           current = [pt];
+          currentStartArc = worldArcNow;
         }
       }
     }
+    totalArc += segLen;
   }
 
   if (inDash && current.length >= 2) {
-    runs.push(current);
+    runs.push({ points: current, startArcOffset: currentStartArc });
   }
   return runs;
 }
@@ -307,14 +371,15 @@ export function computeArrowheadMetrics(
   return { headLen, headHalfW, shaftTrim };
 }
 
-function appendArrowhead(
-  fillPositions: number[],
-  openPolylines: Vec2[][],
+function appendArrowheadTris(
+  fillTris: RawTriangleInput[][],
+  openPolylines: Array<{ points: Vec2[]; arcOffset: number }>,
   tip: Vec2,
   dir: Vec2,
   style: ArrowheadStyle,
   strokeWidth: number,
-  arrowheadSize: number
+  arrowheadSize: number,
+  arcOffset: number
 ): void {
   if (style === 'none') return;
 
@@ -326,18 +391,18 @@ function appendArrowhead(
   const nx = -dir.y;
   const ny = dir.x;
 
+  const localV = (x: number, y: number) =>
+    makeVert(x, y, arcOffset + (x - tip.x) * dir.x + (y - tip.y) * dir.y, 0.25);
+
   switch (style) {
     case 'triangle': {
       const baseX = tip.x - dir.x * headLen;
       const baseY = tip.y - dir.y * headLen;
-      appendTriangle(
-        fillPositions,
-        tip.x,
-        tip.y,
-        baseX + nx * headHalfW,
-        baseY + ny * headHalfW,
-        baseX - nx * headHalfW,
-        baseY - ny * headHalfW
+      appendRawTri(
+        fillTris,
+        localV(tip.x, tip.y),
+        localV(baseX + nx * headHalfW, baseY + ny * headHalfW),
+        localV(baseX - nx * headHalfW, baseY - ny * headHalfW)
       );
       break;
     }
@@ -349,23 +414,17 @@ function appendArrowhead(
       const wingBaseY = tip.y - dir.y * wingLen;
       const notchX = tip.x - dir.x * notchLen;
       const notchY = tip.y - dir.y * notchLen;
-      appendTriangle(
-        fillPositions,
-        tip.x,
-        tip.y,
-        wingBaseX + nx * headHalfW,
-        wingBaseY + ny * headHalfW,
-        notchX,
-        notchY
+      appendRawTri(
+        fillTris,
+        localV(tip.x, tip.y),
+        localV(wingBaseX + nx * headHalfW, wingBaseY + ny * headHalfW),
+        localV(notchX, notchY)
       );
-      appendTriangle(
-        fillPositions,
-        tip.x,
-        tip.y,
-        notchX,
-        notchY,
-        wingBaseX - nx * headHalfW,
-        wingBaseY - ny * headHalfW
+      appendRawTri(
+        fillTris,
+        localV(tip.x, tip.y),
+        localV(notchX, notchY),
+        localV(wingBaseX - nx * headHalfW, wingBaseY - ny * headHalfW)
       );
       break;
     }
@@ -373,11 +432,14 @@ function appendArrowhead(
     case 'open': {
       const wingBaseX = tip.x - dir.x * headLen * 0.95;
       const wingBaseY = tip.y - dir.y * headLen * 0.95;
-      openPolylines.push([
-        { x: wingBaseX + nx * headHalfW, y: wingBaseY + ny * headHalfW },
-        { x: tip.x, y: tip.y },
-        { x: wingBaseX - nx * headHalfW, y: wingBaseY - ny * headHalfW },
-      ]);
+      openPolylines.push({
+        points: [
+          { x: wingBaseX + nx * headHalfW, y: wingBaseY + ny * headHalfW },
+          { x: tip.x, y: tip.y },
+          { x: wingBaseX - nx * headHalfW, y: wingBaseY - ny * headHalfW },
+        ],
+        arcOffset,
+      });
       break;
     }
 
@@ -388,35 +450,31 @@ function appendArrowhead(
       const midY = tip.y - dir.y * (dLen * 0.5);
       const tailX = tip.x - dir.x * dLen;
       const tailY = tip.y - dir.y * dLen;
-      appendTriangle(
-        fillPositions,
-        tip.x,
-        tip.y,
-        midX + nx * half,
-        midY + ny * half,
-        tailX,
-        tailY
+      appendRawTri(
+        fillTris,
+        localV(tip.x, tip.y),
+        localV(midX + nx * half, midY + ny * half),
+        localV(tailX, tailY)
       );
-      appendTriangle(
-        fillPositions,
-        tip.x,
-        tip.y,
-        tailX,
-        tailY,
-        midX - nx * half,
-        midY - ny * half
+      appendRawTri(
+        fillTris,
+        localV(tip.x, tip.y),
+        localV(tailX, tailY),
+        localV(midX - nx * half, midY - ny * half)
       );
       break;
     }
 
     case 'circle': {
       const radius = headLen * 0.38;
-      appendDisc(
-        fillPositions,
+      appendRawDisc(
+        fillTris,
         tip.x - dir.x * radius,
         tip.y - dir.y * radius,
         radius,
-        16
+        arcOffset,
+        16,
+        1
       );
       break;
     }
@@ -428,16 +486,12 @@ function appendArrowhead(
       const cy = tip.y - dir.y * (barThick * 0.5);
       const pA = { x: cx + nx * barHalf, y: cy + ny * barHalf };
       const pB = { x: cx - nx * barHalf, y: cy - ny * barHalf };
-      appendQuad(
-        fillPositions,
-        pA.x + dir.x * barThick * 0.5,
-        pA.y + dir.y * barThick * 0.5,
-        pA.x - dir.x * barThick * 0.5,
-        pA.y - dir.y * barThick * 0.5,
-        pB.x + dir.x * barThick * 0.5,
-        pB.y + dir.y * barThick * 0.5,
-        pB.x - dir.x * barThick * 0.5,
-        pB.y - dir.y * barThick * 0.5
+      appendRawQuad(
+        fillTris,
+        localV(pA.x + dir.x * barThick * 0.5, pA.y + dir.y * barThick * 0.5),
+        localV(pA.x - dir.x * barThick * 0.5, pA.y - dir.y * barThick * 0.5),
+        localV(pB.x + dir.x * barThick * 0.5, pB.y + dir.y * barThick * 0.5),
+        localV(pB.x - dir.x * barThick * 0.5, pB.y - dir.y * barThick * 0.5)
       );
       break;
     }
@@ -513,17 +567,27 @@ export function trimPolylineEndsForHeads(
   return copy;
 }
 
-function buildBufferFromPositions(positions: number[]): THREE.BufferGeometry | null {
-  if (positions.length === 0) return null;
+function buildSimplePositionGeom(tris: RawTriangleInput[][]): THREE.BufferGeometry | null {
+  if (tris.length === 0) return null;
+  const pos = new Float32Array(tris.length * 9);
+  let k = 0;
+  for (const t of tris) {
+    for (let i = 0; i < 3; i++) {
+      pos[k++] = t[i].x;
+      pos[k++] = t[i].y;
+      pos[k++] = 0;
+    }
+  }
   const geom = new THREE.BufferGeometry();
-  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geom.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geom.computeVertexNormals();
   return geom;
 }
 
 /**
- * Generates crisp single-batch +Z CCW BufferGeometries for any editable arrow path,
- * supporting curved Bezier paths, elbows, dashes, caps/joins, and all 7 arrowhead styles.
+ * Generates mutually disjoint single-coverage +Z CCW BufferGeometries for any editable arrow path,
+ * sharing the exact stroke-local coordinate & overlap-elimination pipeline used by freehand strokes.
+ * Guarantees zero double-blending across shaft joins, caps, dashed gaps, open heads, and filled heads.
  */
 export function buildArrowMeshData(
   arrow: Pick<
@@ -538,8 +602,14 @@ export function buildArrowMeshData(
     | 'endHead'
     | 'intermediateHead'
     | 'arrowheadSize'
-  >
+  >,
+  options: ArrowMeshBuildOptions = {}
 ): BuiltArrowGeometries {
+  const opacity = Number.isFinite(options.opacity) ? options.opacity! : 1;
+  const seed = Number.isFinite(options.seed) ? options.seed! : 0;
+  const hazePadRatio = Math.max(0, Number.isFinite(options.hazePadRatio) ? options.hazePadRatio! : 0);
+  const outerScale = 1 + hazePadRatio;
+
   const { samples, startTangent, endTangent, jointFrames } = sampleFullArrowPath(
     arrow.nodes,
     arrow.segments,
@@ -558,6 +628,14 @@ export function buildArrowMeshData(
   }
 
   const rawPolyline: Vec2[] = samples.map((s) => ({ x: s.x, y: s.y }));
+  let totalRawArc = 0;
+  for (let i = 1; i < rawPolyline.length; i++) {
+    totalRawArc += Math.hypot(
+      rawPolyline[i].x - rawPolyline[i - 1].x,
+      rawPolyline[i].y - rawPolyline[i - 1].y
+    );
+  }
+
   const trimStart = computeArrowheadMetrics(
     arrow.startHead,
     arrow.strokeWidth,
@@ -570,19 +648,22 @@ export function buildArrowMeshData(
   ).shaftTrim;
   const shaftPolyline = trimPolylineEndsForHeads(rawPolyline, trimStart, trimEnd);
 
-  const halfW = Math.max(0.012, arrow.strokeWidth * 0.5);
+  const coreHalfW = Math.max(0.012, arrow.strokeWidth * 0.5);
+  const halfW = coreHalfW * outerScale;
   const startCap: ArrowLineCap = arrow.startHead === 'none' ? arrow.lineCap : 'butt';
   const endCap: ArrowLineCap = arrow.endHead === 'none' ? arrow.lineCap : 'butt';
-  const shaftPositions: number[] = [];
+  const shaftTris: RawTriangleInput[][] = [];
 
   if (arrow.dashStyle === 'solid') {
-    appendPolylineRibbon(
-      shaftPositions,
+    appendPolylineRibbonTris(
+      shaftTris,
       shaftPolyline,
       halfW,
       startCap,
       endCap,
-      arrow.lineJoin
+      arrow.lineJoin,
+      trimStart,
+      outerScale
     );
   } else {
     const dashLen =
@@ -595,99 +676,179 @@ export function buildArrowMeshData(
     for (let idx = 0; idx < subRuns.length; idx++) {
       const sCap = idx === 0 && arrow.startHead !== 'none' ? 'butt' : dashCap;
       const eCap = idx === subRuns.length - 1 && arrow.endHead !== 'none' ? 'butt' : dashCap;
-      appendPolylineRibbon(
-        shaftPositions,
-        subRuns[idx],
+      appendPolylineRibbonTris(
+        shaftTris,
+        subRuns[idx].points,
         halfW,
         sCap,
         eCap,
-        arrow.lineJoin
+        arrow.lineJoin,
+        trimStart + subRuns[idx].startArcOffset,
+        outerScale
       );
     }
   }
 
-  // Arrowheads: start (pointing outward -startTangent), end (pointing outward +endTangent), & intermediates
-  const headFillPositions: number[] = [];
-  const openPolylines: Vec2[][] = [];
+  // Arrowheads: start, end & intermediates
+  const headFillTris: RawTriangleInput[][] = [];
+  const openPolylines: Array<{ points: Vec2[]; arcOffset: number }> = [];
 
   const firstPt = rawPolyline[0];
   const lastPt = rawPolyline[rawPolyline.length - 1];
 
-  appendArrowhead(
-    headFillPositions,
+  appendArrowheadTris(
+    headFillTris,
     openPolylines,
     firstPt,
     { x: -startTangent.x, y: -startTangent.y },
     arrow.startHead,
     arrow.strokeWidth,
-    arrow.arrowheadSize
+    arrow.arrowheadSize,
+    0
   );
-  appendArrowhead(
-    headFillPositions,
+  appendArrowheadTris(
+    headFillTris,
     openPolylines,
     lastPt,
     endTangent,
     arrow.endHead,
     arrow.strokeWidth,
-    arrow.arrowheadSize
+    arrow.arrowheadSize,
+    totalRawArc
   );
 
   if (arrow.intermediateHead !== 'none') {
-    for (const frame of jointFrames) {
-      appendArrowhead(
-        headFillPositions,
+    for (let jfIdx = 0; jfIdx < jointFrames.length; jfIdx++) {
+      const frame = jointFrames[jfIdx];
+      appendArrowheadTris(
+        headFillTris,
         openPolylines,
         frame.point,
         frame.tangent,
         arrow.intermediateHead,
         arrow.strokeWidth * 0.9,
-        arrow.arrowheadSize * 0.88
+        arrow.arrowheadSize * 0.88,
+        ((jfIdx + 1) / (jointFrames.length + 1)) * totalRawArc
       );
     }
   }
 
-  const openPositions: number[] = [];
+  const openTris: RawTriangleInput[][] = [];
   for (const poly of openPolylines) {
-    appendPolylineRibbon(
-      openPositions,
-      poly,
-      Math.max(0.015, halfW * 0.98),
+    appendPolylineRibbonTris(
+      openTris,
+      poly.points,
+      Math.max(0.015, coreHalfW * 0.98) * outerScale,
       'round',
       'round',
-      'miter'
+      'miter',
+      poly.arcOffset,
+      outerScale
     );
   }
 
-  // Wide subtle selection/hover halo ribbon placed BEHIND shaft so selected arrows look continuous & bold
-  const highlightPositions: number[] = [];
-  appendPolylineRibbon(
-    highlightPositions,
+  // Make headFill, headStroke, and shaft strictly single-coverage & mutually disjoint!
+  const toTuples = (list: RawTriangleInput[][]) =>
+    list as Array<[RawTriangleInput, RawTriangleInput, RawTriangleInput]>;
+
+  const headFillGeom = buildSingleCoverageGeometryFromTriangles(
+    toTuples(headFillTris),
+    opacity,
+    seed,
+    arrow.strokeWidth
+  ).geometry;
+
+  const headFillRaw = toTuples(headFillTris);
+  const openRaw = toTuples(openTris);
+  const headStrokeGeom = buildMaskedPolygonGeometry(
+    openRaw,
+    headFillRaw,
+    opacity,
+    seed,
+    arrow.strokeWidth
+  );
+  const openDeduped = headStrokeGeom
+    ? extractRawTrisFromGeom(headStrokeGeom)
+    : [];
+  const headStrokeFinal = openDeduped.length > 0
+    ? buildSingleCoverageGeometryFromTriangles(openDeduped, opacity, seed, arrow.strokeWidth).geometry
+    : null;
+  headStrokeGeom?.dispose();
+
+  const shaftDedupedGeom = buildSingleCoverageGeometryFromTriangles(
+    toTuples(shaftTris),
+    opacity,
+    seed,
+    arrow.strokeWidth
+  ).geometry;
+  const shaftRawClean = shaftDedupedGeom ? extractRawTrisFromGeom(shaftDedupedGeom) : [];
+  shaftDedupedGeom?.dispose();
+
+  const headMask = [...headFillRaw, ...openRaw];
+  const shaftGeom = buildMaskedPolygonGeometry(
+    shaftRawClean,
+    headMask,
+    opacity,
+    seed,
+    arrow.strokeWidth
+  );
+
+  // Selection/hover halo ribbon & clean unpadded hit tube (unchanged!)
+  const highlightTris: RawTriangleInput[][] = [];
+  appendPolylineRibbonTris(
+    highlightTris,
     shaftPolyline,
-    halfW + 0.045,
+    coreHalfW + 0.045,
     startCap,
     endCap,
     arrow.lineJoin
   );
 
-  // Generous invisible pointer hit ribbon wrapping the full curve/elbow accurately
-  const hitPositions: number[] = [];
-  appendPolylineRibbon(
-    hitPositions,
+  const hitTris: RawTriangleInput[][] = [];
+  appendPolylineRibbonTris(
+    hitTris,
     rawPolyline,
-    Math.max(0.2, halfW * 3.0),
+    Math.max(0.2, coreHalfW * 3.0),
     'round',
     'round',
     'round'
   );
 
   return {
-    shaftGeom: buildBufferFromPositions(shaftPositions),
-    headFillGeom: buildBufferFromPositions(headFillPositions),
-    headStrokeGeom: buildBufferFromPositions(openPositions),
-    highlightGeom: buildBufferFromPositions(highlightPositions),
-    hitGeom: buildBufferFromPositions(hitPositions),
+    shaftGeom,
+    headFillGeom,
+    headStrokeGeom: headStrokeFinal,
+    highlightGeom: buildSimplePositionGeom(highlightTris),
+    hitGeom: buildSimplePositionGeom(hitTris),
     outlinePts: rawPolyline,
   };
+}
+
+function extractRawTrisFromGeom(
+  geom: THREE.BufferGeometry
+): Array<[RawTriangleInput, RawTriangleInput, RawTriangleInput]> {
+  const pos = geom.getAttribute('position');
+  const uv = geom.getAttribute('uv');
+  const coord = geom.getAttribute('aStrokeCoord');
+  const idx = geom.getIndex();
+  const n = idx ? idx.count : pos.count;
+  const out: Array<[RawTriangleInput, RawTriangleInput, RawTriangleInput]> = [];
+  const read = (vi: number): RawTriangleInput => ({
+    x: pos.getX(vi),
+    y: pos.getY(vi),
+    u: uv ? uv.getX(vi) : 0,
+    v: uv ? uv.getY(vi) : 0,
+    arc: coord ? coord.getX(vi) : 0,
+    across: coord ? coord.getY(vi) : 0,
+  });
+  for (let i = 0; i < n; i += 3) {
+    out.push([
+      read(idx ? idx.getX(i) : i),
+      read(idx ? idx.getX(i + 1) : i + 1),
+      read(idx ? idx.getX(i + 2) : i + 2),
+    ]);
+  }
+  return out;
 }
 
 export function buildArrowSegmentsOutlineGeometry(

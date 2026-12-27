@@ -1,7 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import { useBoardStore } from '../../store/useBoardStore';
+import {
+  resolveEffectiveHazePadRatio,
+  resolveEffectiveMaterialOverride,
+  useDrawingMaterialsStore,
+} from '../../store/useDrawingMaterialsStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useLayerHistoryStore } from '../../store/useLayerHistoryStore';
 import { useIsMultiSelected, useMultiSelectionStore } from '../../store/useMultiSelectionStore';
@@ -26,6 +31,12 @@ import {
   toggleMultiSelectBoardObject,
 } from '../../utils/multiSelection';
 import { tryStartBoardGroupDrag } from '../../utils/groupDragController';
+import { hashStringToSeed } from '../../utils/annotationMaterialConfig';
+import {
+  acquireAnnotationFillMaterial,
+  acquireAnnotationMaterial,
+  releaseAnnotationMaterial,
+} from '../../utils/annotationMaterialFactory';
 import { buildBuiltInShapeGeometries } from '../../utils/shapeGeometry';
 import {
   SHAPE_SVG_DEFAULT_RES_PX,
@@ -67,6 +78,7 @@ export function BoardShapeMesh({
   const maxTexSize = gl.capabilities.maxTextureSize ?? 2048;
 
   const isViewerOpen = useViewerStore((s) => s.activeViewer !== null);
+  const boardType = useBoardStore((s) => s.boardType);
   const isLayerHovered = useLayerHistoryStore(
     (s) => s.hoveredLayerItem?.kind === 'shape' && s.hoveredLayerItem.id === shape.id
   );
@@ -81,10 +93,33 @@ export function BoardShapeMesh({
   const shapeZ = slot.z;
   const baseRenderOrder = slot.baseRenderOrder;
 
+  const chalkPrefs = useDrawingMaterialsStore((s) => s.chalk);
+  const markerPrefs = useDrawingMaterialsStore((s) => s.marker);
+  const comparisonMode = useDrawingMaterialsStore((s) => s.comparisonMode);
+  const matOverride = useMemo(
+    () =>
+      resolveEffectiveMaterialOverride(
+        boardType,
+        chalkPrefs,
+        markerPrefs,
+        comparisonMode,
+        'pen'
+      ),
+    [boardType, chalkPrefs, markerPrefs, comparisonMode]
+  );
+
   const builtInKind = shape.builtInKind ?? 'rectangle';
   const def = shape.shapeType === 'builtin' ? getShapeDefinition(builtInKind) : null;
+  const shapeSeed = useMemo(() => hashStringToSeed(shape.id), [shape.id]);
+  const hazePadRatio = resolveEffectiveHazePadRatio(
+    boardType,
+    chalkPrefs,
+    comparisonMode,
+    'pen'
+  );
+  const hasOutline = Boolean(shape.strokeColor);
 
-  // Crisp vector geometries for built-in shapes (memoized on exact geometric inputs & cleanly disposed)
+  // Crisp single-coverage vector geometries for built-in shapes (fill masked by outline)
   const builtGeoms = useMemo(() => {
     if (shape.shapeType !== 'builtin') return null;
     return buildBuiltInShapeGeometries(builtInKind, shape.width, shape.height, {
@@ -93,6 +128,10 @@ export function BoardShapeMesh({
       cornerRadiusRatio: shape.cornerRadiusRatio,
       arrowheadScale: shape.arrowheadScale,
       curveAmount: shape.curveAmount,
+      opacity: shape.opacity,
+      seed: shapeSeed,
+      hasOutline,
+      hazePadRatio,
     });
   }, [
     shape.shapeType,
@@ -104,7 +143,72 @@ export function BoardShapeMesh({
     shape.cornerRadiusRatio,
     shape.arrowheadScale,
     shape.curveAmount,
+    shape.opacity,
+    shapeSeed,
+    hasOutline,
+    hazePadRatio,
   ]);
+
+  const fillMeshRef = useRef<THREE.Mesh>(null);
+  const strokeMeshRef = useRef<THREE.Mesh>(null);
+  const headMeshRef = useRef<THREE.Mesh>(null);
+  const fillMatKeyRef = useRef<string | null>(null);
+  const strokeMatKeyRef = useRef<string | null>(null);
+  const effectiveStrokeColor = shape.strokeColor ?? shape.fillColor ?? '#EADBB8';
+
+  // Acquire new fill material BEFORE releasing old (zero flash on board/color switch)
+  useLayoutEffect(() => {
+    if (shape.shapeType !== 'builtin' || !shape.fillColor || !def?.supportsFill) {
+      if (fillMatKeyRef.current) {
+        releaseAnnotationMaterial(fillMatKeyRef.current);
+        fillMatKeyRef.current = null;
+      }
+      return;
+    }
+    const next = acquireAnnotationFillMaterial(boardType, shape.fillColor, matOverride);
+    const prevKey = fillMatKeyRef.current;
+    fillMatKeyRef.current = next.key;
+    if (fillMeshRef.current) fillMeshRef.current.material = next.material;
+    if (prevKey && prevKey !== next.key) {
+      releaseAnnotationMaterial(prevKey);
+    }
+    return () => {
+      if (fillMatKeyRef.current === next.key) {
+        fillMatKeyRef.current = null;
+        releaseAnnotationMaterial(next.key);
+      }
+    };
+  }, [shape.shapeType, shape.fillColor, def?.supportsFill, boardType, matOverride, builtGeoms?.fillGeom]);
+
+  // Acquire new stroke material BEFORE releasing old
+  useLayoutEffect(() => {
+    if (shape.shapeType !== 'builtin' || (!shape.strokeColor && !builtGeoms?.arrowheadGeom)) {
+      if (strokeMatKeyRef.current) {
+        releaseAnnotationMaterial(strokeMatKeyRef.current);
+        strokeMatKeyRef.current = null;
+      }
+      return;
+    }
+    const next = acquireAnnotationMaterial(
+      boardType,
+      'pen',
+      effectiveStrokeColor,
+      matOverride
+    );
+    const prevKey = strokeMatKeyRef.current;
+    strokeMatKeyRef.current = next.key;
+    if (strokeMeshRef.current) strokeMeshRef.current.material = next.material;
+    if (headMeshRef.current) headMeshRef.current.material = next.material;
+    if (prevKey && prevKey !== next.key) {
+      releaseAnnotationMaterial(prevKey);
+    }
+    return () => {
+      if (strokeMatKeyRef.current === next.key) {
+        strokeMatKeyRef.current = null;
+        releaseAnnotationMaterial(next.key);
+      }
+    };
+  }, [shape.shapeType, shape.strokeColor, effectiveStrokeColor, boardType, matOverride, builtGeoms?.strokeGeom, builtGeoms?.arrowheadGeom]);
 
   useEffect(() => {
     return () => {
@@ -356,66 +460,36 @@ export function BoardShapeMesh({
         <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
       </mesh>
 
-      {/* Built-in crisp 3D vector geometry */}
+      {/* Built-in single-coverage material-aware 3D vector geometry */}
       {shape.shapeType === 'builtin' && builtGeoms && (
         <>
           {builtGeoms.fillGeom && shape.fillColor && def?.supportsFill && (
             <mesh
+              ref={fillMeshRef}
               geometry={builtGeoms.fillGeom}
               renderOrder={baseRenderOrder + 1}
               raycast={() => {}}
-            >
-              <meshBasicMaterial
-                color={shape.fillColor}
-                transparent
-                opacity={shape.opacity}
-                depthWrite={false}
-                toneMapped={false}
-                polygonOffset
-                polygonOffsetFactor={-1}
-                polygonOffsetUnits={-1}
-              />
-            </mesh>
+            />
           )}
 
           {builtGeoms.strokeGeom && shape.strokeColor && (
             <mesh
+              ref={strokeMeshRef}
               geometry={builtGeoms.strokeGeom}
               position={[0, 0, 0.001]}
               renderOrder={baseRenderOrder + 2}
               raycast={() => {}}
-            >
-              <meshBasicMaterial
-                color={shape.strokeColor}
-                transparent
-                opacity={shape.opacity}
-                depthWrite={false}
-                toneMapped={false}
-                polygonOffset
-                polygonOffsetFactor={-2}
-                polygonOffsetUnits={-2}
-              />
-            </mesh>
+            />
           )}
 
           {builtGeoms.arrowheadGeom && (shape.strokeColor || shape.fillColor) && (
             <mesh
+              ref={headMeshRef}
               geometry={builtGeoms.arrowheadGeom}
-              position={[0, 0, 0.0015]}
+              position={[0, 0, 0.001]}
               renderOrder={baseRenderOrder + 2}
               raycast={() => {}}
-            >
-              <meshBasicMaterial
-                color={shape.strokeColor ?? shape.fillColor ?? '#EADBB8'}
-                transparent
-                opacity={shape.opacity}
-                depthWrite={false}
-                toneMapped={false}
-                polygonOffset
-                polygonOffsetFactor={-2}
-                polygonOffsetUnits={-2}
-              />
-            </mesh>
+            />
           )}
         </>
       )}

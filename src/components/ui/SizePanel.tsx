@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Minus, Moon, Plus, Redo2, RotateCcw, Sun, Undo2, X } from 'lucide-react';
+import { Minus, Moon, Plus, Redo2, RotateCcw, SlidersHorizontal, Sun, Undo2, X } from 'lucide-react';
 import { useBoardStore } from '../../store/useBoardStore';
+import { useDrawingMaterialsStore } from '../../store/useDrawingMaterialsStore';
 import { useLayerHistoryStore } from '../../store/useLayerHistoryStore';
 import { useThemeStore } from '../../store/useThemeStore';
 import {
@@ -221,6 +222,31 @@ export function SizePanel() {
                 );
               })}
             </div>
+          </div>
+
+          {/* Drawing Materials Settings Entry */}
+          <div className="mt-4 border-t border-dashed border-[var(--hud-paper-stitch)]/65 pt-3.5">
+            <div className="mb-2 font-hud-data text-[14px] font-bold uppercase tracking-wider text-[var(--hud-ink-soft)]">
+              Drawing Materials
+            </div>
+            <button
+              type="button"
+              tabIndex={tabIndex}
+              data-beboard-open-drawing-materials="true"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                useDrawingMaterialsStore.getState().openDialog(boardType);
+              }}
+              className="hud-paper-key flex min-h-[44px] w-full items-center justify-between gap-2 rounded-[2px] px-3 py-2 text-left shadow-[var(--hud-shadow-card)]"
+            >
+              <span className="flex items-center gap-2 font-hud-heading text-[12px] uppercase tracking-wider text-[var(--hud-ink)]">
+                <SlidersHorizontal className="h-4 w-4 text-[var(--hud-red)]" aria-hidden="true" />
+                <span>Customize Chalk &amp; Marker</span>
+              </span>
+              <span className="font-hud-data text-[11px] font-bold text-[var(--hud-ink-soft)]">
+                Open
+              </span>
+            </button>
           </div>
 
           {/* Stacked Index-Card Presets */}

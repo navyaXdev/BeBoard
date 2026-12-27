@@ -1,6 +1,7 @@
 import { create } from 'zustand';
-import type { BoardBounds } from '../types/board';
+import type { BoardBounds, BoardType } from '../types/board';
 import {
+  type BoardToolPreferences,
   DEFAULT_ERASER_THICKNESS,
   DEFAULT_PEN_SETTINGS,
   DEFAULT_SKETCH_SETTINGS,
@@ -22,6 +23,7 @@ import {
   type StrokeToolKind,
   type ToolBrushSettings,
 } from '../types/drawing';
+import { getAnnotationMaterialConfig, hashStringToSeed } from '../utils/annotationMaterialConfig';
 import { eraseStrokesWithCapsule } from '../utils/eraserEngine';
 import {
   allocateDuplicateLayerZ,
@@ -48,6 +50,20 @@ function makeUid(prefix: string): string {
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
+}
+
+function getDefaultBoardToolPrefs(boardType: BoardType): BoardToolPreferences {
+  const cfg = getAnnotationMaterialConfig(boardType);
+  return {
+    penSettings: {
+      ...DEFAULT_PEN_SETTINGS,
+      color: cfg.defaultToolColors.pen,
+    },
+    sketchSettings: {
+      ...DEFAULT_SKETCH_SETTINGS,
+      color: cfg.defaultToolColors.sketch,
+    },
+  };
 }
 
 function cloneStroke(s: DrawingStroke): DrawingStroke {
@@ -80,6 +96,8 @@ function strokesEqual(
       Math.abs(sa.smoothing - sb.smoothing) > 1e-6 ||
       sa.pressureSensitive !== sb.pressureSensitive ||
       sa.zIndex !== sb.zIndex ||
+      (sa.grainSeed ?? 0) !== (sb.grainSeed ?? 0) ||
+      Math.abs((sa.grainOffset ?? 0) - (sb.grainOffset ?? 0)) > 1e-6 ||
       sa.points.length !== sb.points.length
     ) {
       return false;
@@ -126,38 +144,68 @@ function parseBrushSettings(
 }
 
 export function loadDrawPrefsFromStorage(): DrawingPreferences {
+  const defaultChalk = getDefaultBoardToolPrefs('chalkboard');
+  const defaultWhite = getDefaultBoardToolPrefs('whiteboard');
+  const makeFallback = (): DrawingPreferences => ({
+    penSettings: { ...DEFAULT_PEN_SETTINGS },
+    sketchSettings: { ...DEFAULT_SKETCH_SETTINGS },
+    eraserThickness: DEFAULT_ERASER_THICKNESS,
+    byBoard: {
+      chalkboard: defaultChalk,
+      whiteboard: defaultWhite,
+    },
+  });
   try {
     if (typeof window === 'undefined' || !window.localStorage) {
-      return {
-        penSettings: { ...DEFAULT_PEN_SETTINGS },
-        sketchSettings: { ...DEFAULT_SKETCH_SETTINGS },
-        eraserThickness: DEFAULT_ERASER_THICKNESS,
-      };
+      return makeFallback();
     }
     const raw = window.localStorage.getItem(DRAW_PREFS_STORAGE_KEY);
     if (!raw) {
-      return {
-        penSettings: { ...DEFAULT_PEN_SETTINGS },
-        sketchSettings: { ...DEFAULT_SKETCH_SETTINGS },
-        eraserThickness: DEFAULT_ERASER_THICKNESS,
-      };
+      return makeFallback();
     }
     const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const legacyPen = parseBrushSettings(parsed.penSettings, DEFAULT_PEN_SETTINGS);
+    const legacySketch = parseBrushSettings(parsed.sketchSettings, DEFAULT_SKETCH_SETTINGS);
+    const rawByBoard =
+      parsed.byBoard && typeof parsed.byBoard === 'object'
+        ? (parsed.byBoard as Record<string, unknown>)
+        : {};
+    const rawChalk =
+      rawByBoard.chalkboard && typeof rawByBoard.chalkboard === 'object'
+        ? (rawByBoard.chalkboard as Record<string, unknown>)
+        : null;
+    const rawWhite =
+      rawByBoard.whiteboard && typeof rawByBoard.whiteboard === 'object'
+        ? (rawByBoard.whiteboard as Record<string, unknown>)
+        : null;
     return {
-      penSettings: parseBrushSettings(parsed.penSettings, DEFAULT_PEN_SETTINGS),
-      sketchSettings: parseBrushSettings(parsed.sketchSettings, DEFAULT_SKETCH_SETTINGS),
+      penSettings: legacyPen,
+      sketchSettings: legacySketch,
       eraserThickness:
         typeof parsed.eraserThickness === 'number' &&
         Number.isFinite(parsed.eraserThickness)
           ? clamp(parsed.eraserThickness, MIN_ERASER_THICKNESS, MAX_ERASER_THICKNESS)
           : DEFAULT_ERASER_THICKNESS,
+      byBoard: {
+        chalkboard: rawChalk
+          ? {
+              penSettings: parseBrushSettings(rawChalk.penSettings, defaultChalk.penSettings),
+              sketchSettings: parseBrushSettings(rawChalk.sketchSettings, defaultChalk.sketchSettings),
+            }
+          : {
+              penSettings: { ...legacyPen },
+              sketchSettings: { ...legacySketch },
+            },
+        whiteboard: rawWhite
+          ? {
+              penSettings: parseBrushSettings(rawWhite.penSettings, defaultWhite.penSettings),
+              sketchSettings: parseBrushSettings(rawWhite.sketchSettings, defaultWhite.sketchSettings),
+            }
+          : defaultWhite,
+      },
     };
   } catch {
-    return {
-      penSettings: { ...DEFAULT_PEN_SETTINGS },
-      sketchSettings: { ...DEFAULT_SKETCH_SETTINGS },
-      eraserThickness: DEFAULT_ERASER_THICKNESS,
-    };
+    return makeFallback();
   }
 }
 
@@ -255,7 +303,7 @@ export function loadDrawingsFromStorage(): {
         (tool === 'sketch' ? DEFAULT_SKETCH_SETTINGS.color : DEFAULT_PEN_SETTINGS.color);
 
       seenIds.add(obj.id);
-      valid.push({
+      const loadedStroke: DrawingStroke = {
         id: obj.id,
         tool,
         color,
@@ -288,7 +336,18 @@ export function loadDrawingsFromStorage(): {
           typeof obj.createdAt === 'number' && Number.isFinite(obj.createdAt)
             ? obj.createdAt
             : Date.now(),
-      });
+      };
+      if (typeof obj.grainSeed === 'number' && Number.isFinite(obj.grainSeed)) {
+        loadedStroke.grainSeed = obj.grainSeed;
+      }
+      if (
+        typeof obj.grainOffset === 'number' &&
+        Number.isFinite(obj.grainOffset) &&
+        obj.grainOffset >= 0
+      ) {
+        loadedStroke.grainOffset = obj.grainOffset;
+      }
+      valid.push(loadedStroke);
       if (valid.length >= MAX_DRAWING_STROKES) break;
     }
 
@@ -318,6 +377,10 @@ export interface CommitStrokeParams {
   opacity?: number;
   smoothing?: number;
   pressureSensitive?: boolean;
+  grainSeed?: number;
+  grainOffset?: number;
+  /** When true, keeps exact live preview points without post-release RDP simplification */
+  preservePoints?: boolean;
 }
 
 export type DrawingStrokeUpdatePatch = Partial<
@@ -341,6 +404,7 @@ interface DrawingsStoreState {
 
   penSettings: ToolBrushSettings;
   sketchSettings: ToolBrushSettings;
+  byBoardPrefs: Record<BoardType, BoardToolPreferences>;
   eraserThickness: number;
   recentColors: string[];
 
@@ -351,9 +415,14 @@ interface DrawingsStoreState {
   setDrawingActive: (active: boolean) => void;
   clearStatusMessage: () => void;
 
+  getBrushSettingsForBoard: (
+    boardType: BoardType,
+    tool: StrokeToolKind
+  ) => ToolBrushSettings;
   updateToolSettings: (
     tool: StrokeToolKind,
-    patch: Partial<ToolBrushSettings>
+    patch: Partial<ToolBrushSettings>,
+    boardType?: BoardType
   ) => void;
   setEraserThickness: (thickness: number) => void;
   recordRecentColor: (color: string) => void;
@@ -404,6 +473,10 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
 
   penSettings: initialPrefs.penSettings,
   sketchSettings: initialPrefs.sketchSettings,
+  byBoardPrefs: {
+    chalkboard: initialPrefs.byBoard?.chalkboard ?? getDefaultBoardToolPrefs('chalkboard'),
+    whiteboard: initialPrefs.byBoard?.whiteboard ?? getDefaultBoardToolPrefs('whiteboard'),
+  },
   eraserThickness: initialPrefs.eraserThickness,
   recentColors: initialRecentColors,
 
@@ -454,9 +527,24 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
     set({ statusMessage: null });
   },
 
-  updateToolSettings: (tool, patch) => {
+  getBrushSettingsForBoard: (boardType, tool) => {
     const s = get();
-    const current = tool === 'pen' ? s.penSettings : s.sketchSettings;
+    const bp = s.byBoardPrefs?.[boardType] ?? getDefaultBoardToolPrefs(boardType);
+    return tool === 'sketch' ? bp.sketchSettings : bp.penSettings;
+  },
+
+  updateToolSettings: (tool, patch, boardType) => {
+    const s = get();
+    const activeBoard: BoardType = boardType ?? 'chalkboard';
+    const currentBoardPrefs =
+      s.byBoardPrefs?.[activeBoard] ?? getDefaultBoardToolPrefs(activeBoard);
+    const current = boardType
+      ? tool === 'pen'
+        ? currentBoardPrefs.penSettings
+        : currentBoardPrefs.sketchSettings
+      : tool === 'pen'
+        ? s.penSettings
+        : s.sketchSettings;
     const next: ToolBrushSettings = {
       color:
         (patch.color !== undefined && normalizeHexColor(patch.color)) ||
@@ -479,16 +567,48 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
           : current.pressureSensitive,
     };
 
+    const nextBoardPrefs: BoardToolPreferences = {
+      penSettings: tool === 'pen' ? next : currentBoardPrefs.penSettings,
+      sketchSettings: tool === 'sketch' ? next : currentBoardPrefs.sketchSettings,
+    };
+    const nextByBoard: Record<BoardType, BoardToolPreferences> = {
+      chalkboard:
+        activeBoard === 'chalkboard'
+          ? nextBoardPrefs
+          : s.byBoardPrefs?.chalkboard ?? getDefaultBoardToolPrefs('chalkboard'),
+      whiteboard:
+        activeBoard === 'whiteboard'
+          ? nextBoardPrefs
+          : s.byBoardPrefs?.whiteboard ?? getDefaultBoardToolPrefs('whiteboard'),
+    };
+    const nextPen =
+      !boardType || boardType === 'chalkboard'
+        ? tool === 'pen'
+          ? next
+          : s.penSettings
+        : s.penSettings;
+    const nextSketch =
+      !boardType || boardType === 'chalkboard'
+        ? tool === 'sketch'
+          ? next
+          : s.sketchSettings
+        : s.sketchSettings;
+
     const nextPrefs: DrawingPreferences = {
-      penSettings: tool === 'pen' ? next : s.penSettings,
-      sketchSettings: tool === 'sketch' ? next : s.sketchSettings,
+      penSettings: nextPen,
+      sketchSettings: nextSketch,
       eraserThickness: s.eraserThickness,
+      byBoard: nextByBoard,
     };
     saveDrawPrefsToStorage(nextPrefs);
     if (patch.color !== undefined) {
       get().recordRecentColor(next.color);
     }
-    set(tool === 'pen' ? { penSettings: next } : { sketchSettings: next });
+    set({
+      penSettings: nextPen,
+      sketchSettings: nextSketch,
+      byBoardPrefs: nextByBoard,
+    });
   },
 
   setEraserThickness: (thickness) => {
@@ -499,6 +619,7 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
       penSettings: s.penSettings,
       sketchSettings: s.sketchSettings,
       eraserThickness: clamped,
+      byBoard: s.byBoardPrefs,
     });
     set({ eraserThickness: clamped });
   },
@@ -559,13 +680,14 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
     });
 
     const finalPts =
-      clampedPts.length > 24
+      !params.preservePoints && clampedPts.length > 24
         ? simplifyStrokePoints(clampedPts, params.tool === 'sketch' ? 0.008 : 0.005)
         : clampedPts;
 
+    const strokeId = makeUid('stroke');
     const zIndex = allocateTopLayerZ(s.strokes);
     const created: DrawingStroke = {
-      id: makeUid('stroke'),
+      id: strokeId,
       tool: params.tool,
       color,
       thickness,
@@ -575,6 +697,14 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
       pressureSensitive,
       zIndex,
       createdAt: Date.now(),
+      grainSeed:
+        typeof params.grainSeed === 'number' && Number.isFinite(params.grainSeed)
+          ? params.grainSeed
+          : hashStringToSeed(strokeId),
+      grainOffset:
+        typeof params.grainOffset === 'number' && Number.isFinite(params.grainOffset)
+          ? Math.max(0, params.grainOffset)
+          : 0,
     };
 
     const prevSnapshot = cloneStrokes(s.strokes);
@@ -878,6 +1008,10 @@ export const useDrawingsStore = create<DrawingsStoreState>((set, get) => ({
       metadataParsedOk: loaded.parsedOk,
       penSettings: prefs.penSettings,
       sketchSettings: prefs.sketchSettings,
+      byBoardPrefs: {
+        chalkboard: prefs.byBoard?.chalkboard ?? getDefaultBoardToolPrefs('chalkboard'),
+        whiteboard: prefs.byBoard?.whiteboard ?? getDefaultBoardToolPrefs('whiteboard'),
+      },
       eraserThickness: prefs.eraserThickness,
       recentColors: recents,
       past: [],
