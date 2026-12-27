@@ -55,6 +55,7 @@ import {
   LAYER_Z_MIN,
   LAYER_Z_SPAN,
   SELECTION_OVERLAY_RENDER_ORDER,
+  computeNextTopLayerSlot,
   makeLayerKey,
 } from '../../utils/layerOrder';
 import { useBoardLayerRanks } from '../../utils/useLayerRanks';
@@ -963,6 +964,10 @@ export function ArrowsLayer() {
 
   const { width, height, centerX, centerY } = getBoardDimensions(bounds);
   const overlayZ = LAYER_Z_MIN + LAYER_Z_SPAN + 0.014;
+  const nextArrowSlot = useMemo(
+    () => computeNextTopLayerSlot(totalCount, 'arrow'),
+    [totalCount]
+  );
 
   return (
     <group name="arrows-layer">
@@ -1096,12 +1101,13 @@ export function ArrowsLayer() {
 
       {/* Live ghost arrow preview (shares production single-coverage chalk/marker shader) */}
       {previewBuilt && (
-        <group position={[0, 0, overlayZ + 0.008]}>
+        <group position={[0, 0, nextArrowSlot.z]}>
           {previewBuilt.shaftGeom && (
             <mesh
               ref={previewShaftRef}
               geometry={previewBuilt.shaftGeom}
-              renderOrder={SELECTION_OVERLAY_RENDER_ORDER}
+              position={[0, 0, 0.001]}
+              renderOrder={nextArrowSlot.baseRenderOrder + 2}
               raycast={() => {}}
             />
           )}
@@ -1109,7 +1115,8 @@ export function ArrowsLayer() {
             <mesh
               ref={previewHeadFillRef}
               geometry={previewBuilt.headFillGeom}
-              renderOrder={SELECTION_OVERLAY_RENDER_ORDER + 1}
+              position={[0, 0, 0.001]}
+              renderOrder={nextArrowSlot.baseRenderOrder + 2}
               raycast={() => {}}
             />
           )}
@@ -1117,7 +1124,8 @@ export function ArrowsLayer() {
             <mesh
               ref={previewHeadStrokeRef}
               geometry={previewBuilt.headStrokeGeom}
-              renderOrder={SELECTION_OVERLAY_RENDER_ORDER + 1}
+              position={[0, 0, 0.001]}
+              renderOrder={nextArrowSlot.baseRenderOrder + 2}
               raycast={() => {}}
             />
           )}

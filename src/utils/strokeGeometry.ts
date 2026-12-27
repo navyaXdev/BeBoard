@@ -14,15 +14,26 @@ export const BOARD_DRAWING_PLANE = new THREE.Plane(
   -BOARD_FRONT_Z
 );
 
+const SCRATCH_DRAWING_PLANE = new THREE.Plane(
+  new THREE.Vector3(0, 0, 1),
+  -BOARD_FRONT_Z
+);
+
 /**
- * Intersects a Three.js world ray cleanly onto the physical board front plane (`z = BOARD_FRONT_Z`)
- * and returns `{ x, y }` world coordinates, or `null` if parallel or behind the camera.
+ * Intersects a Three.js world ray cleanly onto a board-parallel Z plane
+ * (defaulting to `BOARD_FRONT_Z`, or the active stroke's exact `layerSlot.z`
+ * so live drawing tracks the exact rendered ink plane with zero parallax shift).
  */
 export function intersectRayWithBoardPlane(
   ray: THREE.Ray,
-  scratchVec: THREE.Vector3 = new THREE.Vector3()
+  scratchVec: THREE.Vector3 = new THREE.Vector3(),
+  planeZ: number = BOARD_FRONT_Z
 ): StrokePoint | null {
-  const hit = ray.intersectPlane(BOARD_DRAWING_PLANE, scratchVec);
+  const plane =
+    planeZ === BOARD_FRONT_Z
+      ? BOARD_DRAWING_PLANE
+      : SCRATCH_DRAWING_PLANE.setComponents(0, 0, 1, -planeZ);
+  const hit = ray.intersectPlane(plane, scratchVec);
   if (!hit || !Number.isFinite(hit.x) || !Number.isFinite(hit.y)) {
     return null;
   }
@@ -60,11 +71,37 @@ export function normalizeStrokePressure(rawPressure: number | undefined): number
 export function shouldAppendStrokePoint(
   prev: StrokePoint | undefined,
   next: StrokePoint,
-  strokeThickness: number
+  strokeThickness: number,
+  prevPrev?: StrokePoint
 ): boolean {
   if (!prev) return true;
-  const minStep = Math.max(0.008, Math.min(0.042, strokeThickness * 0.24));
-  return Math.hypot(next.x - prev.x, next.y - prev.y) >= minStep;
+  const dist = Math.hypot(next.x - prev.x, next.y - prev.y);
+  // Base step scales naturally with brush thickness so slow circular scribbles never spam
+  // hundreds of redundant collinear points while keeping curves smooth and gap-free.
+  const baseStep = Math.max(0.016, Math.min(0.06, strokeThickness * 0.38));
+  if (!prevPrev) {
+    return dist >= baseStep;
+  }
+
+  const v1x = prev.x - prevPrev.x;
+  const v1y = prev.y - prevPrev.y;
+  const v2x = next.x - prev.x;
+  const v2y = next.y - prev.y;
+  const l1 = Math.hypot(v1x, v1y);
+  const l2 = Math.hypot(v2x, v2y);
+  if (l1 < 1e-6 || l2 < 1e-6) {
+    return dist >= baseStep;
+  }
+
+  // Cosine of turn angle: tighten step on sharp corners/curves, relax on straight runs.
+  const cosTurn = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (l1 * l2)));
+  const minStep =
+    cosTurn < 0.88
+      ? Math.max(0.012, baseStep * 0.62) // sharp corner or tight loop (> ~28 deg)
+      : cosTurn > 0.992
+        ? baseStep * 1.38 // nearly straight segment (< ~7 deg)
+        : baseStep;
+  return dist >= minStep;
 }
 
 function perpDist(pt: StrokePoint, a: StrokePoint, b: StrokePoint): number {
@@ -757,9 +794,23 @@ function deduplicateRibbonOverlaps(
   };
 
   const accepted: Tri2D[] = [];
-  const seenStamp = new Int32Array(triCount * 4 + 256);
+  let seenStamp = new Int32Array(Math.max(256, triCount * 4 + 256));
   let stamp = 0;
   let hadOverlap = false;
+  // Only engage dense-pile bounding for large multi-lap scribbles (> 300 tris);
+  // all normal strokes, sharp turns, hairpins, arrows, and shapes keep exact 0.000000 overlap.
+  const isDensePile = triCount > 300;
+  const maxAcceptedBudget = isDensePile
+    ? Math.max(256, Math.ceil(triCount * 3.0) + 128)
+    : Number.POSITIVE_INFINITY;
+  const maxPendingPerTri = isDensePile ? 10 : Number.POSITIVE_INFINITY;
+
+  const ensureStampSize = (idx: number) => {
+    if (idx < seenStamp.length) return;
+    const grown = new Int32Array(Math.max(seenStamp.length * 2, idx + 256));
+    grown.set(seenStamp);
+    seenStamp = grown;
+  };
 
   const readVert = (vi: number): ClippedVertex => ({
     x: positions[vi * 3],
@@ -778,6 +829,16 @@ function deduplicateRibbonOverlaps(
     );
     if (!baseTri) continue;
 
+    // Dense self-overlapping pile guard: keep geometry strictly watertight without
+    // letting repeated circular laps explode exponentially into 15,000+ sliver triangles.
+    if (accepted.length >= maxAcceptedBudget) {
+      const idxNew = accepted.length;
+      accepted.push(baseTri);
+      ensureStampSize(idxNew);
+      insertTri(idxNew, baseTri);
+      continue;
+    }
+
     // Gather candidate existing triangles from overlapping spatial hash cells
     stamp++;
     const x0 = Math.floor(baseTri.minX * invCell);
@@ -791,8 +852,9 @@ function deduplicateRibbonOverlaps(
         if (!bucket) continue;
         for (let b = 0; b < bucket.length; b++) {
           const exIdx = bucket[b];
-          if (exIdx < seenStamp.length && seenStamp[exIdx] === stamp) continue;
-          if (exIdx < seenStamp.length) seenStamp[exIdx] = stamp;
+          ensureStampSize(exIdx);
+          if (seenStamp[exIdx] === stamp) continue;
+          seenStamp[exIdx] = stamp;
           candidates.push(exIdx);
         }
       }
@@ -800,10 +862,15 @@ function deduplicateRibbonOverlaps(
 
     let pending: Tri2D[] = [baseTri];
     for (let c = 0; c < candidates.length && pending.length > 0; c++) {
+      if (pending.length >= maxPendingPerTri) break;
       const ex = accepted[candidates[c]];
       const nextPending: Tri2D[] = [];
       for (let p = 0; p < pending.length; p++) {
         const cur = pending[p];
+        if (nextPending.length >= maxPendingPerTri) {
+          nextPending.push(cur);
+          continue;
+        }
         const sub = subtractTriangle(cur, ex);
         if (sub.length !== 1 || sub[0] !== cur) {
           hadOverlap = true;
@@ -818,6 +885,7 @@ function deduplicateRibbonOverlaps(
     for (let p = 0; p < pending.length; p++) {
       const idxNew = accepted.length;
       accepted.push(pending[p]);
+      ensureStampSize(idxNew);
       insertTri(idxNew, pending[p]);
     }
   }
@@ -1060,9 +1128,13 @@ export function buildMaskedPolygonGeometry(
 
 /**
  * Single-coverage ribbon writer for pre-allocated live preview buffers.
- * Ensures live drawing matches committed strokes with zero dark seams at hairpins/turns
- * while staying fast via the O(N) spatial-hash clipper (only splits actual overlaps).
+ * Runs exact triangle overlap elimination on short/medium strokes (`<= 300` tris) so
+ * turns/hairpins stay seamless during drawing, and switches to the compact indexed
+ * ribbon fast path on dense multi-lap active scribbles to maintain 60 FPS pointer tracking.
+ * On pointer-up, `buildStaticStrokeGeometry` performs the bounded single-coverage pass once.
  */
+const MAX_LIVE_DEDUP_INDICES = 900;
+
 export function writeSingleCoverageRibbonToBuffers(
   rawPoints: ReadonlyArray<StrokePoint>,
   strokeThickness: number,
@@ -1079,7 +1151,12 @@ export function writeSingleCoverageRibbonToBuffers(
     outIndex,
     options
   );
-  if (baseRes.indexCount === 0 || !options.outStrokeCoord || !options.outStrokeMeta) {
+  if (
+    baseRes.indexCount === 0 ||
+    baseRes.indexCount > MAX_LIVE_DEDUP_INDICES ||
+    !options.outStrokeCoord ||
+    !options.outStrokeMeta
+  ) {
     return baseRes;
   }
 
@@ -1378,7 +1455,8 @@ export function createDrawingStrokeSession(): DrawingStrokeSession {
       if (points.length >= MAX_POINTS_PER_STROKE) return false;
       const clamped = clampPointToBoardBounds(p.x, p.y, p.bounds, p.strokeThickness);
       const last = points[points.length - 1];
-      if (!shouldAppendStrokePoint(last, clamped, p.strokeThickness)) {
+      const prevPrev = points.length >= 2 ? points[points.length - 2] : undefined;
+      if (!shouldAppendStrokePoint(last, clamped, p.strokeThickness, prevPrev)) {
         return false;
       }
       const normP = normalizeStrokePressure(p.pressure);

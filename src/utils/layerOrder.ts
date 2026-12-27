@@ -113,6 +113,19 @@ export function layerSlot(
 }
 
 /**
+ * Computes the exact physical slot (`z` and `baseRenderOrder`) that a brand-new item
+ * added via `allocateTopLayerZ()` will occupy once committed on top of `existingCount` items.
+ * Used by live drawing/arrow previews so preview and finalized meshes share identical depth.
+ */
+export function computeNextTopLayerSlot(
+  existingCount: number,
+  kind: LayerItemKind
+): LayerSlot {
+  const safeExisting = Math.max(0, Math.floor(existingCount));
+  return layerSlot(safeExisting, kind, safeExisting + 1);
+}
+
+/**
  * Returns the upper Z surface of an item at `itemZ` so ropes and crossed-item clearances
  * arch cleanly above curled notes, photos, document stacks, and flat text/shape items.
  */

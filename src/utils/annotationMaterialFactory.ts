@@ -180,19 +180,24 @@ ${GLSL_NOISE_HELPERS}
     coreCoverage *= mix(1.0, 0.72 + 0.28 * voidMask, closeFade * (0.28 + edgeDry * 0.45));
     float coreAlpha = coreMask * coreCoverage * densityMod;
 
-    // Crisp, tight non-glow chalk dust halo strictly outside core boundary
+    // Sparse, powdery chalk dust halo strictly outside core boundary.
+    // Steeper radial falloff & sparser specks prevent repeated overlapping laps from
+    // stacking into a swollen solid white tube while preserving single-stroke dust.
     float hazeOn = step(0.001, uHazePadRatio) * step(0.001, uHazeOpacity);
     float hazeOuter = max(1.001, 1.0 + uHazePadRatio);
-    float hazeBand = 1.0 - smoothstep(0.90, hazeOuter, absAcross);
-    float outsideBias = smoothstep(0.76, 1.02, absAcross);
-    float dustN = rotatedFbm3(worldP + vec2(41.2, 13.7), max(0.022, uGrainWavelength * 1.25), fw);
-    float dustSpeck = smoothstep(0.36, 0.80, dustN);
-    float hazeAlpha = hazeOn * hazeBand * outsideBias * dustSpeck * uHazeOpacity * (0.72 + 0.28 * densityN);
+    float hazeBand = 1.0 - smoothstep(0.88, hazeOuter, absAcross);
+    float hazeFalloff = hazeBand * hazeBand;
+    float outsideBias = smoothstep(0.78, 1.02, absAcross);
+    float dustN = rotatedFbm3(worldP + vec2(41.2, 13.7), max(0.020, uGrainWavelength * 1.15), fw);
+    float dustSpeck = smoothstep(0.46, 0.88, dustN);
+    float hazeAlpha = hazeOn * hazeFalloff * outsideBias * dustSpeck * uHazeOpacity * (0.68 + 0.32 * densityN);
 
     float finalAlpha = clamp(max(coreAlpha, hazeAlpha) * strokeOpacity, 0.0, 1.0);
 
-    // Subtle dry mineral tonal shift (no neon, no glow)
-    vec3 chalkColor = uColor * (0.94 + 0.08 * clumpN);
+    // Rich grain-anchored dry mineral shading keeps heavily overlapped chalk textured
+    // and layered instead of flattening into a dead solid white blob (no neon/glow).
+    float texShade = clumpN * 0.44 + tooth * 0.56;
+    vec3 chalkColor = uColor * (0.85 + 0.18 * texShade);
     gl_FragColor = vec4(chalkColor, finalAlpha);
     #include <colorspace_fragment>
   }

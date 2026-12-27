@@ -27,6 +27,7 @@ import {
   LAYER_Z_SPAN,
   SELECTION_OVERLAY_RENDER_ORDER,
   clearOtherLayerSelections,
+  computeNextTopLayerSlot,
   layerSlot,
   makeLayerKey,
 } from '../../utils/layerOrder';
@@ -325,6 +326,13 @@ export function DrawingsLayer() {
     [strokes]
   );
   const { ranksByKey, totalCount } = useBoardLayerRanks();
+  // Exact slot (z + renderOrder) the next newly committed stroke will occupy on the board
+  const nextStrokeSlot = useMemo(
+    () => computeNextTopLayerSlot(totalCount, 'annotation'),
+    [totalCount]
+  );
+  const activeStrokeZRef = useRef<number>(nextStrokeSlot.z);
+  const pendingCommitIdRef = useRef<string | null>(null);
 
   // Pre-allocated live stroke ribbon buffer including `aStrokeCoord` & `aStrokeMeta`
   // (zero allocations during pointermove!)
@@ -489,9 +497,24 @@ export function DrawingsLayer() {
     liveBuffers.metaAttr.needsUpdate = true;
     liveBuffers.idxAttr.needsUpdate = true;
     liveBuffers.geom.setDrawRange(0, indexCount);
-    liveBuffers.geom.computeBoundingSphere();
     if (mesh) mesh.visible = indexCount > 0;
   }, [liveBuffers]);
+
+  const clearLivePreviewBuffer = useCallback(() => {
+    liveBuffers.geom.setDrawRange(0, 0);
+    if (liveMeshRef.current) liveMeshRef.current.visible = false;
+  }, [liveBuffers]);
+
+  // Clear live preview synchronously AFTER React mounts the committed stroke mesh
+  // at the exact same z/renderOrder/seed so there is zero 1-frame blank flicker at pointer-up.
+  useLayoutEffect(() => {
+    const pendingId = pendingCommitIdRef.current;
+    if (!pendingId) return;
+    if (strokes.some((st) => st.id === pendingId)) {
+      pendingCommitIdRef.current = null;
+      clearLivePreviewBuffer();
+    }
+  }, [strokes, clearLivePreviewBuffer]);
 
   const cancelActiveDrawing = useCallback(() => {
     let didCancel = false;
@@ -503,11 +526,11 @@ export function DrawingsLayer() {
       endEraseGesture();
       didCancel = true;
     }
-    liveBuffers.geom.setDrawRange(0, 0);
-    if (liveMeshRef.current) liveMeshRef.current.visible = false;
+    pendingCommitIdRef.current = null;
+    clearLivePreviewBuffer();
     setDrawingActive(false);
     return didCancel;
-  }, [liveBuffers, endEraseGesture, setDrawingActive]);
+  }, [clearLivePreviewBuffer, endEraseGesture, setDrawingActive]);
 
   // Cancel incomplete strokes when switching tools, closing Draw panel, or viewer opens
   useEffect(() => {
@@ -534,13 +557,13 @@ export function DrawingsLayer() {
   }, [cancelActiveDrawing]);
 
   const raycastClientToBoard = useCallback(
-    (clientX: number, clientY: number): StrokePoint | null => {
+    (clientX: number, clientY: number, planeZ?: number): StrokePoint | null => {
       const rect = gl.domElement.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return null;
       ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
       ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(ndc, camera);
-      return intersectRayWithBoardPlane(raycaster.ray, scratchVec);
+      return intersectRayWithBoardPlane(raycaster.ray, scratchVec, planeZ);
     },
     [gl, camera, raycaster, ndc, scratchVec]
   );
@@ -558,7 +581,7 @@ export function DrawingsLayer() {
     const onWindowPointerMove = (e: PointerEvent) => {
       const activeStrokePtr = strokeSessionRef.current.getActivePointerId();
       if (activeStrokePtr !== null && e.pointerId === activeStrokePtr) {
-        const hit = raycastClientToBoard(e.clientX, e.clientY);
+        const hit = raycastClientToBoard(e.clientX, e.clientY, activeStrokeZRef.current);
         if (!hit) return;
         const currentBoard = useBoardStore.getState().boardType;
         const s = useDrawingsStore.getState();
@@ -607,7 +630,7 @@ export function DrawingsLayer() {
     const onWindowPointerUp = (e: PointerEvent) => {
       const activeStrokePtr = strokeSessionRef.current.getActivePointerId();
       if (activeStrokePtr !== null && e.pointerId === activeStrokePtr) {
-        const hit = raycastClientToBoard(e.clientX, e.clientY);
+        const hit = raycastClientToBoard(e.clientX, e.clientY, activeStrokeZRef.current);
         const currentBoard = useBoardStore.getState().boardType;
         const s = useDrawingsStore.getState();
         const tool = s.interactionMode === 'sketch' ? 'sketch' : 'pen';
@@ -624,14 +647,13 @@ export function DrawingsLayer() {
           : strokeSessionRef.current.getPoints().slice();
         const seedToCommit = previewSeedRef.current;
         strokeSessionRef.current.cancel();
-        liveBuffers.geom.setDrawRange(0, 0);
-        if (liveMeshRef.current) liveMeshRef.current.visible = false;
         setDrawingActive(false);
 
         if (pts && pts.length > 0) {
           // Carry exact live preview seed + grainOffset=0 + board brush settings so there is
           // zero visual jump at pointer-up when switching from live buffer to committed mesh.
-          commitStroke({
+          // Live buffer stays visible until CommittedStrokeMesh mounts (useLayoutEffect clears it).
+          const committed = commitStroke({
             tool,
             points: pts,
             bounds: useBoardStore.getState().bounds,
@@ -644,6 +666,15 @@ export function DrawingsLayer() {
             grainOffset: 0,
             preservePoints: true,
           });
+          if (committed) {
+            pendingCommitIdRef.current = committed.id;
+          } else {
+            pendingCommitIdRef.current = null;
+            clearLivePreviewBuffer();
+          }
+        } else {
+          pendingCommitIdRef.current = null;
+          clearLivePreviewBuffer();
         }
         return;
       }
@@ -699,7 +730,7 @@ export function DrawingsLayer() {
     draggingStrokeId,
     raycastClientToBoard,
     refreshLiveGeometry,
-    liveBuffers,
+    clearLivePreviewBuffer,
     setDrawingActive,
     commitStroke,
     applyEraseSegment,
@@ -747,8 +778,9 @@ export function DrawingsLayer() {
     clearOtherLayerSelections('annotation');
     useRopesStore.getState().selectRope(null);
 
+    const targetZ = interactionMode === 'eraser' ? undefined : nextStrokeSlot.z;
     const hit =
-      raycastClientToBoard(e.clientX, e.clientY) ?? { x: e.point.x, y: e.point.y };
+      raycastClientToBoard(e.clientX, e.clientY, targetZ) ?? { x: e.point.x, y: e.point.y };
     const currentBounds = useBoardStore.getState().bounds;
 
     if (interactionMode === 'eraser') {
@@ -763,6 +795,14 @@ export function DrawingsLayer() {
         eraserCursorRef.current.visible = true;
       }
       return;
+    }
+
+    // Lock live preview plane, depth & renderOrder to exact target board-space slot
+    activeStrokeZRef.current = nextStrokeSlot.z;
+    pendingCommitIdRef.current = null;
+    if (liveMeshRef.current) {
+      liveMeshRef.current.position.z = nextStrokeSlot.z;
+      liveMeshRef.current.renderOrder = nextStrokeSlot.baseRenderOrder;
     }
 
     const currentBoard = useBoardStore.getState().boardType;
@@ -835,13 +875,13 @@ export function DrawingsLayer() {
         );
       })}
 
-      {/* Live pre-allocated freehand ribbon preview using the SAME board material shader */}
+      {/* Live pre-allocated freehand ribbon directly on the exact committed board-space plane */}
       <mesh
         ref={liveMeshRef}
         visible={false}
-        position={[0, 0, overlayZ - 0.004]}
+        position={[0, 0, nextStrokeSlot.z]}
         geometry={liveBuffers.geom}
-        renderOrder={SELECTION_OVERLAY_RENDER_ORDER - 6}
+        renderOrder={nextStrokeSlot.baseRenderOrder}
         frustumCulled={false}
         raycast={NOOP_RAYCAST}
       />
