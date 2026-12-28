@@ -474,7 +474,7 @@ export function LayersPanel() {
               aria-hidden="true"
               className="pointer-events-none absolute left-1/2 -top-2 z-10 -translate-x-1/2"
             >
-              <div className="h-3.5 w-3.5 rounded-full border border-[#5A1B15] bg-[radial-gradient(circle_at_35%_30%,#C95448_0%,#8E2F25_58%,#521610_100%)] shadow-[0_3px_4px_rgba(0,0,0,0.65)]" />
+              <div className="h-3.5 w-3.5 rounded-full border border-[var(--hud-red-border)] bg-[radial-gradient(circle_at_35%_30%,#C95448_0%,#8E2F25_58%,#521610_100%)] shadow-[0_3px_4px_rgba(0,0,0,0.65)]" />
             </div>
 
             <button
@@ -487,7 +487,7 @@ export function LayersPanel() {
               title="Open Layers panel (L)"
               aria-label="Open Layers panel (L)"
               aria-expanded={isOpen}
-              className="hud-paper-sheet hud-paper-curl pointer-events-auto relative flex items-center gap-2 rounded-[3px] px-4 pt-3.5 pb-2.5 text-left transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-0.5 focus-visible:outline-2 focus-visible:outline-[#2B2118] focus-visible:outline-offset-2"
+              className="hud-paper-sheet hud-paper-curl pointer-events-auto relative flex items-center gap-2 rounded-[3px] px-4 pt-3.5 pb-2.5 text-left transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-0.5 focus-visible:outline-2 focus-visible:outline-[var(--hud-focus-ring)] focus-visible:outline-offset-2"
             >
               <span aria-hidden="true" className="hud-brass-rivet absolute left-1.5 top-1.5" />
               <span aria-hidden="true" className="hud-brass-rivet absolute right-1.5 top-1.5" />
@@ -521,7 +521,7 @@ export function LayersPanel() {
             className="hud-brass-label absolute left-1/2 -top-2 z-20 flex h-5 w-24 -translate-x-1/2 items-center justify-between rounded-[2px] px-2"
           >
             <span className="hud-brass-rivet" />
-            <span className="font-hud-heading text-xs leading-none tracking-[0.12em] text-[#2B2118]">
+            <span className="font-hud-heading text-xs leading-none tracking-[0.12em] text-[var(--hud-ink)]">
               LAYERS
             </span>
             <span className="hud-brass-rivet" />
@@ -530,12 +530,12 @@ export function LayersPanel() {
           {/* Inner aged manila paper sheet */}
           <div className="hud-paper-sheet hud-paper-curl flex max-h-[calc(100vh-236px)] md:max-h-[calc(100vh-116px)] flex-col rounded-[2px] p-3.5">
             {/* Header */}
-            <div className="flex items-start justify-between gap-2 border-b border-[#7E6544]/60 pb-2.5">
+            <div className="flex items-start justify-between gap-2 border-b border-[var(--hud-paper-border)]/60 pb-2.5">
               <div>
-                <h2 className="font-hud-heading text-base leading-tight text-[#2B2118]">
+                <h2 className="font-hud-heading text-base leading-tight text-[var(--hud-ink)]">
                   Layer Stack
                 </h2>
-                <p className="mt-0.5 font-hud-data text-xs font-bold text-[#574433]">
+                <p className="mt-0.5 font-hud-data text-xs font-bold text-[var(--hud-ink-soft)]">
                   {rows.length} {rows.length === 1 ? 'item' : 'items'} · Front at top
                 </p>
               </div>
@@ -560,11 +560,11 @@ export function LayersPanel() {
               className="relative mt-2.5 min-h-[120px] flex-1 overflow-y-auto pr-0.5"
             >
               {rows.length === 0 ? (
-                <div className="flex h-full min-h-[112px] flex-col items-center justify-center rounded-[3px] border border-dashed border-[#7E6544]/60 px-3 py-4 text-center">
-                  <p className="font-hud-data text-sm font-bold text-[#2B2118]">
+                <div className="flex h-full min-h-[112px] flex-col items-center justify-center rounded-[3px] border border-dashed border-[var(--hud-paper-border)]/60 px-3 py-4 text-center">
+                  <p className="font-hud-data text-sm font-bold text-[var(--hud-ink)]">
                     No items on board
                   </p>
-                  <p className="mt-1 font-hud-data text-xs text-[#574433]">
+                  <p className="mt-1 font-hud-data text-xs text-[var(--hud-ink-soft)]">
                     Add a note, photo, PDF, or double-click the board to write text.
                   </p>
                 </div>
@@ -582,9 +582,9 @@ export function LayersPanel() {
                       }}
                       className="pointer-events-none absolute left-0 right-0 z-20 flex items-center"
                     >
-                      <span className="h-2 w-2 rounded-full bg-[#8E2F25]" />
-                      <span className="h-[2px] flex-1 bg-[#8E2F25]" />
-                      <span className="h-2 w-2 rounded-full bg-[#8E2F25]" />
+                      <span className="h-2 w-2 rounded-full bg-[var(--hud-red)]" />
+                      <span className="h-[2px] flex-1 bg-[var(--hud-red)]" />
+                      <span className="h-2 w-2 rounded-full bg-[var(--hud-red)]" />
                     </div>
                   )}
 
@@ -639,10 +639,10 @@ export function LayersPanel() {
                             }}
                             onKeyDown={(e) => handleRowKeyDown(e, row)}
                             className={[
-                              'group flex h-full cursor-pointer select-none items-center gap-1.5 rounded-[3px] border px-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-[#2B2118] focus-visible:outline-offset-[-1px]',
+                              'group flex h-full cursor-pointer select-none items-center gap-1.5 rounded-[3px] border px-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-[var(--hud-focus-ring)] focus-visible:outline-offset-[-1px]',
                               isRowSelected
-                                ? 'border-[#2B2118] bg-[#2B2118] text-[#EADBB8]'
-                                : 'border-[#7E6544]/55 bg-[#EADBB8]/85 text-[#2B2118] hover:bg-[#F3E7C8]',
+                                ? 'border-[var(--hud-ink)] bg-[var(--hud-active-bg)] text-[var(--hud-active-fg)]'
+                                : 'border-[var(--hud-paper-border)]/55 bg-[var(--hud-key-bg)]/85 text-[var(--hud-ink)] hover:bg-[var(--hud-key-hover)]',
                               isDraggingThis ? 'opacity-50' : '',
                             ].join(' ')}
                           >
@@ -661,7 +661,7 @@ export function LayersPanel() {
                             {row.accentColor && (
                               <span
                                 style={{ backgroundColor: row.accentColor }}
-                                className="h-2 w-2 rounded-full border border-[#2B2118]/50"
+                                className="h-2 w-2 rounded-full border border-[var(--hud-ink)]/50"
                               />
                             )}
                           </span>
@@ -673,7 +673,7 @@ export function LayersPanel() {
                             <div
                               className={[
                                 'truncate font-hud-data text-[11px] font-semibold',
-                                isRowSelected ? 'text-[#D8C49A]' : 'text-[#574433]',
+                                isRowSelected ? 'text-[var(--hud-active-fg)]' : 'text-[var(--hud-ink-soft)]',
                               ].join(' ')}
                             >
                               {row.subtitle}
@@ -695,8 +695,8 @@ export function LayersPanel() {
                               className={[
                                 'flex h-6 w-6 items-center justify-center rounded-[2px] border disabled:opacity-35',
                                 isRowSelected
-                                  ? 'border-[#EADBB8]/45 bg-[#3A2D22] text-[#EADBB8] hover:bg-[#4B3B2D]'
-                                  : 'border-[#2B2118]/55 bg-[#F2E6C8] text-[#2B2118] hover:bg-[#FAF1DA]',
+                                  ? 'border-[var(--hud-paper-border)]/45 bg-[var(--hud-active-bg)] text-[var(--hud-active-fg)] hover:bg-[var(--hud-active-bg)]'
+                                  : 'border-[var(--hud-ink)]/55 bg-[var(--hud-key-hover)] text-[var(--hud-ink)] hover:bg-[var(--hud-input-bg)]',
                               ].join(' ')}
                             >
                               <ArrowUp className="h-3 w-3" />
@@ -711,8 +711,8 @@ export function LayersPanel() {
                               className={[
                                 'flex h-6 w-6 items-center justify-center rounded-[2px] border disabled:opacity-35',
                                 isRowSelected
-                                  ? 'border-[#EADBB8]/45 bg-[#3A2D22] text-[#EADBB8] hover:bg-[#4B3B2D]'
-                                  : 'border-[#2B2118]/55 bg-[#F2E6C8] text-[#2B2118] hover:bg-[#FAF1DA]',
+                                  ? 'border-[var(--hud-paper-border)]/45 bg-[var(--hud-active-bg)] text-[var(--hud-active-fg)] hover:bg-[var(--hud-active-bg)]'
+                                  : 'border-[var(--hud-ink)]/55 bg-[var(--hud-key-hover)] text-[var(--hud-ink)] hover:bg-[var(--hud-input-bg)]',
                               ].join(' ')}
                             >
                               <ArrowDown className="h-3 w-3" />
@@ -728,7 +728,7 @@ export function LayersPanel() {
             </div>
 
             {/* Sticky Footer Controls */}
-            <div className="mt-2.5 flex flex-col gap-2 border-t border-[#7E6544]/60 pt-2.5">
+            <div className="mt-2.5 flex flex-col gap-2 border-t border-[var(--hud-paper-border)]/60 pt-2.5">
               <div className="flex items-center justify-between gap-1">
                 <div role="group" aria-label="Layer order actions" className="flex items-center gap-1">
                   <button
@@ -815,7 +815,7 @@ export function LayersPanel() {
                 </div>
               </div>
 
-              <p className="font-hud-data text-[11px] font-semibold text-[#574433]">
+              <p className="font-hud-data text-[11px] font-semibold text-[var(--hud-ink-soft)]">
                 Drag rows or press Alt+Up/Down to reorder · Press L to toggle
               </p>
             </div>

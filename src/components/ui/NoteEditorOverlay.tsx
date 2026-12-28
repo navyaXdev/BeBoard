@@ -1412,7 +1412,7 @@ export function NoteEditorOverlay() {
             left: `${Math.max(12, Math.min(viewportBox.width - 220, tooltip.anchorRect.left))}px`,
             top: `${Math.max(8, tooltip.anchorRect.top - 32)}px`,
           }}
-          className="pointer-events-none fixed z-50 whitespace-nowrap rounded-[3px] border border-[#5B4735] bg-[#2B2118] px-2 py-1 font-hud-data text-xs font-semibold text-[#EADBB8] shadow-[0_4px_10px_rgba(0,0,0,0.55)]"
+          className="pointer-events-none fixed z-50 whitespace-nowrap rounded-[3px] border border-[var(--hud-paper-border)] bg-[var(--hud-active-bg)] px-2 py-1 font-hud-data text-xs font-semibold text-[var(--hud-active-fg)] shadow-[0_4px_10px_rgba(0,0,0,0.55)]"
         >
           {tooltip.text}
         </div>
@@ -1470,7 +1470,7 @@ export function NoteEditorOverlay() {
                     pickerOpenRef.current = false;
                   }, 120);
                 }}
-                className="h-9 w-10 shrink-0 cursor-pointer rounded-[2px] border border-[var(--hud-ink)] bg-[#EADBB8] p-0.5"
+                className="h-9 w-10 shrink-0 cursor-pointer rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] p-0.5"
               />
 
               <input
@@ -1491,7 +1491,7 @@ export function NoteEditorOverlay() {
                     validateHexInput(false);
                   }
                 }}
-                className="min-w-0 flex-1 rounded-[2px] border border-[var(--hud-ink)]/60 bg-[#EFE3C7] px-2 py-1.5 font-hud-data text-sm font-bold uppercase text-[var(--hud-ink)] focus:border-[var(--hud-ink)] focus:outline-none"
+                className="min-w-0 flex-1 rounded-[2px] border border-[var(--hud-ink)]/60 bg-[var(--hud-input-bg)] px-2 py-1.5 font-hud-data text-sm font-bold uppercase text-[var(--hud-ink)] focus:border-[var(--hud-ink)] focus:outline-none"
               />
 
               <button
@@ -1506,7 +1506,7 @@ export function NoteEditorOverlay() {
             </div>
 
             {hexError && (
-              <p role="alert" className="font-hud-data text-xs font-bold text-[#8E2F25]">
+              <p role="alert" className="font-hud-data text-xs font-bold text-[var(--hud-red)]">
                 {hexError}
               </p>
             )}
@@ -1539,8 +1539,8 @@ export function NoteEditorOverlay() {
                         className={[
                           'h-6 w-6 rounded-full border transition-transform',
                           active
-                            ? 'scale-110 border-2 border-[#2B2118] ring-2 ring-[#2B2118] ring-offset-1 ring-offset-[#D8C49A]'
-                            : 'border-[#2B2118]/55 hover:scale-105',
+                            ? 'scale-110 border-2 border-[var(--hud-ink)] ring-2 ring-[var(--hud-focus-ring)] ring-offset-1 ring-offset-[var(--hud-paper)]'
+                            : 'border-[var(--hud-ink)]/55 hover:scale-105',
                         ].join(' ')}
                       />
                     );
@@ -1815,8 +1815,8 @@ export function NoteEditorOverlay() {
                     className={[
                       'h-[22px] w-[22px] rounded-full border transition-transform',
                       active
-                        ? 'scale-110 border-2 border-[#2B2118] ring-2 ring-[#2B2118] ring-offset-1 ring-offset-[#D8C49A]'
-                        : 'border-[#2B2118]/55 hover:scale-105',
+                        ? 'scale-110 border-2 border-[var(--hud-ink)] ring-2 ring-[var(--hud-focus-ring)] ring-offset-1 ring-offset-[var(--hud-paper)]'
+                        : 'border-[var(--hud-ink)]/55 hover:scale-105',
                     ].join(' ')}
                   />
                 );
@@ -1879,8 +1879,8 @@ export function NoteEditorOverlay() {
                 className={[
                   'relative flex h-[22px] w-[22px] items-center justify-center rounded-full border transition-transform',
                   isSingleCustomActive || isColorPopoverOpen
-                    ? 'scale-110 border-2 border-[#2B2118] ring-2 ring-[#2B2118] ring-offset-1 ring-offset-[#D8C49A]'
-                    : 'border-[#2B2118]/65 hover:scale-105',
+                    ? 'scale-110 border-2 border-[var(--hud-ink)] ring-2 ring-[var(--hud-focus-ring)] ring-offset-1 ring-offset-[var(--hud-paper)]'
+                    : 'border-[var(--hud-ink)]/65 hover:scale-105',
                 ].join(' ')}
               >
                 <Pipette
@@ -1890,7 +1890,7 @@ export function NoteEditorOverlay() {
                     selColorState.color &&
                     getContrastRatio('#FFFFFF', selColorState.color) > 3
                       ? 'text-white'
-                      : 'text-[#2B2118] drop-shadow-[0_0_2px_rgba(255,255,255,0.85)]',
+                      : 'text-[var(--hud-ink)] drop-shadow-[0_0_2px_rgba(255,255,255,0.85)]',
                   ].join(' ')}
                 />
               </button>
@@ -1899,7 +1899,7 @@ export function NoteEditorOverlay() {
                 <span
                   role="status"
                   aria-label="Selection contains mixed text colours"
-                  className="rounded-[2px] border border-[#2B2118]/60 bg-[#EADBB8] px-1.5 py-0.5 font-hud-data text-xs font-bold leading-none text-[#2B2118]"
+                  className="rounded-[2px] border border-[var(--hud-ink)]/60 bg-[var(--hud-key-bg)] px-1.5 py-0.5 font-hud-data text-xs font-bold leading-none text-[var(--hud-ink)]"
                 >
                   mixed
                 </span>
@@ -1939,7 +1939,7 @@ export function NoteEditorOverlay() {
                 <span
                   role="status"
                   aria-label={`Low contrast warning (${minContrast.toFixed(1)}:1)`}
-                  className="ml-0.5 inline-flex items-center gap-1 rounded-[2px] border border-[#8E2F25]/70 bg-[#8E2F25]/12 px-1.5 py-0.5 font-hud-data text-xs font-bold leading-none text-[#8E2F25]"
+                  className="ml-0.5 inline-flex items-center gap-1 rounded-[2px] border border-[var(--hud-red)]/70 bg-[var(--hud-red)]/12 px-1.5 py-0.5 font-hud-data text-xs font-bold leading-none text-[var(--hud-red)]"
                 >
                   <AlertTriangle className="h-3 w-3 shrink-0" />
                   <span>Low contrast</span>
@@ -1977,11 +1977,11 @@ export function NoteEditorOverlay() {
                   aria-label="Delete note"
                   className="hud-key flex h-[28px] w-[28px] items-center justify-center rounded-[2px]"
                 >
-                  <Trash2 className="h-3.5 w-3.5 text-[#8E2F25]" />
+                  <Trash2 className="h-3.5 w-3.5 text-[var(--hud-red)]" />
                 </button>
               ) : (
-                <div className="flex items-center gap-1 rounded-[2px] border border-[#8E2F25] bg-[#EADBB8] px-1.5 py-0.5">
-                  <span className="font-hud-data text-xs font-bold text-[#8E2F25]">
+                <div className="flex items-center gap-1 rounded-[2px] border border-[var(--hud-red)] bg-[var(--hud-key-bg)] px-1.5 py-0.5">
+                  <span className="font-hud-data text-xs font-bold text-[var(--hud-red)]">
                     Delete?
                   </span>
                   <button
@@ -1989,7 +1989,7 @@ export function NoteEditorOverlay() {
                     onMouseDown={keepSelectionOnMouseDown}
                     onClick={() => deleteNote(note.id)}
                     aria-label="Confirm delete note"
-                    className="rounded-[2px] bg-[#8E2F25] px-1.5 py-0.5 font-hud-data text-xs font-bold text-[#EADBB8]"
+                    className="rounded-[2px] bg-[var(--hud-red)] px-1.5 py-0.5 font-hud-data text-xs font-bold text-[var(--hud-red-fg)]"
                   >
                     Yes
                   </button>
@@ -1998,7 +1998,7 @@ export function NoteEditorOverlay() {
                     onMouseDown={keepSelectionOnMouseDown}
                     onClick={() => setConfirmDelete(false)}
                     aria-label="Cancel delete note"
-                    className="rounded-[2px] border border-[#2B2118] px-1.5 py-0.5 font-hud-data text-xs font-bold text-[#2B2118]"
+                    className="rounded-[2px] border border-[var(--hud-ink)] px-1.5 py-0.5 font-hud-data text-xs font-bold text-[var(--hud-ink)]"
                   >
                     No
                   </button>
@@ -2037,13 +2037,13 @@ export function NoteEditorOverlay() {
                       onBlur={hideTip}
                       onClick={() => setConfirmDeleteDone(true)}
                       aria-label="Delete done"
-                      className="hud-key min-h-[26px] rounded-[2px] px-1.5 font-hud-data text-xs font-bold leading-none text-[#8E2F25]"
+                      className="hud-key min-h-[26px] rounded-[2px] px-1.5 font-hud-data text-xs font-bold leading-none text-[var(--hud-red)]"
                     >
                       Delete done
                     </button>
                   ) : (
-                    <div className="flex items-center gap-1 rounded-[2px] border border-[#8E2F25] bg-[#EADBB8] px-1.5 py-0.5">
-                      <span className="font-hud-data text-xs font-bold text-[#8E2F25]">
+                    <div className="flex items-center gap-1 rounded-[2px] border border-[var(--hud-red)] bg-[var(--hud-key-bg)] px-1.5 py-0.5">
+                      <span className="font-hud-data text-xs font-bold text-[var(--hud-red)]">
                         Delete done?
                       </span>
                       <button
@@ -2051,7 +2051,7 @@ export function NoteEditorOverlay() {
                         onMouseDown={keepSelectionOnMouseDown}
                         onClick={handleConfirmDeleteDone}
                         aria-label="Confirm delete done lines"
-                        className="rounded-[2px] bg-[#8E2F25] px-1.5 py-0.5 font-hud-data text-xs font-bold text-[#EADBB8]"
+                        className="rounded-[2px] bg-[var(--hud-red)] px-1.5 py-0.5 font-hud-data text-xs font-bold text-[var(--hud-red-fg)]"
                       >
                         Yes
                       </button>
@@ -2060,7 +2060,7 @@ export function NoteEditorOverlay() {
                         onMouseDown={keepSelectionOnMouseDown}
                         onClick={() => setConfirmDeleteDone(false)}
                         aria-label="Cancel delete done lines"
-                        className="rounded-[2px] border border-[#2B2118] px-1.5 py-0.5 font-hud-data text-xs font-bold text-[#2B2118]"
+                        className="rounded-[2px] border border-[var(--hud-ink)] px-1.5 py-0.5 font-hud-data text-xs font-bold text-[var(--hud-ink)]"
                       >
                         No
                       </button>
@@ -2131,7 +2131,7 @@ export function NoteEditorOverlay() {
                   top: `${badgeTopPx}px`,
                   fontSize: `${badgeFontSizePx}px`,
                 }}
-                className="pointer-events-none absolute rounded-[3px] border border-[#2B2118]/45 bg-white/55 px-1.5 py-0.5 font-hud-data font-bold leading-none text-[#2B2118]"
+                className="pointer-events-none absolute rounded-[3px] border border-[var(--hud-ink)]/45 bg-white/55 px-1.5 py-0.5 font-hud-data font-bold leading-none text-[var(--hud-ink)]"
               >
                 {progress.done}/{progress.total}
               </div>
@@ -2238,7 +2238,7 @@ export function NoteEditorOverlay() {
                             handleToggleGutterCheck(i, false);
                           }
                         }}
-                        className="pointer-events-auto absolute left-0 flex cursor-pointer items-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#2B2118]"
+                        className="pointer-events-auto absolute left-0 flex cursor-pointer items-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--hud-focus-ring)]"
                       >
                         <span
                           style={{
@@ -2469,7 +2469,7 @@ export function NoteEditorOverlay() {
               <span className="relative font-hud-data text-xs font-bold uppercase tracking-wider text-[var(--hud-ink-soft)]">
                 Board preview
               </span>
-              <div className="relative flex h-[168px] w-[168px] items-center justify-center rounded-[2px] border border-[#2B2118]/25 bg-[#12261C]/90 p-1">
+              <div className="relative flex h-[168px] w-[168px] items-center justify-center rounded-[2px] border border-[var(--hud-ink)]/25 bg-[#12261C]/90 p-1">
                 <canvas
                   ref={previewCanvasRef}
                   width={512}
@@ -2545,7 +2545,7 @@ export function NoteEditorOverlay() {
             {textLayout.reduced && (
               <span
                 role="status"
-                className="rounded-[2px] border border-[#8E2F25]/65 bg-[#8E2F25]/12 px-1.5 py-0.5 font-hud-data text-xs font-bold leading-none text-[#8E2F25]"
+                className="rounded-[2px] border border-[var(--hud-red)]/65 bg-[var(--hud-red)]/12 px-1.5 py-0.5 font-hud-data text-xs font-bold leading-none text-[var(--hud-red)]"
               >
                 text reduced
               </span>
@@ -2555,7 +2555,7 @@ export function NoteEditorOverlay() {
               <span
                 role="status"
                 aria-label="Max 12 lines reached"
-                className="rounded-[2px] border border-[#8E2F25]/70 bg-[#8E2F25]/12 px-1.5 py-0.5 font-hud-data text-xs font-bold leading-none text-[#8E2F25]"
+                className="rounded-[2px] border border-[var(--hud-red)]/70 bg-[var(--hud-red)]/12 px-1.5 py-0.5 font-hud-data text-xs font-bold leading-none text-[var(--hud-red)]"
               >
                 Max 12 lines
               </span>

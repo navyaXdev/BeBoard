@@ -5,15 +5,48 @@ import { useBoardStore } from '../../store/useBoardStore';
 import { BOARD_DEPTH, WALL_GAP, getBoardDimensions } from '../../types/board';
 import { getWallTextures } from '../../utils/textures';
 
-export function Lighting() {
-  const bounds = useBoardStore((s) => s.bounds);
-  const gl = useThree((s) => s.gl);
-  const { width, height, centerX, centerY } = getBoardDimensions(bounds);
+interface LightingProps {
+  /** Render the legacy dark plaster wall and background color (used by DrawingMaterialsDialog preview). */
+  includeBackdrop?: boolean;
+}
 
+function LegacyWallBackdrop({
+  centerX,
+  centerY,
+  wallZ,
+}: {
+  centerX: number;
+  centerY: number;
+  wallZ: number;
+}) {
+  const gl = useThree((s) => s.gl);
   const wallTextures = useMemo(() => {
     const maxAniso = Math.min(8, gl.capabilities.getMaxAnisotropy());
     return getWallTextures(maxAniso);
   }, [gl]);
+
+  return (
+    <>
+      <color attach="background" args={['#060908']} />
+      {/* Matte plaster wall behind the board receiving soft shadows */}
+      <mesh position={[centerX, centerY, wallZ]} receiveShadow>
+        <planeGeometry args={[280, 190]} />
+        <meshStandardMaterial
+          map={wallTextures.map}
+          roughnessMap={wallTextures.roughnessMap}
+          bumpMap={wallTextures.bumpMap}
+          bumpScale={0.015}
+          roughness={0.94}
+          metalness={0.02}
+        />
+      </mesh>
+    </>
+  );
+}
+
+export function Lighting({ includeBackdrop = true }: LightingProps = {}) {
+  const bounds = useBoardStore((s) => s.bounds);
+  const { width, height, centerX, centerY } = getBoardDimensions(bounds);
 
   const keyLightRef = useRef<THREE.DirectionalLight>(null);
   const spotLightRef = useRef<THREE.SpotLight>(null);
@@ -51,7 +84,9 @@ export function Lighting() {
 
   return (
     <group name="lighting-environment">
-      <color attach="background" args={['#060908']} />
+      {includeBackdrop && (
+        <LegacyWallBackdrop centerX={centerX} centerY={centerY} wallZ={wallZ} />
+      )}
 
       {/* Subtle cool-slate ambient fill + ceiling/floor hemisphere bounce */}
       <ambientLight color="#b3cec2" intensity={0.36} />
@@ -94,19 +129,6 @@ export function Lighting() {
         color="#7cb8a2"
         intensity={0.42}
       />
-
-      {/* Matte plaster wall behind the board receiving soft shadows */}
-      <mesh position={[centerX, centerY, wallZ]} receiveShadow>
-        <planeGeometry args={[280, 190]} />
-        <meshStandardMaterial
-          map={wallTextures.map}
-          roughnessMap={wallTextures.roughnessMap}
-          bumpMap={wallTextures.bumpMap}
-          bumpScale={0.015}
-          roughness={0.94}
-          metalness={0.02}
-        />
-      </mesh>
     </group>
   );
 }

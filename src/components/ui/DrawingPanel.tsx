@@ -1,21 +1,23 @@
 import { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Copy,
   Eraser,
   MousePointer,
   PenTool,
   Pencil,
   Redo2,
+  SlidersHorizontal,
   Trash2,
   Undo2,
   X,
 } from 'lucide-react';
 import { useBoardStore } from '../../store/useBoardStore';
+import { useDrawingMaterialsStore } from '../../store/useDrawingMaterialsStore';
 import { useDrawingsStore } from '../../store/useDrawingsStore';
 import { deleteBoardSelection } from '../../utils/groupOperations';
 import { useViewerStore } from '../../store/useViewerStore';
 import {
-  DRAWING_COLOR_SWATCHES,
   type DrawingInteractionMode,
   MAX_ERASER_THICKNESS,
   MAX_STROKE_THICKNESS,
@@ -24,6 +26,11 @@ import {
   clampEraserThickness,
   computeEraserPreviewDiameterPx,
 } from '../../types/drawing';
+import {
+  computeColorContrastRatio,
+  getAnnotationMaterialConfig,
+  isLowContrastOnBoard,
+} from '../../utils/annotationMaterialConfig';
 import { normalizeHexColor } from '../../utils/noteColors';
 import { LayerOrderButtons } from './LayerOrderButtons';
 
@@ -44,8 +51,7 @@ export function DrawingPanel() {
   const interactionMode = useDrawingsStore((s) => s.interactionMode);
   const selectedStrokeId = useDrawingsStore((s) => s.selectedStrokeId);
   const strokes = useDrawingsStore((s) => s.strokes);
-  const penSettings = useDrawingsStore((s) => s.penSettings);
-  const sketchSettings = useDrawingsStore((s) => s.sketchSettings);
+  const byBoardPrefs = useDrawingsStore((s) => s.byBoardPrefs);
   const eraserThickness = useDrawingsStore((s) => s.eraserThickness);
   const recentColors = useDrawingsStore((s) => s.recentColors);
   const canUndo = useDrawingsStore((s) => s.past.length > 0);
@@ -61,6 +67,12 @@ export function DrawingPanel() {
   const undo = useDrawingsStore((s) => s.undo);
   const redo = useDrawingsStore((s) => s.redo);
   const bounds = useBoardStore((s) => s.bounds);
+  const boardType = useBoardStore((s) => s.boardType);
+
+  const boardCfg = getAnnotationMaterialConfig(boardType);
+  const toolLabels = boardCfg.toolLabels;
+  const boardPrefs = byBoardPrefs[boardType];
+  const boardSwatches = boardCfg.palette;
 
   const selectedStroke = selectedStrokeId
     ? strokes.find((st) => st.id === selectedStrokeId) ?? null
@@ -78,8 +90,8 @@ export function DrawingPanel() {
           pressureSensitive: selectedStroke.pressureSensitive,
         }
       : activeToolKind === 'sketch'
-        ? sketchSettings
-        : penSettings;
+        ? boardPrefs.sketchSettings
+        : boardPrefs.penSettings;
 
   const [hexDraft, setHexDraft] = useState(activeSettings.color);
   const [hexError, setHexError] = useState<string | null>(null);
@@ -132,7 +144,7 @@ export function DrawingPanel() {
     if (selectedStroke) {
       updateSelectedStroke(selectedStroke.id, { color: norm });
     } else {
-      updateToolSettings(activeToolKind, { color: norm });
+      updateToolSettings(activeToolKind, { color: norm }, boardType);
     }
   };
 
@@ -147,7 +159,7 @@ export function DrawingPanel() {
     if (selectedStroke) {
       updateSelectedStroke(selectedStroke.id, patch);
     } else {
-      updateToolSettings(activeToolKind, patch);
+      updateToolSettings(activeToolKind, patch, boardType);
     }
   };
 
@@ -196,15 +208,15 @@ export function DrawingPanel() {
         />
 
         {/* Pinned Header */}
-        <div className="relative z-10 flex shrink-0 items-center justify-between gap-2.5 border-b border-[#7E6544]/55 pb-2.5">
+        <div className="relative z-10 flex shrink-0 items-center justify-between gap-2.5 border-b border-[var(--hud-paper-border)]/55 pb-2.5">
           <div className="min-w-0 space-y-0.5">
-            <h2 className="truncate font-hud-heading text-sm leading-tight text-[#2B2118]">
+            <h2 className="truncate font-hud-heading text-sm leading-tight text-[var(--hud-ink)]">
               Drawing Studio
             </h2>
-            <p className="truncate font-hud-data text-[11px] font-bold leading-snug text-[#574433]">
+            <p className="truncate font-hud-data text-[11px] font-bold leading-snug text-[var(--hud-ink-soft)]">
               {selectedStroke
-                ? `Selected ${selectedStroke.tool === 'sketch' ? 'Sketch' : 'Pen'} Stroke`
-                : `${interactionMode === 'select' ? 'Select' : interactionMode === 'eraser' ? 'Eraser' : interactionMode === 'sketch' ? 'Sketch' : 'Pen'} · ${strokes.length} stroke${strokes.length === 1 ? '' : 's'}`}
+                ? `Selected ${toolLabels[selectedStroke.tool]}`
+                : `${interactionMode === 'select' ? 'Select' : interactionMode === 'eraser' ? 'Eraser' : toolLabels[interactionMode]} · ${strokes.length} stroke${strokes.length === 1 ? '' : 's'}`}
             </p>
           </div>
 
@@ -249,27 +261,30 @@ export function DrawingPanel() {
         >
           {MODE_BUTTONS.map(({ id, label, Icon }) => {
             const active = interactionMode === id;
+            const displayLabel =
+              id === 'pen' || id === 'sketch' ? toolLabels[id] : label;
             return (
               <button
                 key={id}
                 type="button"
                 aria-pressed={active}
+                data-beboard-draw-tool={id}
                 onClick={() => setInteractionMode(id)}
-                className={`hud-key flex h-11 flex-col items-center justify-center gap-1 rounded-[2px] px-1.5 py-1 text-[11px] font-bold leading-none ${
-                  active ? 'ring-1 ring-[#2B2118]/75' : ''
+                className={`hud-key flex h-11 flex-col items-center justify-center gap-1 rounded-[2px] px-1 py-1 text-[10px] font-bold leading-none ${
+                  active ? 'ring-1 ring-[var(--hud-focus-ring)]/75' : ''
                 }`}
               >
                 <Icon className="h-3.5 w-3.5 shrink-0" />
-                <span>{label}</span>
+                <span className="truncate">{displayLabel}</span>
               </button>
             );
           })}
         </div>
 
         {/* Scrollable Properties Body */}
-        <div className="hud-thin-scroll relative z-10 mt-3 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden overscroll-contain pb-1 pr-1 font-hud-data text-xs text-[#2B2118]">
+        <div className="hud-thin-scroll relative z-10 mt-3 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden overscroll-contain pb-1 pr-1 font-hud-data text-xs text-[var(--hud-ink)]">
           {statusMessage && (
-            <p className="rounded-[2px] border border-[#8E2F25] bg-[#F5D6CE] px-2.5 py-1.5 text-[11px] font-bold leading-snug text-[#5A1B15]">
+            <p className="rounded-[2px] border border-[var(--hud-red)] bg-[var(--hud-danger-bg)] px-2.5 py-1.5 text-[11px] font-bold leading-snug text-[var(--hud-red-ink)]">
               {statusMessage}
             </p>
           )}
@@ -301,9 +316,9 @@ export function DrawingPanel() {
                           e.currentTarget.blur();
                         }
                       }}
-                      className="h-7 w-[72px] rounded-[2px] border border-[#2B2118] bg-[#EADBB8] px-2 text-right font-hud-data text-xs font-bold text-[#2B2118] focus:outline-none focus:ring-1 focus:ring-[#2B2118]"
+                      className="h-7 w-[72px] rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] px-2 text-right font-hud-data text-xs font-bold text-[var(--hud-ink)] focus:outline-none focus:ring-1 focus:ring-[var(--hud-focus-ring)]"
                     />
-                    <span className="text-[11px] font-bold text-[#574433]">u</span>
+                    <span className="text-[11px] font-bold text-[var(--hud-ink-soft)]">u</span>
                   </div>
                 </div>
 
@@ -318,9 +333,9 @@ export function DrawingPanel() {
                   className="w-full cursor-pointer accent-[#2B2118]"
                 />
 
-                <div className="flex items-center justify-between text-[10px] font-bold text-[#574433]">
+                <div className="flex items-center justify-between text-[10px] font-bold text-[var(--hud-ink-soft)]">
                   <span>{MIN_ERASER_THICKNESS.toFixed(1)}u</span>
-                  <span className="text-[#2B2118]">
+                  <span className="text-[var(--hud-ink)]">
                     {eraserThickness.toFixed(2)}u (radius {(eraserThickness * 0.5).toFixed(2)}u)
                   </span>
                   <span>{MAX_ERASER_THICKNESS.toFixed(1)}u</span>
@@ -328,7 +343,7 @@ export function DrawingPanel() {
               </div>
 
               {/* Live Eraser Footprint Preview */}
-              <div className="flex flex-col items-center gap-2 rounded-[3px] border border-[#7E6544]/55 bg-[#18382B] px-3 py-2.5">
+              <div className="flex flex-col items-center gap-2 rounded-[3px] border border-[var(--hud-paper-border)]/55 bg-[#18382B] px-3 py-2.5">
                 <div className="flex h-[96px] w-full items-center justify-center">
                   <div
                     aria-label="Eraser hit area preview"
@@ -339,29 +354,35 @@ export function DrawingPanel() {
                     className="shrink-0 rounded-full border-2 border-[#E05A47] bg-[#F2F0E6]/20 transition-[width,height] duration-75"
                   />
                 </div>
-                <span className="text-center text-[10px] font-bold leading-snug text-[#EADBB8]">
+                <span className="text-center text-[10px] font-bold leading-snug text-[var(--hud-active-fg)]">
                   Live Hit Footprint: {eraserThickness.toFixed(2)}u diameter
                 </span>
               </div>
 
-              <p className="rounded-[2px] border border-[#7E6544]/40 bg-[#EADBB8]/65 px-2.5 py-2 text-[11px] font-semibold leading-relaxed text-[#463628]">
-                Drag over Pen or Sketch strokes to erase partially or completely. Notes, photos, PDFs, text boxes, shapes, and arrows remain safe.
+              <p className="rounded-[2px] border border-[var(--hud-paper-border)]/40 bg-[var(--hud-key-bg)]/65 px-2.5 py-2 text-[11px] font-semibold leading-relaxed text-[var(--hud-ink-soft)]">
+                Drag over {toolLabels.pen} or {toolLabels.sketch} strokes to erase partially or completely. Notes, photos, PDFs, text boxes, shapes, and arrows remain safe.
               </p>
             </section>
           ) : (
             <section
-              aria-label={`${activeToolKind === 'sketch' ? 'Sketch' : 'Pen'} properties`}
+              aria-label={`${toolLabels[activeToolKind]} properties`}
               className="flex flex-col gap-2.5"
             >
               {/* Live Stroke Preview */}
-              <div className="flex flex-col gap-1 rounded-[3px] border border-[#7E6544]/55 bg-[#18382B] p-2">
-                <div className="flex items-center justify-between text-[10px] font-bold text-[#EADBB8]">
+              <div
+                style={{ backgroundColor: boardCfg.surfaceHex }}
+                className="flex flex-col gap-1 rounded-[3px] border border-[var(--hud-paper-border)]/55 p-2"
+              >
+                <div
+                  style={{
+                    color: boardType === 'whiteboard' ? '#1B1F24' : '#F2F0E6',
+                  }}
+                  className="flex items-center justify-between text-[10px] font-bold"
+                >
                   <span>
                     {selectedStroke
-                      ? `Editing Selected ${activeToolKind === 'sketch' ? 'Sketch' : 'Pen'}`
-                      : activeToolKind === 'sketch'
-                        ? 'Sketch Preview (Textured Taper)'
-                        : 'Pen Preview (Smooth Ink)'}
+                      ? `Editing ${toolLabels[activeToolKind]}`
+                      : `${toolLabels[activeToolKind]} Preview`}
                   </span>
                   <span>
                     {activeSettings.thickness.toFixed(3)}u · {Math.round(activeSettings.opacity * 100)}%
@@ -381,7 +402,9 @@ export function DrawingPanel() {
                     strokeLinecap="round"
                     strokeLinejoin="round"
                     strokeDasharray={
-                      activeToolKind === 'sketch' ? '10 1.5 5 1 14 1.5' : undefined
+                      boardType === 'chalkboard' && activeToolKind === 'sketch'
+                        ? '10 1.5 5 1 14 1.5'
+                        : undefined
                     }
                   />
                 </svg>
@@ -391,18 +414,18 @@ export function DrawingPanel() {
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between font-bold">
                   <span>Color</span>
-                  <span className="inline-flex items-center gap-1.5 text-[11px] text-[#574433]">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--hud-ink-soft)]">
                     <span
                       aria-hidden="true"
                       style={{ backgroundColor: activeSettings.color }}
-                      className="inline-block h-3.5 w-3.5 rounded-[2px] border border-[#2B2118]"
+                      className="inline-block h-3.5 w-3.5 rounded-[2px] border border-[var(--hud-ink)]"
                     />
                     <span>{activeSettings.color}</span>
                   </span>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1">
-                  {DRAWING_COLOR_SWATCHES.map((sw) => {
+                  {boardSwatches.map((sw) => {
                     const active = activeSettings.color === sw.hex;
                     return (
                       <button
@@ -414,8 +437,8 @@ export function DrawingPanel() {
                         aria-pressed={active}
                         style={{ backgroundColor: sw.hex }}
                         className={[
-                          'h-5 w-5 rounded-full border border-[#2B2118]',
-                          active ? 'ring-2 ring-[#2B2118] ring-offset-1' : '',
+                          'h-5 w-5 rounded-full border border-[var(--hud-ink)]',
+                          active ? 'ring-2 ring-[var(--hud-focus-ring)] ring-offset-1' : '',
                         ].join(' ')}
                       />
                     );
@@ -424,7 +447,7 @@ export function DrawingPanel() {
                   <label
                     title="Custom color picker"
                     aria-label="Custom color picker"
-                    className="relative flex h-5 w-5 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-[#2B2118] bg-[#EADBB8] text-[10px] font-bold"
+                    className="relative flex h-5 w-5 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] text-[10px] font-bold"
                   >
                     +
                     <input
@@ -439,25 +462,48 @@ export function DrawingPanel() {
 
                 {recentColors.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1">
-                    <span className="mr-1 text-[10px] font-bold text-[#574433]">
+                    <span className="mr-1 text-[10px] font-bold text-[var(--hud-ink-soft)]">
                       Recent:
                     </span>
-                    {recentColors.map((rc) => (
-                      <button
-                        key={`rc-${rc}`}
-                        type="button"
-                        onClick={() => applyColor(rc)}
-                        title={rc}
-                        aria-label={`Recent color ${rc}`}
-                        style={{ backgroundColor: rc }}
-                        className={[
-                          'h-4 w-4 rounded-full border border-[#2B2118]',
-                          activeSettings.color === rc
-                            ? 'ring-2 ring-[#2B2118] ring-offset-1'
-                            : '',
-                        ].join(' ')}
-                      />
-                    ))}
+                    {recentColors.map((rc) => {
+                      const lowContrast = isLowContrastOnBoard(rc, boardType, 3.0);
+                      const ratio = computeColorContrastRatio(rc, boardCfg.surfaceHex);
+                      return (
+                        <button
+                          key={`rc-${rc}`}
+                          type="button"
+                          onClick={() => applyColor(rc)}
+                          title={
+                            lowContrast
+                              ? `${rc} (Low contrast ${ratio.toFixed(1)}:1 on ${boardType})`
+                              : rc
+                          }
+                          aria-label={
+                            lowContrast
+                              ? `Recent color ${rc}, low contrast ${ratio.toFixed(1)} to 1 on current board`
+                              : `Recent color ${rc}`
+                          }
+                          data-low-contrast={lowContrast ? 'true' : undefined}
+                          style={{ backgroundColor: rc }}
+                          className={[
+                            'relative flex h-4 w-4 items-center justify-center rounded-full',
+                            lowContrast
+                              ? 'border border-dashed border-[var(--hud-red)]'
+                              : 'border border-[var(--hud-ink)]',
+                            activeSettings.color === rc
+                              ? 'ring-2 ring-[var(--hud-focus-ring)] ring-offset-1'
+                              : '',
+                          ].join(' ')}
+                        >
+                          {lowContrast && (
+                            <AlertTriangle
+                              aria-hidden="true"
+                              className="h-2.5 w-2.5 rounded-full bg-[var(--hud-paper)] text-[var(--hud-red)]"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
 
@@ -475,7 +521,7 @@ export function DrawingPanel() {
                       }
                     }}
                     placeholder="#F2F0E6"
-                    className="min-w-0 flex-1 rounded-[2px] border border-[#2B2118] bg-[#EADBB8] px-1.5 py-0.5 text-xs font-bold uppercase text-[#2B2118]"
+                    className="min-w-0 flex-1 rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] px-1.5 py-0.5 text-xs font-bold uppercase text-[var(--hud-ink)]"
                   />
                   <button
                     type="button"
@@ -486,7 +532,7 @@ export function DrawingPanel() {
                   </button>
                 </div>
                 {hexError && (
-                  <span className="text-[10px] font-bold text-[#8E2F25]">
+                  <span className="text-[10px] font-bold text-[var(--hud-red)]">
                     {hexError}
                   </span>
                 )}
@@ -508,9 +554,9 @@ export function DrawingPanel() {
                         const v = Number(e.target.value);
                         if (Number.isFinite(v)) applyBrushPatch({ thickness: v });
                       }}
-                      className="w-16 rounded-[2px] border border-[#2B2118] bg-[#EADBB8] px-1.5 py-0.5 text-right text-xs font-bold text-[#2B2118]"
+                      className="w-16 rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] px-1.5 py-0.5 text-right text-xs font-bold text-[var(--hud-ink)]"
                     />
-                    <span className="text-[10px] font-bold text-[#574433]">u</span>
+                    <span className="text-[10px] font-bold text-[var(--hud-ink-soft)]">u</span>
                   </div>
                 </div>
                 <input
@@ -545,7 +591,7 @@ export function DrawingPanel() {
               </label>
 
               {/* Smoothing + Pressure sensitivity (especially useful for Sketch & Stylus) */}
-              <div className="flex flex-col gap-1.5 border-t border-dashed border-[#7E6544]/40 pt-2">
+              <div className="flex flex-col gap-1.5 border-t border-dashed border-[var(--hud-paper-border)]/40 pt-2">
                 <label className="flex flex-col gap-1 font-bold">
                   <span>
                     Smoothing ({Math.round(activeSettings.smoothing * 100)}%)
@@ -577,6 +623,20 @@ export function DrawingPanel() {
                   <span>Stylus / Pointer Pressure</span>
                   <span>{activeSettings.pressureSensitive ? 'ON' : 'OFF'}</span>
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    useDrawingMaterialsStore.getState().openDialog(boardType)
+                  }
+                  className="hud-key flex h-7 items-center justify-between rounded-[2px] px-2 text-[11px] font-bold"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <SlidersHorizontal className="h-3 w-3 text-[var(--hud-red)]" aria-hidden="true" />
+                    <span>Drawing Materials</span>
+                  </span>
+                  <span className="text-[var(--hud-ink-soft)]">Tune</span>
+                </button>
               </div>
             </section>
           )}
@@ -585,7 +645,7 @@ export function DrawingPanel() {
           {selectedStroke && (
             <section
               aria-label="Selected stroke actions"
-              className="flex flex-col gap-2 border-t border-dashed border-[#7E6544]/55 pt-2"
+              className="flex flex-col gap-2 border-t border-dashed border-[var(--hud-paper-border)]/55 pt-2"
             >
               <div className="flex items-center justify-between gap-1">
                 <button
@@ -599,7 +659,7 @@ export function DrawingPanel() {
                 <button
                   type="button"
                   onClick={() => deleteBoardSelection([{ kind: 'annotation', id: selectedStroke.id }])}
-                  className="hud-key flex h-7 flex-1 items-center justify-center gap-1 rounded-[2px] px-2 text-[11px] font-bold text-[#8E2F25]"
+                  className="hud-key flex h-7 flex-1 items-center justify-center gap-1 rounded-[2px] px-2 text-[11px] font-bold text-[var(--hud-red)]"
                 >
                   <Trash2 className="h-3 w-3" />
                   <span>Delete</span>

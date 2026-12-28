@@ -26,7 +26,7 @@ export function MobileUnsupportedScreen() {
           aria-hidden="true"
           className="pointer-events-none absolute left-1/2 -top-2.5 z-20 -translate-x-1/2"
         >
-          <div className="h-4 w-4 rounded-full border border-[#5A1B15] bg-[radial-gradient(circle_at_35%_30%,#C95448_0%,#8E2F25_58%,#521610_100%)] shadow-[0_3px_6px_rgba(0,0,0,0.65)]" />
+          <div className="h-4 w-4 rounded-full border border-[var(--hud-red-border)] bg-[radial-gradient(circle_at_35%_30%,#C95448_0%,#8E2F25_58%,#521610_100%)] shadow-[0_3px_6px_rgba(0,0,0,0.65)]" />
         </div>
 
         <section className="hud-paper-sheet hud-paper-curl relative rounded-[4px] px-6 pb-6 pt-8 text-center">
@@ -42,63 +42,63 @@ export function MobileUnsupportedScreen() {
 
           <div className="relative flex flex-col items-center">
             {/* Compact BeBoard brand plate */}
-            <div className="font-hud-heading text-xs tracking-[0.14em] text-[#5B4735]">
+            <div className="font-hud-heading text-xs tracking-[0.14em] text-[var(--hud-ink-soft)]">
               BEBOARD
             </div>
 
             {/* Clear phone-not-supported visual */}
             <div
               aria-hidden="true"
-              className="relative mt-4 flex h-16 w-16 items-center justify-center rounded-full border-2 border-[#8E2F25]/75 bg-[#EADBB8] shadow-[inset_0_1px_3px_rgba(43,33,24,0.18)]"
+              className="relative mt-4 flex h-16 w-16 items-center justify-center rounded-full border-2 border-[var(--hud-red)]/75 bg-[var(--hud-key-bg)] shadow-[inset_0_1px_3px_rgba(43,33,24,0.18)]"
             >
-              <Smartphone className="h-8 w-8 text-[#2B2118]" strokeWidth={1.75} />
+              <Smartphone className="h-8 w-8 text-[var(--hud-ink)]" strokeWidth={1.75} />
               <span className="absolute inset-0 flex items-center justify-center">
-                <span className="h-[2.5px] w-11 -rotate-45 rounded-full bg-[#8E2F25] shadow-[0_0_0_1.5px_#EADBB8]" />
+                <span className="h-[2.5px] w-11 -rotate-45 rounded-full bg-[var(--hud-red)] shadow-[0_0_0_1.5px_#EADBB8]" />
               </span>
             </div>
 
             <h1
               id="beboard-mobile-title"
-              className="mt-4 text-balance font-hud-heading text-xl leading-snug tracking-[0.04em] text-[#2B2118]"
+              className="mt-4 text-balance font-hud-heading text-xl leading-snug tracking-[0.04em] text-[var(--hud-ink)]"
             >
               Sorry! BeBoard is not available on mobile phones.
             </h1>
 
-            <p className="mt-3 font-hud-data text-[16px] font-medium leading-relaxed text-[#3E3024]">
+            <p className="mt-3 font-hud-data text-[16px] font-medium leading-relaxed text-[var(--hud-ink-soft)]">
               BeBoard is designed for PC, laptop, desktop and tablet devices to provide the
               best investigation-board experience.
             </p>
 
-            <p className="mt-2.5 font-hud-data text-[15px] font-semibold leading-relaxed text-[#5B4735]">
+            <p className="mt-2.5 font-hud-data text-[15px] font-semibold leading-relaxed text-[var(--hud-ink-soft)]">
               Please open BeBoard on a PC, laptop or tablet to continue.
             </p>
 
             {/* Supported device legend */}
             <div
               aria-label="Supported devices: PC, laptop, desktop, and tablet"
-              className="mt-5 flex w-full items-center justify-center gap-2 border-t border-dashed border-[#8A6F4D]/75 pt-4"
+              className="mt-5 flex w-full items-center justify-center gap-2 border-t border-dashed border-[var(--hud-paper-stitch)]/75 pt-4"
             >
-              <div className="flex flex-1 flex-col items-center gap-1 rounded-[3px] border border-[#8A6F4D]/55 bg-[#EADBB8]/70 px-2 py-2">
-                <Monitor className="h-4 w-4 text-[#2B2118]" aria-hidden="true" />
-                <span className="font-hud-data text-xs font-bold text-[#2B2118]">
+              <div className="flex flex-1 flex-col items-center gap-1 rounded-[3px] border border-[var(--hud-paper-stitch)]/55 bg-[var(--hud-key-bg)]/70 px-2 py-2">
+                <Monitor className="h-4 w-4 text-[var(--hud-ink)]" aria-hidden="true" />
+                <span className="font-hud-data text-xs font-bold text-[var(--hud-ink)]">
                   PC / Desktop
                 </span>
               </div>
-              <div className="flex flex-1 flex-col items-center gap-1 rounded-[3px] border border-[#8A6F4D]/55 bg-[#EADBB8]/70 px-2 py-2">
-                <Laptop className="h-4 w-4 text-[#2B2118]" aria-hidden="true" />
-                <span className="font-hud-data text-xs font-bold text-[#2B2118]">
+              <div className="flex flex-1 flex-col items-center gap-1 rounded-[3px] border border-[var(--hud-paper-stitch)]/55 bg-[var(--hud-key-bg)]/70 px-2 py-2">
+                <Laptop className="h-4 w-4 text-[var(--hud-ink)]" aria-hidden="true" />
+                <span className="font-hud-data text-xs font-bold text-[var(--hud-ink)]">
                   Laptop
                 </span>
               </div>
-              <div className="flex flex-1 flex-col items-center gap-1 rounded-[3px] border border-[#8A6F4D]/55 bg-[#EADBB8]/70 px-2 py-2">
-                <Tablet className="h-4 w-4 text-[#2B2118]" aria-hidden="true" />
-                <span className="font-hud-data text-xs font-bold text-[#2B2118]">
+              <div className="flex flex-1 flex-col items-center gap-1 rounded-[3px] border border-[var(--hud-paper-stitch)]/55 bg-[var(--hud-key-bg)]/70 px-2 py-2">
+                <Tablet className="h-4 w-4 text-[var(--hud-ink)]" aria-hidden="true" />
+                <span className="font-hud-data text-xs font-bold text-[var(--hud-ink)]">
                   Tablet
                 </span>
               </div>
             </div>
 
-            <p className="mt-4 font-hud-note text-xl font-semibold text-[#2B2118]">
+            <p className="mt-4 font-hud-note text-xl font-semibold text-[var(--hud-ink)]">
               Thank you for understanding!
             </p>
           </div>

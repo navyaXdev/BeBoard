@@ -13,8 +13,10 @@ import {
   BOARD_PRESETS,
   type BoardBounds,
   type BoardPresetId,
+  type BoardType,
   type CameraCommand,
   type CameraFocusTarget,
+  DEFAULT_BOARD_TYPE,
   DEFAULT_BOUNDS,
   type HandleId,
   MAX_BOARD_HEIGHT,
@@ -25,6 +27,7 @@ import {
   boundsEqual,
   clampNumber,
   getBoardDimensions,
+  sanitizeBoardType,
 } from '../types/board';
 
 const STORAGE_KEY = 'beboard.board.v1';
@@ -33,6 +36,7 @@ const MAX_HISTORY = 50;
 interface PersistedState {
   bounds: BoardBounds;
   showGrid: boolean;
+  boardType: BoardType;
 }
 
 function sanitizeBounds(candidate: Partial<BoardBounds> | undefined): BoardBounds {
@@ -75,21 +79,26 @@ function loadInitialState(): PersistedState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      return { bounds: { ...DEFAULT_BOUNDS }, showGrid: true };
+      return { bounds: { ...DEFAULT_BOUNDS }, showGrid: true, boardType: DEFAULT_BOARD_TYPE };
     }
     const parsed = JSON.parse(raw) as Partial<PersistedState>;
     return {
       bounds: sanitizeBounds(parsed.bounds),
       showGrid: typeof parsed.showGrid === 'boolean' ? parsed.showGrid : true,
+      boardType: sanitizeBoardType(parsed.boardType),
     };
   } catch {
-    return { bounds: { ...DEFAULT_BOUNDS }, showGrid: true };
+    return { bounds: { ...DEFAULT_BOUNDS }, showGrid: true, boardType: DEFAULT_BOARD_TYPE };
   }
 }
 
-function savePersistedState(bounds: BoardBounds, showGrid: boolean): void {
+function savePersistedState(
+  bounds: BoardBounds,
+  showGrid: boolean,
+  boardType: BoardType
+): void {
   try {
-    const payload: PersistedState = { bounds, showGrid };
+    const payload: PersistedState = { bounds, showGrid, boardType };
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
   } catch {
     // Ignore storage quota or private-mode errors gracefully
@@ -101,6 +110,7 @@ interface BoardStoreState {
   past: BoardBounds[];
   future: BoardBounds[];
   showGrid: boolean;
+  boardType: BoardType;
   isSizePanelOpen: boolean;
 
   draggingHandle: HandleId | null;
@@ -123,6 +133,8 @@ interface BoardStoreState {
   redo: () => void;
 
   toggleGrid: () => void;
+  setBoardType: (boardType: BoardType) => void;
+  hydrateBoard: () => void;
   setSizePanelOpen: (open: boolean) => void;
   toggleSizePanel: () => void;
 
@@ -139,6 +151,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
   past: [],
   future: [],
   showGrid: initial.showGrid,
+  boardType: initial.boardType,
   isSizePanelOpen: false,
 
   draggingHandle: null,
@@ -223,7 +236,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
 
     if (dragStartBounds && !boundsEqual(dragStartBounds, bounds)) {
       const nextPast = [...past, dragStartBounds].slice(-MAX_HISTORY);
-      savePersistedState(bounds, showGrid);
+      savePersistedState(bounds, showGrid, get().boardType);
       set({
         draggingHandle: null,
         dragStartBounds: null,
@@ -272,7 +285,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     if (boundsEqual(bounds, nextBounds)) return;
 
     const nextPast = [...past, bounds].slice(-MAX_HISTORY);
-    savePersistedState(nextBounds, showGrid);
+    savePersistedState(nextBounds, showGrid, get().boardType);
     set({
       bounds: nextBounds,
       past: nextPast,
@@ -305,7 +318,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       return;
     }
     const nextPast = [...past, bounds].slice(-MAX_HISTORY);
-    savePersistedState(nextBounds, showGrid);
+    savePersistedState(nextBounds, showGrid, get().boardType);
     set({
       bounds: nextBounds,
       past: nextPast,
@@ -321,7 +334,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     const previous = past[past.length - 1];
     const nextPast = past.slice(0, -1);
     const nextFuture = [bounds, ...future].slice(0, MAX_HISTORY);
-    savePersistedState(previous, showGrid);
+    savePersistedState(previous, showGrid, get().boardType);
     set({
       bounds: previous,
       past: nextPast,
@@ -335,7 +348,7 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
     const next = future[0];
     const nextFuture = future.slice(1);
     const nextPast = [...past, bounds].slice(-MAX_HISTORY);
-    savePersistedState(next, showGrid);
+    savePersistedState(next, showGrid, get().boardType);
     set({
       bounds: next,
       past: nextPast,
@@ -345,8 +358,25 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
 
   toggleGrid: () => {
     const next = !get().showGrid;
-    savePersistedState(get().bounds, next);
+    savePersistedState(get().bounds, next, get().boardType);
     set({ showGrid: next });
+  },
+
+  setBoardType: (boardType) => {
+    const sanitized = sanitizeBoardType(boardType);
+    if (get().boardType === sanitized) return;
+    const { bounds, showGrid } = get();
+    savePersistedState(bounds, showGrid, sanitized);
+    set({ boardType: sanitized });
+  },
+
+  hydrateBoard: () => {
+    const loaded = loadInitialState();
+    set({
+      bounds: loaded.bounds,
+      showGrid: loaded.showGrid,
+      boardType: loaded.boardType,
+    });
   },
 
   setSizePanelOpen: (open) => set({ isSizePanelOpen: open }),

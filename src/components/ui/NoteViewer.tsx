@@ -108,7 +108,7 @@ export function NoteViewer() {
           height: `${boxPx}px`,
           backgroundColor: palette.paper,
         }}
-        className="relative overflow-hidden rounded-[2px] rounded-br-[22px] border border-[#2B2118]/30 shadow-[0_22px_50px_rgba(0,0,0,0.55),inset_0_-10px_22px_rgba(43,33,24,0.08)]"
+        className="relative overflow-hidden rounded-[2px] rounded-br-[22px] border border-[var(--hud-ink)]/30 shadow-[0_22px_50px_rgba(0,0,0,0.55),inset_0_-10px_22px_rgba(43,33,24,0.08)]"
       >
         <canvas
           ref={canvasRef}
@@ -120,7 +120,7 @@ export function NoteViewer() {
         <span
           aria-hidden="true"
           style={{ backgroundColor: palette.pin }}
-          className="pointer-events-none absolute left-1/2 top-2.5 h-5 w-5 -translate-x-1/2 rounded-full border-2 border-[#2B2118]/45 shadow-[0_3px_6px_rgba(0,0,0,0.45)]"
+          className="pointer-events-none absolute left-1/2 top-2.5 h-5 w-5 -translate-x-1/2 rounded-full border-2 border-[var(--hud-ink)]/45 shadow-[0_3px_6px_rgba(0,0,0,0.45)]"
         />
 
         {/* Subtle physical curled corner shading */}

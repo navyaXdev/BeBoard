@@ -171,13 +171,13 @@ export function ArrowInspector() {
         />
 
         {/* Pinned Header: full title row + grouped action row (matches ShapeInspector) */}
-        <div className="relative z-10 flex shrink-0 flex-col gap-2 border-b border-[#7E6544]/55 pb-2">
+        <div className="relative z-10 flex shrink-0 flex-col gap-2 border-b border-[var(--hud-paper-border)]/55 pb-2">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0 flex-1">
-              <h2 className="break-words font-hud-heading text-sm leading-tight text-[#2B2118]">
+              <h2 className="break-words font-hud-heading text-sm leading-tight text-[var(--hud-ink)]">
                 {modeBadgeLabel}
               </h2>
-              <p className="mt-0.5 font-hud-data text-[11px] font-bold text-[#574433]">
+              <p className="mt-0.5 font-hud-data text-[11px] font-bold text-[var(--hud-ink-soft)]">
                 {arrow.locked
                   ? 'Locked'
                   : `${arrow.nodes.length} pts${childBranchesCount > 0 ? ` · ${childBranchesCount} branch${childBranchesCount > 1 ? 'es' : ''}` : ''}`}
@@ -218,7 +218,7 @@ export function ArrowInspector() {
               </button>
             </div>
 
-            <span aria-hidden="true" className="h-5 w-[1px] bg-[#8A6F4D]/60" />
+            <span aria-hidden="true" className="h-5 w-[1px] bg-[var(--hud-paper-stitch)]/60" />
 
             <div className="flex flex-[1.5] items-center gap-1">
               <button
@@ -246,7 +246,7 @@ export function ArrowInspector() {
                 onClick={() => deleteBoardSelection([{ kind: 'arrow', id: arrow.id }])}
                 title={arrow.locked ? 'Unlock before deleting' : 'Delete arrow (Delete)'}
                 aria-label="Delete arrow"
-                className="hud-key flex h-7 flex-1 items-center justify-center rounded-[2px] border-[#8E2F25]/60 text-[#8E2F25]"
+                className="hud-key flex h-7 flex-1 items-center justify-center rounded-[2px] border-[var(--hud-red)]/60 text-[var(--hud-red)]"
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
@@ -255,9 +255,9 @@ export function ArrowInspector() {
         </div>
 
         {/* Scrollable Inspector Body */}
-        <div className="hud-thin-scroll relative z-10 mt-2 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden overscroll-contain pb-1 pr-1 font-hud-data text-xs text-[#2B2118]">
+        <div className="hud-thin-scroll relative z-10 mt-2 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden overscroll-contain pb-1 pr-1 font-hud-data text-xs text-[var(--hud-ink)]">
           {statusMessage && (
-            <p className="rounded-[2px] border border-[#8E2F25] bg-[#F5D6CE] px-2 py-1 text-[11px] font-bold text-[#5A1B15]">
+            <p className="rounded-[2px] border border-[var(--hud-red)] bg-[var(--hud-danger-bg)] px-2 py-1 text-[11px] font-bold text-[var(--hud-red-ink)]">
               {statusMessage}
             </p>
           )}
@@ -265,10 +265,10 @@ export function ArrowInspector() {
           {/* 0. MAGNETIC CONNECTORS SECTION */}
           <section
             aria-label="Magnetic connector controls"
-            className="flex flex-col gap-2 border-b border-dashed border-[#7E6544]/50 pb-2.5"
+            className="flex flex-col gap-2 border-b border-dashed border-[var(--hud-paper-border)]/50 pb-2.5"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="font-hud-heading text-[11px] tracking-[0.08em] text-[#574433]">
+              <span className="font-hud-heading text-[11px] tracking-[0.08em] text-[var(--hud-ink-soft)]">
                 Magnetic Connectors
               </span>
               <button
@@ -321,7 +321,7 @@ export function ArrowInspector() {
               </div>
 
               {/* Start Endpoint Connection */}
-              <div className="flex flex-col gap-1 rounded-[2px] border border-[#7E6544]/40 bg-[#EADBB8]/45 p-1.5">
+              <div className="flex flex-col gap-1 rounded-[2px] border border-[var(--hud-paper-border)]/40 bg-[var(--hud-key-bg)]/45 p-1.5">
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-[11px] font-bold">Start Anchor</span>
                   {arrow.startConnection && !isBranch && (
@@ -329,7 +329,7 @@ export function ArrowInspector() {
                       type="button"
                       onClick={() => detachArrowEndpoint(arrow.id, 'start')}
                       title="Detach start endpoint from object"
-                      className="hud-key flex h-5 items-center gap-0.5 rounded-[2px] px-1.5 text-[10px] font-bold text-[#8E2F25]"
+                      className="hud-key flex h-5 items-center gap-0.5 rounded-[2px] px-1.5 text-[10px] font-bold text-[var(--hud-red)]"
                     >
                       <Unlink className="h-2.5 w-2.5" />
                       <span>Detach</span>
@@ -338,7 +338,7 @@ export function ArrowInspector() {
                 </div>
 
                 {isBranch && arrow.attachment ? (
-                  <p className="text-[10px] font-bold text-[#1C5E36]">
+                  <p className="text-[10px] font-bold text-[var(--hud-success-ink)]">
                     Branch Root: Attached to parent arrow (Seg #
                     {arrow.attachment.segmentIndex + 1},{' '}
                     {Math.round(arrow.attachment.t * 100)}%)
@@ -379,7 +379,7 @@ export function ArrowInspector() {
                             : { boundaryT: 0.75 }
                         );
                       }}
-                      className="rounded-[2px] border border-[#2B2118] bg-[#EADBB8] px-1 py-0.5 text-[11px] font-bold text-[#2B2118]"
+                      className="rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] px-1 py-0.5 text-[11px] font-bold text-[var(--hud-ink)]"
                     >
                       <option value="">Free (Unattached)</option>
                       {availableTargets.map((t) => (
@@ -411,7 +411,7 @@ export function ArrowInspector() {
                             : undefined
                         );
                       }}
-                      className="rounded-[2px] border border-[#2B2118] bg-[#EADBB8] px-1 py-0.5 text-[11px] font-bold text-[#2B2118] disabled:opacity-50"
+                      className="rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] px-1 py-0.5 text-[11px] font-bold text-[var(--hud-ink)] disabled:opacity-50"
                     >
                       <option value="boundary">Boundary (Anywhere)</option>
                       {CONNECTOR_ANCHOR_SPECS.map((sp) => (
@@ -424,7 +424,7 @@ export function ArrowInspector() {
                 )}
 
                 {arrow.startConnection && !isBranch && (
-                  <label className="mt-1 flex items-center justify-between gap-2 text-[10px] font-bold text-[#574433]">
+                  <label className="mt-1 flex items-center justify-between gap-2 text-[10px] font-bold text-[var(--hud-ink-soft)]">
                     <span>
                       Perimeter ({Math.round((arrow.startConnection.boundaryT ?? 0) * 100)}%)
                     </span>
@@ -453,7 +453,7 @@ export function ArrowInspector() {
               </div>
 
               {/* End Endpoint Connection */}
-              <div className="flex flex-col gap-1 rounded-[2px] border border-[#7E6544]/40 bg-[#EADBB8]/45 p-1.5">
+              <div className="flex flex-col gap-1 rounded-[2px] border border-[var(--hud-paper-border)]/40 bg-[var(--hud-key-bg)]/45 p-1.5">
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-[11px] font-bold">End Anchor</span>
                   {arrow.endConnection && (
@@ -461,7 +461,7 @@ export function ArrowInspector() {
                       type="button"
                       onClick={() => detachArrowEndpoint(arrow.id, 'end')}
                       title="Detach end endpoint from object"
-                      className="hud-key flex h-5 items-center gap-0.5 rounded-[2px] px-1.5 text-[10px] font-bold text-[#8E2F25]"
+                      className="hud-key flex h-5 items-center gap-0.5 rounded-[2px] px-1.5 text-[10px] font-bold text-[var(--hud-red)]"
                     >
                       <Unlink className="h-2.5 w-2.5" />
                       <span>Detach</span>
@@ -504,7 +504,7 @@ export function ArrowInspector() {
                           : { boundaryT: 0.25 }
                       );
                     }}
-                    className="rounded-[2px] border border-[#2B2118] bg-[#EADBB8] px-1 py-0.5 text-[11px] font-bold text-[#2B2118]"
+                    className="rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] px-1 py-0.5 text-[11px] font-bold text-[var(--hud-ink)]"
                   >
                     <option value="">Free (Unattached)</option>
                     {availableTargets.map((t) => (
@@ -536,7 +536,7 @@ export function ArrowInspector() {
                           : undefined
                       );
                     }}
-                    className="rounded-[2px] border border-[#2B2118] bg-[#EADBB8] px-1 py-0.5 text-[11px] font-bold text-[#2B2118] disabled:opacity-50"
+                    className="rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] px-1 py-0.5 text-[11px] font-bold text-[var(--hud-ink)] disabled:opacity-50"
                   >
                     <option value="boundary">Boundary (Anywhere)</option>
                     {CONNECTOR_ANCHOR_SPECS.map((sp) => (
@@ -548,7 +548,7 @@ export function ArrowInspector() {
                 </div>
 
                 {arrow.endConnection && (
-                  <label className="mt-1 flex items-center justify-between gap-2 text-[10px] font-bold text-[#574433]">
+                  <label className="mt-1 flex items-center justify-between gap-2 text-[10px] font-bold text-[var(--hud-ink-soft)]">
                     <span>
                       Perimeter ({Math.round((arrow.endConnection.boundaryT ?? 0) * 100)}%)
                     </span>
@@ -582,12 +582,12 @@ export function ArrowInspector() {
           <section
             aria-label="Path controls"
             className={[
-              'flex flex-col gap-2 border-b border-dashed border-[#7E6544]/50 pb-2.5',
+              'flex flex-col gap-2 border-b border-dashed border-[var(--hud-paper-border)]/50 pb-2.5',
               arrow.locked ? 'opacity-50 pointer-events-none' : '',
             ].join(' ')}
           >
             <div className="flex items-center justify-between">
-              <span className="font-hud-heading text-[11px] tracking-[0.08em] text-[#574433]">
+              <span className="font-hud-heading text-[11px] tracking-[0.08em] text-[var(--hud-ink-soft)]">
                 Path &amp; Branches
               </span>
               <button
@@ -678,7 +678,7 @@ export function ArrowInspector() {
 
             {/* Segment converter + quick Extend / Remove Selected Node */}
             <div className="flex flex-wrap items-center justify-between gap-1 pt-0.5">
-              <span className="text-[11px] font-bold text-[#574433]">
+              <span className="text-[11px] font-bold text-[var(--hud-ink-soft)]">
                 Seg #{activeSegIdx + 1}:
               </span>
               <div className="flex items-center gap-1">
@@ -721,11 +721,11 @@ export function ArrowInspector() {
           <section
             aria-label="Appearance controls"
             className={[
-              'flex flex-col gap-2 border-b border-dashed border-[#7E6544]/50 pb-2.5',
+              'flex flex-col gap-2 border-b border-dashed border-[var(--hud-paper-border)]/50 pb-2.5',
               arrow.locked ? 'opacity-50 pointer-events-none' : '',
             ].join(' ')}
           >
-            <span className="font-hud-heading text-[11px] tracking-[0.08em] text-[#574433]">
+            <span className="font-hud-heading text-[11px] tracking-[0.08em] text-[var(--hud-ink-soft)]">
               Appearance
             </span>
 
@@ -802,7 +802,7 @@ export function ArrowInspector() {
                       lineCap: e.target.value as ArrowLineCap,
                     })
                   }
-                  className="rounded-[2px] border border-[#2B2118] bg-[#EADBB8] px-1.5 py-1 text-xs font-bold text-[#2B2118]"
+                  className="rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] px-1.5 py-1 text-xs font-bold text-[var(--hud-ink)]"
                 >
                   <option value="round">Round</option>
                   <option value="butt">Butt</option>
@@ -820,7 +820,7 @@ export function ArrowInspector() {
                       lineJoin: e.target.value as ArrowLineJoin,
                     })
                   }
-                  className="rounded-[2px] border border-[#2B2118] bg-[#EADBB8] px-1.5 py-1 text-xs font-bold text-[#2B2118]"
+                  className="rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] px-1.5 py-1 text-xs font-bold text-[var(--hud-ink)]"
                 >
                   <option value="miter">Miter</option>
                   <option value="round">Round</option>
@@ -834,11 +834,11 @@ export function ArrowInspector() {
           <section
             aria-label="Arrowhead controls"
             className={[
-              'flex flex-col gap-2 border-b border-dashed border-[#7E6544]/50 pb-2.5',
+              'flex flex-col gap-2 border-b border-dashed border-[var(--hud-paper-border)]/50 pb-2.5',
               arrow.locked ? 'opacity-50 pointer-events-none' : '',
             ].join(' ')}
           >
-            <span className="font-hud-heading text-[11px] tracking-[0.08em] text-[#574433]">
+            <span className="font-hud-heading text-[11px] tracking-[0.08em] text-[var(--hud-ink-soft)]">
               Arrowheads
             </span>
 
@@ -853,7 +853,7 @@ export function ArrowInspector() {
                       startHead: e.target.value as ArrowheadStyle,
                     })
                   }
-                  className="rounded-[2px] border border-[#2B2118] bg-[#EADBB8] px-1.5 py-1 text-xs font-bold text-[#2B2118]"
+                  className="rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] px-1.5 py-1 text-xs font-bold text-[var(--hud-ink)]"
                 >
                   {ARROWHEAD_STYLES.map((st) => (
                     <option key={`start-${st.style}`} value={st.style}>
@@ -873,7 +873,7 @@ export function ArrowInspector() {
                       endHead: e.target.value as ArrowheadStyle,
                     })
                   }
-                  className="rounded-[2px] border border-[#2B2118] bg-[#EADBB8] px-1.5 py-1 text-xs font-bold text-[#2B2118]"
+                  className="rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] px-1.5 py-1 text-xs font-bold text-[var(--hud-ink)]"
                 >
                   {ARROWHEAD_STYLES.map((st) => (
                     <option key={`end-${st.style}`} value={st.style}>
@@ -895,7 +895,7 @@ export function ArrowInspector() {
                       intermediateHead: e.target.value as ArrowheadStyle,
                     })
                   }
-                  className="rounded-[2px] border border-[#2B2118] bg-[#EADBB8] px-1.5 py-1 text-xs font-bold text-[#2B2118]"
+                  className="rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] px-1.5 py-1 text-xs font-bold text-[var(--hud-ink)]"
                 >
                   {ARROWHEAD_STYLES.map((st) => (
                     <option key={`mid-${st.style}`} value={st.style}>
@@ -928,12 +928,12 @@ export function ArrowInspector() {
           <section
             aria-label="Geometry controls"
             className={[
-              'flex flex-col gap-2 border-b border-dashed border-[#7E6544]/50 pb-2.5',
+              'flex flex-col gap-2 border-b border-dashed border-[var(--hud-paper-border)]/50 pb-2.5',
               arrow.locked ? 'opacity-50 pointer-events-none' : '',
             ].join(' ')}
           >
             <div className="flex items-center justify-between">
-              <span className="font-hud-heading text-[11px] tracking-[0.08em] text-[#574433]">
+              <span className="font-hud-heading text-[11px] tracking-[0.08em] text-[var(--hud-ink-soft)]">
                 Geometry &amp; Nodes
               </span>
               {!isBranch && (
@@ -967,7 +967,7 @@ export function ArrowInspector() {
             </div>
 
             {activeNode && (
-              <div className="flex flex-col gap-1.5 rounded-[2px] border border-[#7E6544]/40 bg-[#EADBB8]/45 p-2">
+              <div className="flex flex-col gap-1.5 rounded-[2px] border border-[var(--hud-paper-border)]/40 bg-[var(--hud-key-bg)]/45 p-2">
                 <div className="flex items-center justify-between">
                   <span className="font-bold">
                     Point #{activeNodeIdx + 1}
@@ -979,7 +979,7 @@ export function ArrowInspector() {
                     <button
                       type="button"
                       onClick={() => removePoint(arrow.id, activeNodeIdx)}
-                      className="hud-key rounded-[2px] px-1.5 py-0.5 text-[10px] font-bold text-[#8E2F25]"
+                      className="hud-key rounded-[2px] px-1.5 py-0.5 text-[10px] font-bold text-[var(--hud-red)]"
                     >
                       Remove Pt
                     </button>
@@ -1008,7 +1008,7 @@ export function ArrowInspector() {
                         );
                         endNodeEdit();
                       }}
-                      className="rounded-[2px] border border-[#2B2118] bg-[#EADBB8] px-1.5 py-0.5 text-xs font-bold text-[#2B2118] disabled:opacity-60"
+                      className="rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] px-1.5 py-0.5 text-xs font-bold text-[var(--hud-ink)] disabled:opacity-60"
                     />
                   </label>
                   <label className="flex flex-col gap-0.5 font-bold">
@@ -1032,11 +1032,11 @@ export function ArrowInspector() {
                         );
                         endNodeEdit();
                       }}
-                      className="rounded-[2px] border border-[#2B2118] bg-[#EADBB8] px-1.5 py-0.5 text-xs font-bold text-[#2B2118] disabled:opacity-60"
+                      className="rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] px-1.5 py-0.5 text-xs font-bold text-[var(--hud-ink)] disabled:opacity-60"
                     />
                   </label>
                 </div>
-                <span className="text-[10px] font-semibold text-[#574433]">
+                <span className="text-[10px] font-semibold text-[var(--hud-ink-soft)]">
                   Bounds center: ({bb.centerX.toFixed(1)}, {bb.centerY.toFixed(1)})
                 </span>
               </div>

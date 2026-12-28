@@ -497,7 +497,7 @@ export function PinnedPhoto({
               <div
                 data-beboard-item-toolbar="true"
                 onPointerDown={(e) => e.stopPropagation()}
-                className="flex w-max max-w-[calc(100vw-16px)] flex-wrap items-center justify-center gap-1 rounded-[3px] border border-[#2B2118] bg-[#D8C49A] px-1.5 py-1 shadow-[0_3px_10px_rgba(0,0,0,0.45)]"
+                className="flex w-max max-w-[calc(100vw-16px)] flex-wrap items-center justify-center gap-1 rounded-[3px] border border-[var(--hud-ink)] bg-[var(--hud-paper)] px-1.5 py-1 shadow-[0_3px_10px_rgba(0,0,0,0.45)]"
               >
                 <button
                   type="button"
@@ -507,7 +507,7 @@ export function PinnedPhoto({
                   }}
                   title="View photo (Enter)"
                   aria-label="View photo (Enter)"
-                  className="flex items-center gap-1 rounded-[2px] border border-[#2B2118] bg-[#EADBB8] px-1.5 py-0.5 font-hud-data text-xs font-bold text-[#2B2118] hover:bg-[#F3E7C8]"
+                  className="flex items-center gap-1 rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] px-1.5 py-0.5 font-hud-data text-xs font-bold text-[var(--hud-ink)] hover:bg-[var(--hud-key-hover)]"
                 >
                   <Eye className="h-3 w-3" />
                   <span>View</span>
@@ -520,7 +520,7 @@ export function PinnedPhoto({
                   }}
                   title="Edit photo caption"
                   aria-label="Edit photo caption"
-                  className="flex items-center gap-1 rounded-[2px] border border-[#2B2118] bg-[#EADBB8] px-1.5 py-0.5 font-hud-data text-xs font-bold text-[#2B2118] hover:bg-[#F3E7C8]"
+                  className="flex items-center gap-1 rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] px-1.5 py-0.5 font-hud-data text-xs font-bold text-[var(--hud-ink)] hover:bg-[var(--hud-key-hover)]"
                 >
                   <MessageSquare className="h-3 w-3" />
                   <span>Caption</span>
@@ -539,7 +539,7 @@ export function PinnedPhoto({
                   }}
                   title="Zoom to photo (Z)"
                   aria-label="Zoom to photo (Z)"
-                  className="flex items-center justify-center rounded-[2px] border border-[#2B2118] bg-[#EADBB8] p-1 text-[#2B2118] hover:bg-[#F3E7C8]"
+                  className="flex items-center justify-center rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] p-1 text-[var(--hud-ink)] hover:bg-[var(--hud-key-hover)]"
                 >
                   <ZoomIn className="h-3 w-3" />
                 </button>
@@ -551,7 +551,7 @@ export function PinnedPhoto({
                   }}
                   title="Duplicate photo"
                   aria-label="Duplicate photo"
-                  className="flex items-center justify-center rounded-[2px] border border-[#2B2118] bg-[#EADBB8] p-1 text-[#2B2118] hover:bg-[#F3E7C8]"
+                  className="flex items-center justify-center rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] p-1 text-[var(--hud-ink)] hover:bg-[var(--hud-key-hover)]"
                 >
                   <Copy className="h-3 w-3" />
                 </button>
@@ -564,7 +564,7 @@ export function PinnedPhoto({
                   }}
                   title="Delete photo (Delete)"
                   aria-label="Delete photo"
-                  className="flex items-center justify-center rounded-[2px] border border-[#8E2F25]/60 bg-[#EADBB8] p-1 text-[#8E2F25] hover:bg-[#F3E7C8]"
+                  className="flex items-center justify-center rounded-[2px] border border-[var(--hud-red)]/60 bg-[var(--hud-key-bg)] p-1 text-[var(--hud-red)] hover:bg-[var(--hud-key-hover)]"
                 >
                   <Trash2 className="h-3 w-3" />
                 </button>

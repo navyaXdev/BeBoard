@@ -17,7 +17,7 @@ import {
 } from '../../types/board';
 import { clearAllBoardSelections } from '../../utils/selectionConsistency';
 import { canCreateTextBoxOnBoardDoubleClick } from '../../utils/textBoxBounds';
-import { getBoardTextures } from '../../utils/textures';
+import { getBoardTextures, getWhiteboardTextures } from '../../utils/textures';
 
 const TILE_WORLD_SIZE = 4.0;
 
@@ -33,6 +33,7 @@ const GRID_VERTEX_SHADER = /* glsl */ `
 const GRID_FRAGMENT_SHADER = /* glsl */ `
   varying vec2 vWorldPos;
   uniform float uOpacity;
+  uniform float uIsWhiteboard;
 
   float gridLine(vec2 coord, float spacing, float thickness) {
     vec2 p = coord / spacing;
@@ -58,7 +59,9 @@ const GRID_FRAGMENT_SHADER = /* glsl */ `
     float alpha = max(max(sub, major), max(section, crossHair)) * uOpacity;
     if (alpha < 0.004) discard;
 
-    vec3 gridColor = mix(vec3(0.45, 0.78, 0.64), vec3(0.72, 0.94, 0.84), clamp(section + crossHair, 0.0, 1.0));
+    vec3 chalkGridColor = mix(vec3(0.45, 0.78, 0.64), vec3(0.72, 0.94, 0.84), clamp(section + crossHair, 0.0, 1.0));
+    vec3 whiteGridColor = mix(vec3(0.46, 0.55, 0.64), vec3(0.24, 0.34, 0.45), clamp(section + crossHair, 0.0, 1.0));
+    vec3 gridColor = mix(chalkGridColor, whiteGridColor, uIsWhiteboard);
     gl_FragColor = vec4(gridColor, alpha);
   }
 `;
@@ -66,14 +69,16 @@ const GRID_FRAGMENT_SHADER = /* glsl */ `
 export function Board() {
   const bounds = useBoardStore((s) => s.bounds);
   const showGrid = useBoardStore((s) => s.showGrid);
+  const boardType = useBoardStore((s) => s.boardType);
+  const isWhiteboard = boardType === 'whiteboard';
   const gl = useThree((s) => s.gl);
 
   const { width, height, centerX, centerY } = getBoardDimensions(bounds);
 
   const textures = useMemo(() => {
     const maxAniso = Math.min(16, gl.capabilities.getMaxAnisotropy());
-    return getBoardTextures(maxAniso);
-  }, [gl]);
+    return isWhiteboard ? getWhiteboardTextures(maxAniso) : getBoardTextures(maxAniso);
+  }, [gl, isWhiteboard]);
 
   const frontGeomRef = useRef<THREE.PlaneGeometry>(null);
 
@@ -102,12 +107,18 @@ export function Board() {
         fragmentShader: GRID_FRAGMENT_SHADER,
         uniforms: {
           uOpacity: { value: 0.24 },
+          uIsWhiteboard: { value: 0 },
         },
         transparent: true,
         depthWrite: false,
       }),
     []
   );
+
+  useLayoutEffect(() => {
+    gridMaterial.uniforms.uIsWhiteboard.value = isWhiteboard ? 1 : 0;
+    gridMaterial.uniforms.uOpacity.value = isWhiteboard ? 0.2 : 0.24;
+  }, [gridMaterial, isWhiteboard]);
 
   const handleDoubleClick = (e: ThreeEvent<MouseEvent>) => {
     const boardState = useBoardStore.getState();
@@ -186,9 +197,9 @@ export function Board() {
       >
         <boxGeometry args={[1, 1, 1]} />
         <meshStandardMaterial
-          color="#131917"
-          roughness={0.88}
-          metalness={0.06}
+          color={isWhiteboard ? '#cbd1d6' : '#131917'}
+          roughness={isWhiteboard ? 0.45 : 0.88}
+          metalness={isWhiteboard ? 0.28 : 0.06}
         />
       </mesh>
 
@@ -212,7 +223,7 @@ export function Board() {
         <meshStandardMaterial color="#181c1a" roughness={0.75} metalness={0.35} />
       </mesh>
 
-      {/* Matte green felt/chalkboard surface at z = 0.001 */}
+      {/* Shared board writing surface at z = 0.001 (Green Chalkboard or White Magnetic Board) */}
       <mesh
         position={[centerX, centerY, 0.001]}
         scale={[width, height, 1]}
@@ -222,12 +233,13 @@ export function Board() {
       >
         <planeGeometry ref={frontGeomRef} args={[1, 1]} />
         <meshStandardMaterial
+          key={boardType}
           map={textures.map}
           roughnessMap={textures.roughnessMap}
           bumpMap={textures.bumpMap}
-          bumpScale={0.018}
-          roughness={0.92}
-          metalness={0.02}
+          bumpScale={isWhiteboard ? 0.004 : 0.018}
+          roughness={isWhiteboard ? 0.28 : 0.92}
+          metalness={isWhiteboard ? 0.05 : 0.02}
         />
       </mesh>
 

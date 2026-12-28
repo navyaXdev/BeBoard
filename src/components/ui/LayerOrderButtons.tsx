@@ -27,7 +27,7 @@ export function LayerOrderButtons({
 
   const btnClass = compact
     ? 'hud-key flex h-[26px] w-[26px] items-center justify-center rounded-[2px] disabled:opacity-40'
-    : 'flex items-center justify-center rounded-[2px] border border-[#2B2118] bg-[#EADBB8] p-1 text-[#2B2118] hover:bg-[#F3E7C8] disabled:opacity-40';
+    : 'flex items-center justify-center rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-key-bg)] p-1 text-[var(--hud-ink)] hover:bg-[var(--hud-key-hover)] disabled:opacity-40';
 
   const iconClass = compact ? 'h-3.5 w-3.5' : 'h-3 w-3';
 
@@ -35,7 +35,7 @@ export function LayerOrderButtons({
     <div
       role="group"
       aria-label="Layer order"
-      className="flex items-center gap-1 border-l border-[#2B2118]/35 pl-1"
+      className="flex items-center gap-1 border-l border-[var(--hud-ink)]/35 pl-1"
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
     >

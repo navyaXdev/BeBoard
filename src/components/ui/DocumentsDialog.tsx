@@ -43,12 +43,12 @@ function LibraryThumb({ docId }: { docId: string }) {
       <img
         src={url}
         alt=""
-        className="h-14 w-11 shrink-0 rounded-[2px] border border-[#2B2118]/40 bg-white object-contain"
+        className="h-14 w-11 shrink-0 rounded-[2px] border border-[var(--hud-ink)]/40 bg-white object-contain"
       />
     );
   }
   return (
-    <div className="flex h-14 w-11 shrink-0 items-center justify-center rounded-[2px] border border-[#2B2118]/40 bg-[#F4EFE4] text-[#5B4735]">
+    <div className="flex h-14 w-11 shrink-0 items-center justify-center rounded-[2px] border border-[var(--hud-ink)]/40 bg-[var(--hud-input-bg)] text-[var(--hud-ink-soft)]">
       <FileText className="h-5 w-5" />
     </div>
   );
@@ -80,7 +80,7 @@ function DocumentLibraryRow({
   };
 
   return (
-    <div className="flex flex-col gap-2 rounded-[3px] border border-[#2B2118]/50 bg-[#EADBB8]/75 p-2.5 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-2 rounded-[3px] border border-[var(--hud-ink)]/50 bg-[var(--hud-key-bg)]/75 p-2.5 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex min-w-0 items-center gap-2.5">
         <LibraryThumb docId={doc.id} />
         <div className="min-w-0 flex-1">
@@ -106,7 +106,7 @@ function DocumentLibraryRow({
                   }
                 }}
                 onBlur={commitRename}
-                className="min-w-0 flex-1 rounded-[2px] border border-[#2B2118] bg-[#F7F1E1] px-2 py-0.5 font-hud-data text-sm font-bold text-[#2B2118] focus:outline-none"
+                className="min-w-0 flex-1 rounded-[2px] border border-[var(--hud-ink)] bg-[var(--hud-input-bg)] px-2 py-0.5 font-hud-data text-sm font-bold text-[var(--hud-ink)] focus:outline-none"
               />
               <button
                 type="button"
@@ -120,7 +120,7 @@ function DocumentLibraryRow({
             </div>
           ) : (
             <div className="flex items-center gap-1.5">
-              <span className="truncate font-hud-data text-sm font-bold text-[#2B2118]">
+              <span className="truncate font-hud-data text-sm font-bold text-[var(--hud-ink)]">
                 {doc.title}
               </span>
               <button
@@ -128,13 +128,13 @@ function DocumentLibraryRow({
                 onClick={() => setEditing(true)}
                 aria-label={`Rename ${doc.title}`}
                 title="Rename document"
-                className="rounded-[2px] p-1 text-[#5B4735] hover:bg-[#D8C49A] hover:text-[#2B2118] focus-visible:outline-2 focus-visible:outline-[#2B2118]"
+                className="rounded-[2px] p-1 text-[var(--hud-ink-soft)] hover:bg-[var(--hud-paper)] hover:text-[var(--hud-ink)] focus-visible:outline-2 focus-visible:outline-[var(--hud-focus-ring)]"
               >
                 <Pencil className="h-3 w-3" />
               </button>
             </div>
           )}
-          <div className="font-hud-data text-xs font-semibold text-[#5B4735]">
+          <div className="font-hud-data text-xs font-semibold text-[var(--hud-ink-soft)]">
             {doc.pageCount} {doc.pageCount === 1 ? 'page' : 'pages'} · {formatByteSize(doc.byteSize)}
           </div>
         </div>
@@ -154,7 +154,7 @@ function DocumentLibraryRow({
           type="button"
           onClick={() => onDelete(doc)}
           aria-label={`Delete PDF ${doc.title}`}
-          className="hud-key flex min-h-[36px] items-center gap-1 rounded-[2px] border border-[#8E2F25]/60 px-2.5 font-hud-heading text-xs text-[#8E2F25]"
+          className="hud-key flex min-h-[36px] items-center gap-1 rounded-[2px] border border-[var(--hud-red)]/60 px-2.5 font-hud-heading text-xs text-[var(--hud-red)]"
         >
           <Trash2 className="h-3.5 w-3.5" />
           <span>Delete</span>
@@ -320,10 +320,10 @@ export function DocumentsDialog() {
         {/* Header */}
         <div className="relative flex items-center justify-between gap-2 pb-3">
           <div>
-            <h2 className="font-hud-heading text-base text-[#2B2118]">
+            <h2 className="font-hud-heading text-base text-[var(--hud-ink)]">
               Case Documents ({files.length} / {MAX_DOCUMENT_FILES})
             </h2>
-            <p className="font-hud-data text-xs font-semibold text-[#5B4735]">
+            <p className="font-hud-data text-xs font-semibold text-[var(--hud-ink-soft)]">
               PDF files stored locally on this device (max 40 MB · 300 pages)
             </p>
           </div>
@@ -364,7 +364,7 @@ export function DocumentsDialog() {
             <Upload className="h-4 w-4" />
             <span>{isLoadingFile ? 'Reading PDF...' : 'Upload PDF'}</span>
           </button>
-          <span className="font-hud-data text-xs font-semibold text-[#5B4735]">
+          <span className="font-hud-data text-xs font-semibold text-[var(--hud-ink-soft)]">
             Or drop any .pdf file directly onto the board
           </span>
         </div>
@@ -372,7 +372,7 @@ export function DocumentsDialog() {
         {localError && (
           <div
             role="alert"
-            className="relative mb-3 rounded-[2px] border border-[#8E2F25] bg-[#EADBB8] px-3 py-1.5 font-hud-data text-xs font-bold text-[#8E2F25]"
+            className="relative mb-3 rounded-[2px] border border-[var(--hud-red)] bg-[var(--hud-key-bg)] px-3 py-1.5 font-hud-data text-xs font-bold text-[var(--hud-red)]"
           >
             {localError}
           </div>
@@ -381,7 +381,7 @@ export function DocumentsDialog() {
         {/* Document list */}
         <div className="relative flex-1 space-y-2 overflow-y-auto pr-0.5">
           {files.length === 0 ? (
-            <div className="rounded-[3px] border border-dashed border-[#8A6F4D] bg-[#EADBB8]/40 p-6 text-center font-hud-data text-sm font-semibold text-[#5B4735]">
+            <div className="rounded-[3px] border border-dashed border-[var(--hud-paper-stitch)] bg-[var(--hud-key-bg)]/40 p-6 text-center font-hud-data text-sm font-semibold text-[var(--hud-ink-soft)]">
               No PDF documents yet. Upload a PDF or drop one onto the board to select pages to pin.
             </div>
           ) : (

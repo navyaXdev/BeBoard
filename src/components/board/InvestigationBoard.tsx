@@ -9,6 +9,7 @@ import { PhotosLayer } from './PhotosLayer';
 import { DocumentsLayer } from './DocumentsLayer';
 import { RopesLayer } from './RopesLayer';
 import { Lighting } from './Lighting';
+import { Environment3D } from '../environment/Environment3D';
 import { CameraRig } from './CameraRig';
 import { TextBoxesLayer } from './TextBoxesLayer';
 import { ShapesLayer } from './ShapesLayer';
@@ -66,7 +67,8 @@ export function InvestigationBoard() {
         onContextMenu={(e) => e.preventDefault()}
       >
         <Suspense fallback={null}>
-          <Lighting />
+          <Lighting includeBackdrop={false} />
+          <Environment3D />
           <Board />
           <TextBoxesLayer />
           <ShapesLayer />

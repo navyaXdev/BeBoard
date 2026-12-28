@@ -64,7 +64,7 @@ function ShapeHeaderPreview({
   return (
     <div
       aria-hidden="true"
-      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[3px] border border-[#2B2118]/55 bg-[#EADBB8] shadow-[inset_0_1px_2px_rgba(43,33,24,0.14)]"
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[3px] border border-[var(--hud-ink)]/55 bg-[var(--hud-key-bg)] shadow-[inset_0_1px_2px_rgba(43,33,24,0.14)]"
     >
       {shape.shapeType === 'custom' && blobUrl ? (
         <img
@@ -91,7 +91,7 @@ function ShapeHeaderPreview({
           ))}
         </svg>
       ) : (
-        <span className="h-4 w-4 rounded-[2px] border border-[#2B2118]/50 bg-[#D8C49A]" />
+        <span className="h-4 w-4 rounded-[2px] border border-[var(--hud-ink)]/50 bg-[var(--hud-paper)]" />
       )}
     </div>
   );
@@ -148,7 +148,7 @@ function BufferedNumberInput({
 
   return (
     <label className="flex min-w-0 flex-col gap-1 font-bold">
-      <span className="text-[11px] text-[#3E3024]">{label}</span>
+      <span className="text-[11px] text-[var(--hud-ink-soft)]">{label}</span>
       <input
         type="number"
         min={min}
@@ -178,7 +178,7 @@ function BufferedNumberInput({
             e.currentTarget.blur();
           }
         }}
-        className="h-8 w-full min-w-0 rounded-[2px] border border-[#2B2118]/75 bg-[#EFE3C7] px-2 py-1 font-hud-data text-xs font-bold text-[#2B2118] focus:border-[#2B2118] focus:outline-2 focus:outline-[#2B2118] focus:outline-offset-0 disabled:opacity-60"
+        className="h-8 w-full min-w-0 rounded-[2px] border border-[var(--hud-ink)]/75 bg-[var(--hud-input-bg)] px-2 py-1 font-hud-data text-xs font-bold text-[var(--hud-ink)] focus:border-[var(--hud-ink)] focus:outline-2 focus:outline-[var(--hud-focus-ring)] focus:outline-offset-0 disabled:opacity-60"
       />
     </label>
   );
@@ -298,7 +298,7 @@ export function ShapeInspector() {
         <span aria-hidden="true" className="hud-brass-rivet absolute right-2 bottom-2" />
 
         {/* Pinned Header: stays visible while property sections scroll */}
-        <div className="relative z-10 flex shrink-0 flex-col gap-2.5 border-b border-[#7E6544]/55 pb-2.5">
+        <div className="relative z-10 flex shrink-0 flex-col gap-2.5 border-b border-[var(--hud-paper-border)]/55 pb-2.5">
           <div className="flex items-start gap-2.5">
             <ShapeHeaderPreview
               shape={shape}
@@ -306,10 +306,10 @@ export function ShapeInspector() {
               supportsFill={supportsFill}
             />
             <div className="min-w-0 flex-1">
-              <h2 className="break-words font-hud-heading text-sm leading-tight text-[#2B2118]">
+              <h2 className="break-words font-hud-heading text-sm leading-tight text-[var(--hud-ink)]">
                 {title}
               </h2>
-              <p className="mt-0.5 font-hud-data text-xs font-bold text-[#574433]">
+              <p className="mt-0.5 font-hud-data text-xs font-bold text-[var(--hud-ink-soft)]">
                 {shape.locked
                   ? 'Locked on board'
                   : `${shape.width.toFixed(1)} × ${shape.height.toFixed(1)} u`}
@@ -357,7 +357,7 @@ export function ShapeInspector() {
               </button>
             </div>
 
-            <span aria-hidden="true" className="h-5 w-[1px] bg-[#8A6F4D]/60" />
+            <span aria-hidden="true" className="h-5 w-[1px] bg-[var(--hud-paper-stitch)]/60" />
 
             <div className="flex flex-[1.5] items-center gap-1">
               <button
@@ -389,7 +389,7 @@ export function ShapeInspector() {
                 onClick={() => deleteBoardSelection([{ kind: 'shape', id: shape.id }])}
                 title={shape.locked ? 'Unlock before deleting' : 'Delete shape (Delete)'}
                 aria-label="Delete shape"
-                className="hud-key flex h-8 flex-1 items-center justify-center rounded-[2px] border-[#8E2F25]/60 text-[#8E2F25]"
+                className="hud-key flex h-8 flex-1 items-center justify-center rounded-[2px] border-[var(--hud-red)]/60 text-[var(--hud-red)]"
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
@@ -398,11 +398,11 @@ export function ShapeInspector() {
         </div>
 
         {/* Independently Scrollable Property Sections */}
-        <div className="hud-thin-scroll relative z-10 mt-2.5 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden overscroll-contain pb-1 pr-1.5 font-hud-data text-xs text-[#2B2118]">
+        <div className="hud-thin-scroll relative z-10 mt-2.5 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden overscroll-contain pb-1 pr-1.5 font-hud-data text-xs text-[var(--hud-ink)]">
           {statusMessage && (
             <p
               role="status"
-              className="rounded-[2px] border border-[#8E2F25] bg-[#F5D6CE] px-2.5 py-1.5 text-[11px] font-bold text-[#5A1B15]"
+              className="rounded-[2px] border border-[var(--hud-red)] bg-[var(--hud-danger-bg)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--hud-red-ink)]"
             >
               {statusMessage}
             </p>
@@ -410,7 +410,7 @@ export function ShapeInspector() {
 
           {/* FILL SECTION */}
           <section aria-label="Fill properties" className="flex min-w-0 flex-col gap-2.5">
-            <h3 className="font-hud-heading text-[11px] tracking-[0.1em] text-[#574433]">
+            <h3 className="font-hud-heading text-[11px] tracking-[0.1em] text-[var(--hud-ink-soft)]">
               Fill
             </h3>
             <ShapeColorControl
@@ -438,9 +438,9 @@ export function ShapeInspector() {
           {/* BORDER SECTION */}
           <section
             aria-label="Border properties"
-            className="flex min-w-0 flex-col gap-2.5 border-t border-dashed border-[#7E6544]/55 pt-3"
+            className="flex min-w-0 flex-col gap-2.5 border-t border-dashed border-[var(--hud-paper-border)]/55 pt-3"
           >
-            <h3 className="font-hud-heading text-[11px] tracking-[0.1em] text-[#574433]">
+            <h3 className="font-hud-heading text-[11px] tracking-[0.1em] text-[var(--hud-ink-soft)]">
               Border
             </h3>
 
@@ -463,7 +463,7 @@ export function ShapeInspector() {
               <label className="flex min-w-0 flex-col gap-1.5 font-bold">
                 <span className="flex items-center justify-between gap-1">
                   <span>Border Width</span>
-                  <span className="text-[#574433]">
+                  <span className="text-[var(--hud-ink-soft)]">
                     {Math.round(shape.strokeWidth * 100)}
                   </span>
                 </span>
@@ -487,7 +487,7 @@ export function ShapeInspector() {
               <label className="flex min-w-0 flex-col gap-1.5 font-bold">
                 <span className="flex items-center justify-between gap-1">
                   <span>Opacity</span>
-                  <span className="text-[#574433]">{opacityPct}%</span>
+                  <span className="text-[var(--hud-ink-soft)]">{opacityPct}%</span>
                 </span>
                 <input
                   type="range"
@@ -549,11 +549,11 @@ export function ShapeInspector() {
           <section
             aria-label="Geometry properties"
             className={[
-              'flex min-w-0 flex-col gap-2.5 border-t border-dashed border-[#7E6544]/55 pt-3',
+              'flex min-w-0 flex-col gap-2.5 border-t border-dashed border-[var(--hud-paper-border)]/55 pt-3',
               shape.locked ? 'opacity-50 pointer-events-none' : '',
             ].join(' ')}
           >
-            <h3 className="font-hud-heading text-[11px] tracking-[0.1em] text-[#574433]">
+            <h3 className="font-hud-heading text-[11px] tracking-[0.1em] text-[var(--hud-ink-soft)]">
               Geometry
             </h3>
 
@@ -561,7 +561,7 @@ export function ShapeInspector() {
               <label className="flex min-w-0 flex-col gap-1.5 font-bold">
                 <span className="flex items-center justify-between gap-1">
                   <span>Corner Roundness</span>
-                  <span className="text-[#574433]">
+                  <span className="text-[var(--hud-ink-soft)]">
                     {Math.round(shape.cornerRadiusRatio * 100)}%
                   </span>
                 </span>
@@ -620,7 +620,7 @@ export function ShapeInspector() {
               <label className="flex min-w-0 flex-1 flex-col gap-1.5 font-bold">
                 <span className="flex items-center justify-between gap-1">
                   <span>Rotation</span>
-                  <span className="text-[#574433]">{rotDeg}°</span>
+                  <span className="text-[var(--hud-ink-soft)]">{rotDeg}°</span>
                 </span>
                 <input
                   type="range"
@@ -653,9 +653,9 @@ export function ShapeInspector() {
           {/* LAYER ORDER SECTION */}
           <section
             aria-label="Layer order properties"
-            className="flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-[#7E6544]/55 pt-3"
+            className="flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-[var(--hud-paper-border)]/55 pt-3"
           >
-            <h3 className="font-hud-heading text-[11px] tracking-[0.1em] text-[#574433]">
+            <h3 className="font-hud-heading text-[11px] tracking-[0.1em] text-[var(--hud-ink-soft)]">
               Layer Order
             </h3>
             <LayerOrderButtons kind="shape" id={shape.id} compact />

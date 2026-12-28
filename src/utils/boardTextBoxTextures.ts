@@ -1,10 +1,25 @@
 import * as THREE from 'three';
+import type { BoardType } from '../types/board';
 import {
   type BoardTextBox,
   type TextBoxFontFamily,
   resolveTextBoxFontFace,
 } from '../types/textBox';
+import {
+  getAnnotationMaterialConfig,
+  hashStringToSeed,
+} from './annotationMaterialConfig';
 import { clampTextBoxText, layoutStyledTextLines } from './textBoxBounds';
+
+export const TEXTBOX_TEXTURE_BUDGET_BYTES = 24 * 1024 * 1024; // 24 MiB LRU cap
+export const TEXTBOX_RES_TIERS = [256, 384, 512] as const;
+export type TextBoxResTier = (typeof TEXTBOX_RES_TIERS)[number];
+
+export interface TextBoxMaterialOptions {
+  boardType?: BoardType;
+  pxPerUnit?: TextBoxResTier;
+  textGrainOverride?: number;
+}
 
 export type BoardTextBoxTextureInput = Pick<
   BoardTextBox,
@@ -38,17 +53,86 @@ export interface TextBoxRenderStyleSpec {
 interface TextBoxCacheEntry {
   key: string;
   texture: THREE.CanvasTexture;
+  bytes: number;
   refCount: number;
+  lastUsed: number;
   pendingDisposeRaf: number | null;
 }
 
 const textureCache = new Map<string, TextBoxCacheEntry>();
+let totalCacheBytes = 0;
+let lruCounter = 0;
+
+function estimateTextureBytes(w: number, h: number): number {
+  return Math.ceil(w * h * 4 * 1.3333);
+}
+
+/**
+ * DPR-aware resolution tier selector with +-15% hysteresis to prevent zoom-boundary thrashing.
+ */
+export function selectTextBoxResolutionTier(
+  requiredPxPerUnit: number,
+  currentTier: TextBoxResTier = 256
+): TextBoxResTier {
+  const safeReq = Number.isFinite(requiredPxPerUnit) ? Math.max(64, requiredPxPerUnit) : 256;
+  const h = 0.15;
+  if (currentTier === 256) {
+    if (safeReq > 384 * (1 + h)) return 512;
+    if (safeReq > 256 * (1 + h)) return 384;
+    return 256;
+  }
+  if (currentTier === 384) {
+    if (safeReq > 384 * (1 + h)) return 512;
+    if (safeReq < 256 * (1 - h)) return 256;
+    return 384;
+  }
+  // currentTier === 512
+  if (safeReq < 256 * (1 - h)) return 256;
+  if (safeReq < 384 * (1 - h)) return 384;
+  return 512;
+}
+
+function evictUnreferencedIfOverBudget(neededBytes: number): void {
+  if (totalCacheBytes + neededBytes <= TEXTBOX_TEXTURE_BUDGET_BYTES) return;
+  const candidates = Array.from(textureCache.values())
+    .filter((entry) => entry.refCount === 0)
+    .sort((a, b) => a.lastUsed - b.lastUsed);
+
+  for (const victim of candidates) {
+    if (totalCacheBytes + neededBytes <= TEXTBOX_TEXTURE_BUDGET_BYTES) break;
+    if (
+      victim.pendingDisposeRaf !== null &&
+      typeof window !== 'undefined' &&
+      typeof window.cancelAnimationFrame === 'function'
+    ) {
+      window.cancelAnimationFrame(victim.pendingDisposeRaf);
+      victim.pendingDisposeRaf = null;
+    }
+    textureCache.delete(victim.key);
+    totalCacheBytes = Math.max(0, totalCacheBytes - victim.bytes);
+    victim.texture.dispose();
+  }
+}
+
+export function getBoardTextBoxTextureCacheBytes(): number {
+  return totalCacheBytes;
+}
 
 export function buildBoardTextBoxTextureKey(
   box: BoardTextBoxTextureInput,
-  fontVersion = 0
+  fontVersion = 0,
+  options: TextBoxMaterialOptions = {}
 ): string {
+  const boardType: BoardType = options.boardType ?? 'chalkboard';
+  const pxPerUnit: TextBoxResTier = options.pxPerUnit ?? 256;
+  const grainKey =
+    typeof options.textGrainOverride === 'number' && Number.isFinite(options.textGrainOverride)
+      ? Math.round(options.textGrainOverride * 1000)
+      : '';
   return JSON.stringify([
+    boardType,
+    pxPerUnit,
+    grainKey,
     box.text,
     box.color.toUpperCase(),
     box.fontFamily,
@@ -172,13 +256,118 @@ function drawStrokeBox(
   }
 }
 
+function hash2DInt(ix: number, iy: number, seed: number): number {
+  let n = (Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041)) | 0;
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+function smoothValueNoise2D(x: number, y: number, seed: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const a = hash2DInt(ix, iy, seed);
+  const b = hash2DInt(ix + 1, iy, seed);
+  const c = hash2DInt(ix, iy + 1, seed);
+  const d = hash2DInt(ix + 1, iy + 1, seed);
+  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+
+function applyBoardFinishToTextCanvas(
+  ctx: CanvasRenderingContext2D,
+  canvasW: number,
+  canvasH: number,
+  box: BoardTextBoxTextureInput,
+  boardType: BoardType,
+  textGrainOverride?: number
+): void {
+  // Boxes with opaque card backgrounds stay crisp — skip board surface grain completely
+  if (box.backgroundColor !== null) return;
+  if (typeof ctx.getImageData !== 'function' || typeof ctx.putImageData !== 'function') {
+    return;
+  }
+
+  const cfg = getAnnotationMaterialConfig(boardType);
+  const rawGrain =
+    typeof textGrainOverride === 'number' && Number.isFinite(textGrainOverride)
+      ? Math.max(0, Math.min(0.6, textGrainOverride))
+      : cfg.tools.pen.textGrainStrength;
+
+  // Deterministic seed derived from text box identity/content (zero Math.random)
+  const seed = Math.round(hashStringToSeed(`${box.text}|${box.color}|${boardType}`) * 100) | 0;
+  const unitPerPxX = Math.max(0.25, box.width) / Math.max(1, canvasW);
+  const unitPerPxY = Math.max(0.25, box.height) / Math.max(1, canvasH);
+
+  if (boardType === 'chalkboard') {
+    // Scale chalk finish gently down for tiny font sizes so glyphs stay sharp & readable
+    const legibilityScale =
+      box.fontSize <= 0.18 ? 0.38 : box.fontSize <= 0.24 ? 0.58 : 1.0;
+    const strength = rawGrain * legibilityScale;
+    if (strength <= 0.005) return;
+
+    const img = ctx.getImageData(0, 0, canvasW, canvasH);
+    const data = img.data;
+    // Coherent world-scaled rotated FBM avoids white-noise salt-and-pepper static on glyphs
+    const coarseScale = 1 / 0.068;
+    const toothScale = 1 / 0.024;
+    const minRetention = box.fontSize <= 0.18 ? 0.80 : 0.72;
+
+    for (let y = 0; y < canvasH; y++) {
+      const wy = y * unitPerPxY;
+      const rowStart = y * canvasW * 4;
+      for (let x = 0; x < canvasW; x++) {
+        const idx = rowStart + x * 4 + 3;
+        const a = data[idx];
+        if (a === 0) continue;
+        const wx = x * unitPerPxX;
+        // Rotated second octave removes horizontal/vertical grid repetition
+        const rx = wx * 0.8 - wy * 0.6;
+        const ry = wx * 0.6 + wy * 0.8;
+        const clump = smoothValueNoise2D(wx * coarseScale, wy * coarseScale, seed);
+        const tooth = smoothValueNoise2D(rx * toothScale + 11.7, ry * toothScale - 4.3, seed + 37);
+        const combined = clump * 0.45 + tooth * 0.55;
+        const voidAmt = Math.max(0, 0.72 - combined) * 1.45;
+        const dust = 1.0 - voidAmt * strength;
+        data[idx] = Math.max(
+          0,
+          Math.min(255, Math.round(a * Math.max(minRetention, Math.min(1, dust))))
+        );
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  } else {
+    // Whiteboard dry-erase marker: crisp ink with subtle organic flow (<= 5%), zero chalk grain
+    const img = ctx.getImageData(0, 0, canvasW, canvasH);
+    const data = img.data;
+    for (let y = 0; y < canvasH; y++) {
+      const wy = y * unitPerPxY;
+      const rowStart = y * canvasW * 4;
+      for (let x = 0; x < canvasW; x++) {
+        const idx = rowStart + x * 4 + 3;
+        const a = data[idx];
+        if (a === 0) continue;
+        const wx = x * unitPerPxX;
+        const flow = smoothValueNoise2D(wx * 1.8, wy * 3.2, seed + 91);
+        const mod = 0.95 + flow * 0.05;
+        data[idx] = Math.min(255, Math.round(a * mod));
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+}
+
 function createBoardTextBoxCanvasTexture(
   box: BoardTextBoxTextureInput,
-  maxAniso: number
-): THREE.CanvasTexture | null {
+  maxAniso: number,
+  options: TextBoxMaterialOptions = {}
+): { texture: THREE.CanvasTexture; bytes: number } | null {
   if (typeof document === 'undefined') return null;
 
-  const pxPerUnit = 256;
+  const boardType: BoardType = options.boardType ?? 'chalkboard';
+  const pxPerUnit = options.pxPerUnit ?? 256;
   const maxSide = 2048;
   const safeW = Math.max(0.25, box.width);
   const safeH = Math.max(0.25, box.height);
@@ -439,6 +628,15 @@ function createBoardTextBoxCanvasTexture(
     curY += Math.max(fontSizePx * 0.9, line.lineHeightUnits * scaleY);
   }
 
+  applyBoardFinishToTextCanvas(
+    ctx,
+    canvasW,
+    canvasH,
+    box,
+    boardType,
+    options.textGrainOverride
+  );
+
   const tex = new THREE.CanvasTexture(canvas);
   tex.format = THREE.RGBAFormat;
   tex.premultiplyAlpha = false;
@@ -448,7 +646,7 @@ function createBoardTextBoxCanvasTexture(
   tex.magFilter = THREE.LinearFilter;
   tex.anisotropy = Math.min(8, Math.max(1, maxAniso));
   tex.needsUpdate = true;
-  return tex;
+  return { texture: tex, bytes: estimateTextureBytes(canvasW, canvasH) };
 }
 
 /**
@@ -459,9 +657,10 @@ function createBoardTextBoxCanvasTexture(
 export function ensureBoardTextBoxTextureSync(
   box: BoardTextBoxTextureInput,
   maxAniso = 4,
-  fontVersion = 0
+  fontVersion = 0,
+  options: TextBoxMaterialOptions = {}
 ): { key: string; texture: THREE.CanvasTexture | null } {
-  const key = buildBoardTextBoxTextureKey(box, fontVersion);
+  const key = buildBoardTextBoxTextureKey(box, fontVersion, options);
   const existing = textureCache.get(key);
   if (existing) {
     if (
@@ -472,19 +671,24 @@ export function ensureBoardTextBoxTextureSync(
       window.cancelAnimationFrame(existing.pendingDisposeRaf);
       existing.pendingDisposeRaf = null;
     }
+    existing.lastUsed = ++lruCounter;
     return { key, texture: existing.texture };
   }
 
-  const texture = createBoardTextBoxCanvasTexture(box, maxAniso);
-  if (!texture) return { key, texture: null };
+  const created = createBoardTextBoxCanvasTexture(box, maxAniso, options);
+  if (!created) return { key, texture: null };
 
+  evictUnreferencedIfOverBudget(created.bytes);
   textureCache.set(key, {
     key,
-    texture,
+    texture: created.texture,
+    bytes: created.bytes,
     refCount: 0,
+    lastUsed: ++lruCounter,
     pendingDisposeRaf: null,
   });
-  return { key, texture };
+  totalCacheBytes += created.bytes;
+  return { key, texture: created.texture };
 }
 
 export function retainBoardTextBoxTexture(key: string): void {
@@ -499,6 +703,7 @@ export function retainBoardTextBoxTexture(key: string): void {
     entry.pendingDisposeRaf = null;
   }
   entry.refCount += 1;
+  entry.lastUsed = ++lruCounter;
 }
 
 /**
@@ -507,9 +712,10 @@ export function retainBoardTextBoxTexture(key: string): void {
 export function acquireBoardTextBoxTexture(
   box: BoardTextBoxTextureInput,
   maxAniso = 4,
-  fontVersion = 0
+  fontVersion = 0,
+  options: TextBoxMaterialOptions = {}
 ): { key: string; texture: THREE.CanvasTexture | null } {
-  const res = ensureBoardTextBoxTextureSync(box, maxAniso, fontVersion);
+  const res = ensureBoardTextBoxTextureSync(box, maxAniso, fontVersion, options);
   if (res.texture) {
     retainBoardTextBoxTexture(res.key);
   }
@@ -524,6 +730,7 @@ export function releaseBoardTextBoxTexture(
   const entry = textureCache.get(key);
   if (!entry) return;
   entry.refCount = Math.max(0, entry.refCount - 1);
+  entry.lastUsed = ++lruCounter;
   if (entry.refCount > 0) return;
 
   const finalize = () => {
@@ -532,6 +739,7 @@ export function releaseBoardTextBoxTexture(
     current.pendingDisposeRaf = null;
     current.texture.dispose();
     textureCache.delete(key);
+    totalCacheBytes = Math.max(0, totalCacheBytes - current.bytes);
   };
 
   if (
@@ -568,4 +776,6 @@ export function clearBoardTextBoxTextureCacheForTests(): void {
     entry.texture.dispose();
   }
   textureCache.clear();
+  totalCacheBytes = 0;
+  lruCounter = 0;
 }

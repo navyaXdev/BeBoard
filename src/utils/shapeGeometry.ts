@@ -5,6 +5,11 @@ import {
   type ShapeStrokeDash,
   getShapeDefinition,
 } from '../types/shape';
+import {
+  type RawTriangleInput,
+  buildMaskedPolygonGeometry,
+  buildSingleCoverageGeometryFromTriangles,
+} from './strokeGeometry';
 
 export interface ShapePathSpec {
   /** Closed contour for fill & closed-border rendering (normalized XY centered around 0,0) */
@@ -444,18 +449,48 @@ function createPolygonBufferGeometry(
   return new THREE.ShapeGeometry(shapes);
 }
 
+function extractShapePolygonTris(
+  polygons: ReadonlyArray<ReadonlyArray<THREE.Vector2>>
+): Array<[RawTriangleInput, RawTriangleInput, RawTriangleInput]> {
+  const baseGeom = createPolygonBufferGeometry(polygons);
+  if (!baseGeom) return [];
+  const pos = baseGeom.getAttribute('position');
+  const idx = baseGeom.getIndex();
+  const count = idx ? idx.count : pos.count;
+  const tris: Array<[RawTriangleInput, RawTriangleInput, RawTriangleInput]> = [];
+  const make = (vi: number): RawTriangleInput => {
+    const x = pos.getX(vi);
+    const y = pos.getY(vi);
+    return { x, y, u: x, v: y, arc: x, across: y };
+  };
+  for (let i = 0; i < count; i += 3) {
+    const i0 = idx ? idx.getX(i) : i;
+    const i1 = idx ? idx.getX(i + 1) : i + 1;
+    const i2 = idx ? idx.getX(i + 2) : i + 2;
+    tris.push([make(i0), make(i1), make(i2)]);
+  }
+  baseGeom.dispose();
+  return tris;
+}
+
+/**
+ * Splits a contour into dashes while returning each run's continuous cumulative
+ * `startArcOffset` (gaps advance arc length so procedural grain NEVER resets!).
+ */
 function sampleDashedRuns(
   points: ReadonlyArray<THREE.Vector2>,
   closed: boolean,
   dashLen: number,
   gapLen: number
-): THREE.Vector2[][] {
+): Array<{ points: THREE.Vector2[]; startArcOffset: number }> {
   if (points.length < 2) return [];
   const segCount = closed ? points.length : points.length - 1;
-  const runs: THREE.Vector2[][] = [];
+  const runs: Array<{ points: THREE.Vector2[]; startArcOffset: number }> = [];
   let inDash = true;
   let remaining = dashLen;
+  let totalArc = 0;
   let currentRun: THREE.Vector2[] = [];
+  let currentStartArc = 0;
 
   for (let i = 0; i < segCount; i++) {
     const a = points[i];
@@ -468,12 +503,14 @@ function sampleDashedRuns(
 
     if (inDash && currentRun.length === 0) {
       currentRun.push(a.clone());
+      currentStartArc = totalArc;
     }
 
     while (cursor < segLen - 1e-6) {
       const step = Math.min(remaining, segLen - cursor);
       cursor += step;
       remaining -= step;
+      const worldArcNow = totalArc + cursor;
       const pt = a.clone().addScaledVector(dir, cursor);
 
       if (inDash) {
@@ -482,7 +519,9 @@ function sampleDashedRuns(
 
       if (remaining <= 1e-6) {
         if (inDash) {
-          if (currentRun.length >= 2) runs.push(currentRun);
+          if (currentRun.length >= 2) {
+            runs.push({ points: currentRun, startArcOffset: currentStartArc });
+          }
           currentRun = [];
           inDash = false;
           remaining = gapLen;
@@ -490,27 +529,38 @@ function sampleDashedRuns(
           inDash = true;
           remaining = dashLen;
           currentRun = [pt];
+          currentStartArc = worldArcNow;
         }
       }
     }
+    totalArc += segLen;
   }
   if (inDash && currentRun.length >= 2) {
-    runs.push(currentRun);
+    runs.push({ points: currentRun, startArcOffset: currentStartArc });
   }
   return runs;
 }
 
-function appendRibbonTriangles(
+function appendRibbonTrianglesWithCoords(
   points: ReadonlyArray<THREE.Vector2>,
   closed: boolean,
   halfWidth: number,
-  positions: number[]
+  outTris: Array<[RawTriangleInput, RawTriangleInput, RawTriangleInput]>,
+  startArcOffset = 0,
+  outerScale = 1
 ): void {
   const n = points.length;
   if (n < 2) return;
 
   const inner: THREE.Vector2[] = new Array(n);
   const outer: THREE.Vector2[] = new Array(n);
+  const cumArc: number[] = new Array(n + 1);
+  cumArc[0] = startArcOffset;
+  for (let i = 0; i < (closed ? n : n - 1); i++) {
+    const a = points[i];
+    const b = points[(i + 1) % n];
+    cumArc[i + 1] = cumArc[i] + a.distanceTo(b);
+  }
 
   for (let i = 0; i < n; i++) {
     const prev = points[(i - 1 + n) % n];
@@ -554,52 +604,44 @@ function appendRibbonTriangles(
   const segs = closed ? n : n - 1;
   for (let i = 0; i < segs; i++) {
     const j = (i + 1) % n;
-    const oA = outer[i];
-    const iA = inner[i];
-    const oB = outer[j];
-    const iB = inner[j];
-
-    positions.push(
-      oA.x, oA.y, 0,
-      iA.x, iA.y, 0,
-      oB.x, oB.y, 0,
-      iA.x, iA.y, 0,
-      iB.x, iB.y, 0,
-      oB.x, oB.y, 0
-    );
+    const arcA = cumArc[i];
+    const arcB = cumArc[i + 1];
+    const oA: RawTriangleInput = { x: outer[i].x, y: outer[i].y, u: arcA, v: 1, arc: arcA, across: outerScale };
+    const iA: RawTriangleInput = { x: inner[i].x, y: inner[i].y, u: arcA, v: 0, arc: arcA, across: -outerScale };
+    const oB: RawTriangleInput = { x: outer[j].x, y: outer[j].y, u: arcB, v: 1, arc: arcB, across: outerScale };
+    const iB: RawTriangleInput = { x: inner[j].x, y: inner[j].y, u: arcB, v: 0, arc: arcB, across: -outerScale };
+    outTris.push([oA, iA, oB]);
+    outTris.push([iA, iB, oB]);
   }
 }
 
-function createRibbonStrokeGeometry(
+function createRibbonStrokeRawTris(
   polylines: ReadonlyArray<{ points: THREE.Vector2[]; closed: boolean }>,
   strokeWidth: number,
-  dash: ShapeStrokeDash
-): THREE.BufferGeometry | null {
-  const hw = Math.max(0.008, strokeWidth * 0.5);
-  const positions: number[] = [];
+  dash: ShapeStrokeDash,
+  outerScale = 1
+): Array<[RawTriangleInput, RawTriangleInput, RawTriangleInput]> {
+  const hw = Math.max(0.008, strokeWidth * 0.5) * outerScale;
+  const tris: Array<[RawTriangleInput, RawTriangleInput, RawTriangleInput]> = [];
 
   for (const poly of polylines) {
     if (dash === 'solid') {
-      appendRibbonTriangles(poly.points, poly.closed, hw, positions);
+      appendRibbonTrianglesWithCoords(poly.points, poly.closed, hw, tris, 0, outerScale);
     } else {
       const dashLen = dash === 'dotted' ? strokeWidth * 1.15 : strokeWidth * 2.8;
       const gapLen = dash === 'dotted' ? strokeWidth * 1.55 : strokeWidth * 1.75;
       const runs = sampleDashedRuns(poly.points, poly.closed, dashLen, gapLen);
       for (const run of runs) {
-        appendRibbonTriangles(run, false, hw, positions);
+        appendRibbonTrianglesWithCoords(run.points, false, hw, tris, run.startArcOffset, outerScale);
       }
     }
   }
-
-  if (positions.length === 0) return null;
-  const geom = new THREE.BufferGeometry();
-  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geom.computeVertexNormals();
-  return geom;
+  return tris;
 }
 
 /**
- * Builds complete crisp vector 3D geometries for any of the 20 built-in shapes.
+ * Builds complete single-coverage crisp vector 3D geometries for any of the 20 built-in shapes.
+ * Subtracts outline triangles from fill triangles so opacity < 1 NEVER double-blends along borders.
  */
 export function buildBuiltInShapeGeometries(
   kind: BuiltInShapeKind,
@@ -611,16 +653,52 @@ export function buildBuiltInShapeGeometries(
     cornerRadiusRatio: number;
     arrowheadScale: number;
     curveAmount: number;
+    opacity?: number;
+    seed?: number;
+    hasOutline?: boolean;
+    hazePadRatio?: number;
   }
 ): BuiltShapeGeometries {
+  const opacity = Number.isFinite(options.opacity) ? options.opacity! : 1;
+  const seed = Number.isFinite(options.seed) ? options.seed! : 0;
+  const hasOutline = options.hasOutline ?? true;
+  const hazePadRatio = Math.max(0, Number.isFinite(options.hazePadRatio) ? options.hazePadRatio! : 0);
+  const outerScale = 1 + hazePadRatio;
+
   const spec = computeBuiltInShapePaths(kind, width, height, options);
-  const fillGeom = spec.fillLoop ? createPolygonBufferGeometry([spec.fillLoop]) : null;
-  const strokeGeom = createRibbonStrokeGeometry(
+  const strokeRawTris = createRibbonStrokeRawTris(
     spec.strokePolylines,
     options.strokeWidth,
-    options.strokeDash
+    options.strokeDash,
+    outerScale
   );
-  const arrowheadGeom = createPolygonBufferGeometry(spec.arrowheadPolygons);
+  // Mask fill strictly against the full 1.0x core unpadded outline on BOTH boards
+  // so fills never double-blend underneath the outline (zero dark seam, strict 0 overlap).
+  const maskStrokeTris = hasOutline
+    ? hazePadRatio > 0.001
+      ? createRibbonStrokeRawTris(spec.strokePolylines, options.strokeWidth, options.strokeDash, 1.0)
+      : strokeRawTris
+    : [];
+
+  const strokeGeom = buildSingleCoverageGeometryFromTriangles(
+    strokeRawTris,
+    opacity,
+    seed,
+    options.strokeWidth
+  ).geometry;
+
+  const fillRawTris = spec.fillLoop ? extractShapePolygonTris([spec.fillLoop]) : [];
+  const fillGeom =
+    fillRawTris.length > 0
+      ? buildMaskedPolygonGeometry(fillRawTris, maskStrokeTris, opacity, seed, options.strokeWidth)
+      : null;
+
+  const headRawTris =
+    spec.arrowheadPolygons.length > 0 ? extractShapePolygonTris(spec.arrowheadPolygons) : [];
+  const arrowheadGeom =
+    headRawTris.length > 0
+      ? buildSingleCoverageGeometryFromTriangles(headRawTris, opacity, seed, options.strokeWidth).geometry
+      : null;
 
   const hw = Math.max(0.05, width / 2);
   const hh = Math.max(0.05, height / 2);

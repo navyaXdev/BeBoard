@@ -1,4 +1,14 @@
-import type { DrawingStroke, StrokePoint } from '../types/drawing';
+import {
+  type DrawingStroke,
+  MAX_POINTS_PER_STROKE,
+  type StrokePoint,
+} from '../types/drawing';
+import { resolveStrokeSeed } from './annotationMaterialConfig';
+import {
+  computePolylineArcLengths,
+  computeStrokeSpine,
+  simplifyStrokePoints,
+} from './strokeGeometry';
 
 function pointToSegmentDistanceSq(
   px: number,
@@ -128,8 +138,9 @@ export function eraseStrokeWithSweptCapsule(
     });
   }
 
-  if (stroke.points.length === 1) {
-    const p = stroke.points[0];
+  const spine = computeStrokeSpine(stroke.points, stroke.smoothing);
+  if (spine.length === 1) {
+    const p = spine[0];
     const distSq = pointToSegmentDistanceSq(p.x, p.y, segA.x, segA.y, segB.x, segB.y);
     if (distSq <= effectiveR * effectiveR) {
       return { result: [], changed: true };
@@ -137,13 +148,23 @@ export function eraseStrokeWithSweptCapsule(
     return { result: [stroke], changed: false };
   }
 
-  let anyErased = false;
-  const survivingRuns: StrokePoint[][] = [];
-  let activeRun: StrokePoint[] = [];
+  const spineArc = computePolylineArcLengths(spine);
+  const baseOffset =
+    typeof stroke.grainOffset === 'number' && Number.isFinite(stroke.grainOffset)
+      ? stroke.grainOffset
+      : 0;
+  const baseSeed = resolveStrokeSeed(stroke);
 
-  for (let i = 0; i < stroke.points.length - 1; i++) {
-    const a = stroke.points[i];
-    const b = stroke.points[i + 1];
+  let anyErased = false;
+  const survivingRuns: Array<{ points: StrokePoint[]; startArcOffset: number }> = [];
+  let activeRun: StrokePoint[] = [];
+  let activeRunStartOffset = 0;
+
+  for (let i = 0; i < spine.length - 1; i++) {
+    const a = spine[i];
+    const b = spine[i + 1];
+    const segArcStart = spineArc[i];
+    const segLen = spineArc[i + 1] - segArcStart;
     const clipped: Array<[number, number]> = [];
 
     for (let c = 0; c < capsuleCenters.length; c++) {
@@ -163,6 +184,7 @@ export function eraseStrokeWithSweptCapsule(
     if (clipped.length === 0) {
       if (activeRun.length === 0) {
         activeRun.push({ ...a });
+        activeRunStartOffset = baseOffset + segArcStart;
       }
       activeRun.push({ ...b });
       continue;
@@ -206,14 +228,15 @@ export function eraseStrokeWithSweptCapsule(
         activeRun.push(p1);
       } else {
         if (activeRun.length >= 2) {
-          survivingRuns.push(activeRun);
+          survivingRuns.push({ points: activeRun, startArcOffset: activeRunStartOffset });
         }
         activeRun = [p0, p1];
+        activeRunStartOffset = baseOffset + segArcStart + k0 * segLen;
       }
 
       if (k1 < 1 - 1e-4) {
         if (activeRun.length >= 2) {
-          survivingRuns.push(activeRun);
+          survivingRuns.push({ points: activeRun, startArcOffset: activeRunStartOffset });
         }
         activeRun = [];
       }
@@ -221,33 +244,57 @@ export function eraseStrokeWithSweptCapsule(
 
     if (keepIntervals.length === 0) {
       if (activeRun.length >= 2) {
-        survivingRuns.push(activeRun);
+        survivingRuns.push({ points: activeRun, startArcOffset: activeRunStartOffset });
       }
       activeRun = [];
     }
   }
 
   if (activeRun.length >= 2) {
-    survivingRuns.push(activeRun);
+    survivingRuns.push({ points: activeRun, startArcOffset: activeRunStartOffset });
   }
 
   if (!anyErased) {
     return { result: [stroke], changed: false };
   }
 
+  const round4 = (v: number) => Math.round(v * 10000) / 10000;
   const minFragmentLen = Math.max(0.015, stroke.thickness * 0.35);
   const cleaned: DrawingStroke[] = [];
   for (let idx = 0; idx < survivingRuns.length; idx++) {
     const run = survivingRuns[idx];
-    if (run.length < 2) continue;
-    if (computePolylineLength(run) < minFragmentLen) continue;
+    if (run.points.length < 2) continue;
+    if (computePolylineLength(run.points) < minFragmentLen) continue;
+    // Cap smoothed fragment length safely to MAX_POINTS_PER_STROKE so storage reload never
+    // truncates it, and round coords to 4 decimals (0.0001u) to control localStorage footprint.
+    let finalPts = run.points;
+    if (finalPts.length > MAX_POINTS_PER_STROKE) {
+      let tol = 0.002;
+      while (finalPts.length > MAX_POINTS_PER_STROKE && tol <= 0.064) {
+        finalPts = simplifyStrokePoints(run.points, tol);
+        tol *= 2;
+      }
+      if (finalPts.length > MAX_POINTS_PER_STROKE) {
+        finalPts = finalPts.slice(0, MAX_POINTS_PER_STROKE);
+      }
+    }
+    const compactPts: StrokePoint[] = finalPts.map((pt) =>
+      pt.pressure !== undefined
+        ? { x: round4(pt.x), y: round4(pt.y), pressure: pt.pressure }
+        : { x: round4(pt.x), y: round4(pt.y) }
+    );
     cleaned.push({
       ...stroke,
       id:
         cleaned.length === 0 && survivingRuns.length === 1
           ? stroke.id
           : createSplitStrokeId(stroke.id, idx),
-      points: run,
+      points: compactPts,
+      // Fragment points already lie on the exact smoothed spine: smoothing=0 ensures
+      // zero vertex shift near the cut and exact grainOffset arc-length continuity.
+      smoothing: 0,
+      grainSeed: baseSeed,
+      grainOffset: round4(run.startArcOffset),
     });
   }
 

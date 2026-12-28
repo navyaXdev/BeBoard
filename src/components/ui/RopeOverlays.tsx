@@ -172,10 +172,10 @@ export function RopeSelectionControls() {
                   aria-pressed={active}
                   title={cfg.label}
                   className={[
-                    'h-6 w-6 rounded-full border transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-[#2B2118] focus-visible:outline-offset-2',
+                    'h-6 w-6 rounded-full border transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-[var(--hud-focus-ring)] focus-visible:outline-offset-2',
                     active
-                      ? 'border-2 border-[#2B2118] ring-2 ring-[#C9A46A]'
-                      : 'border-[#2B2118]/60',
+                      ? 'border-2 border-[var(--hud-ink)] ring-2 ring-[var(--hud-brass)]'
+                      : 'border-[var(--hud-ink)]/60',
                   ].join(' ')}
                   style={{ backgroundColor: cfg.hex }}
                 />
@@ -188,7 +188,7 @@ export function RopeSelectionControls() {
             onClick={() => deleteBoardSelection([{ kind: 'rope', id: rope.id }])}
             aria-label="Delete rope"
             title="Delete rope (Delete)"
-            className="hud-key flex min-h-[28px] items-center justify-center rounded-[2px] border border-[#8E2F25]/60 px-2 text-[#8E2F25] focus-visible:outline-2 focus-visible:outline-[#2B2118] focus-visible:outline-offset-2"
+            className="hud-key flex min-h-[28px] items-center justify-center rounded-[2px] border border-[var(--hud-red)]/60 px-2 text-[var(--hud-red)] focus-visible:outline-2 focus-visible:outline-[var(--hud-focus-ring)] focus-visible:outline-offset-2"
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>
@@ -206,7 +206,7 @@ export function RopeSelectionControls() {
                   onClick={() => updateRope(rope.id, { thickness: th })}
                   aria-label={`Rope thickness ${THICKNESS_LABELS[th]}`}
                   aria-pressed={active}
-                  className="hud-key min-h-[28px] rounded-[2px] px-2 font-hud-data text-xs font-bold leading-none focus-visible:outline-2 focus-visible:outline-[#2B2118] focus-visible:outline-offset-2"
+                  className="hud-key min-h-[28px] rounded-[2px] px-2 font-hud-data text-xs font-bold leading-none focus-visible:outline-2 focus-visible:outline-[var(--hud-focus-ring)] focus-visible:outline-offset-2"
                 >
                   {THICKNESS_LABELS[th]}
                 </button>
@@ -214,7 +214,7 @@ export function RopeSelectionControls() {
             })}
           </div>
 
-          <span aria-hidden="true" className="h-4 w-[1px] bg-[#8A6F4D]/60" />
+          <span aria-hidden="true" className="h-4 w-[1px] bg-[var(--hud-paper-stitch)]/60" />
 
           <div className="flex items-center gap-1" role="group" aria-label="Rope tension">
             {ROPE_SLACK_ORDER.map((sl) => {
@@ -227,7 +227,7 @@ export function RopeSelectionControls() {
                   onClick={() => updateRope(rope.id, { slack: sl })}
                   aria-label={`Rope style ${label}`}
                   aria-pressed={active}
-                  className="hud-key min-h-[28px] rounded-[2px] px-2 font-hud-data text-xs font-bold leading-none focus-visible:outline-2 focus-visible:outline-[#2B2118] focus-visible:outline-offset-2"
+                  className="hud-key min-h-[28px] rounded-[2px] px-2 font-hud-data text-xs font-bold leading-none focus-visible:outline-2 focus-visible:outline-[var(--hud-focus-ring)] focus-visible:outline-offset-2"
                 >
                   {label}
                 </button>
@@ -235,7 +235,7 @@ export function RopeSelectionControls() {
             })}
           </div>
 
-          <span aria-hidden="true" className="h-4 w-[1px] bg-[#8A6F4D]/60" />
+          <span aria-hidden="true" className="h-4 w-[1px] bg-[var(--hud-paper-stitch)]/60" />
 
           <button
             type="button"
@@ -248,7 +248,7 @@ export function RopeSelectionControls() {
             }}
             aria-label="Edit rope label"
             aria-pressed={isEditingLabel}
-            className="hud-key flex min-h-[28px] items-center gap-1 rounded-[2px] px-2 font-hud-data text-xs font-bold leading-none focus-visible:outline-2 focus-visible:outline-[#2B2118] focus-visible:outline-offset-2"
+            className="hud-key flex min-h-[28px] items-center gap-1 rounded-[2px] px-2 font-hud-data text-xs font-bold leading-none focus-visible:outline-2 focus-visible:outline-[var(--hud-focus-ring)] focus-visible:outline-offset-2"
           >
             <Tag className="h-3 w-3" />
             <span>Label</span>
@@ -278,7 +278,7 @@ export function RopeSelectionControls() {
                   cancelEditingRopeLabel();
                 }
               }}
-              className="min-w-0 flex-1 rounded-[2px] border border-[var(--hud-ink)]/60 bg-[#EFE3C7] px-2 py-1 font-hud-data text-sm font-semibold text-[var(--hud-ink)] focus:border-[var(--hud-ink)] focus:outline-none"
+              className="min-w-0 flex-1 rounded-[2px] border border-[var(--hud-ink)]/60 bg-[var(--hud-input-bg)] px-2 py-1 font-hud-data text-sm font-semibold text-[var(--hud-ink)] focus:border-[var(--hud-ink)] focus:outline-none"
             />
             <span className="font-hud-data text-[11px] font-bold text-[var(--hud-ink-soft)]">
               {draftLabel.length}/{MAX_ROPE_LABEL_CHARS}
@@ -594,9 +594,9 @@ export function SelectedItemRopeBadge() {
         visibility: 'hidden',
         willChange: 'transform',
       }}
-      className="hud-paper-sheet pointer-events-none fixed z-[19] flex items-center gap-1 whitespace-nowrap rounded-[3px] border border-[#2B2118]/75 px-2 py-0.5 shadow-[0_3px_8px_rgba(0,0,0,0.4)]"
+      className="hud-paper-sheet pointer-events-none fixed z-[19] flex items-center gap-1 whitespace-nowrap rounded-[3px] border border-[var(--hud-ink)]/75 px-2 py-0.5 shadow-[0_3px_8px_rgba(0,0,0,0.4)]"
     >
-      <Link2 className="h-3 w-3 shrink-0 text-[#8E2F25]" />
+      <Link2 className="h-3 w-3 shrink-0 text-[var(--hud-red)]" />
       <span className="font-hud-data text-xs font-bold text-[var(--hud-ink)]">
         Connected: {count}
       </span>
@@ -620,9 +620,9 @@ export function RopeStatusToast() {
     <div
       role="status"
       aria-live="polite"
-      className="hud-paper-sheet hud-paper-curl fixed right-4 top-16 z-50 flex max-w-[min(22rem,calc(100vw-24px))] items-center gap-2 rounded-[4px] border border-[#8E2F25] px-3 py-2 shadow-[0_8px_18px_rgba(0,0,0,0.55)]"
+      className="hud-paper-sheet hud-paper-curl fixed right-4 top-16 z-50 flex max-w-[min(22rem,calc(100vw-24px))] items-center gap-2 rounded-[4px] border border-[var(--hud-red)] px-3 py-2 shadow-[0_8px_18px_rgba(0,0,0,0.55)]"
     >
-      <span className="font-hud-data text-sm font-bold text-[#8E2F25]">
+      <span className="font-hud-data text-sm font-bold text-[var(--hud-red)]">
         {statusMessage}
       </span>
       <button

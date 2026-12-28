@@ -264,9 +264,9 @@ export function ViewerModal({
         {/* Top viewer bar (title + controls + Close >= 44px touch target) */}
         <div
           ref={headerRef}
-          className="hud-paper-sheet flex w-full max-w-[min(56rem,calc(100vw-20px))] flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[#2B2118] px-2.5 py-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.45)]"
+          className="hud-paper-sheet flex w-full max-w-[min(56rem,calc(100vw-20px))] flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--hud-ink)] px-2.5 py-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.45)]"
         >
-          <span className="min-w-0 flex-1 truncate font-hud-heading text-sm text-[#2B2118]">
+          <span className="min-w-0 flex-1 truncate font-hud-heading text-sm text-[var(--hud-ink)]">
             {title}
           </span>
           <div className="flex shrink-0 flex-wrap items-center gap-1.5">

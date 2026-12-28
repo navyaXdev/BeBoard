@@ -449,7 +449,22 @@ describe('BeBoard Dedicated Advanced Arrow System', () => {
             lineCap: 'square',
             lineJoin: 'miter',
           });
-          expect(built.shaftGeom).not.toBeNull();
+          // A short 0.5u double arrow with filled heads (2 * 0.33u = 0.66u > 0.50u) has its
+          // entire shaft covered by single-coverage head masking (zero hidden double-blend).
+          const headLen = Math.max(0.18, ar.strokeWidth * 4.2 * ar.arrowheadSize);
+          const span = Math.hypot(
+            ar.nodes[ar.nodes.length - 1].x - ar.nodes[0].x,
+            ar.nodes[ar.nodes.length - 1].y - ar.nodes[0].y
+          );
+          const coveredByDoubleHeads =
+            ar.mode === 'double' &&
+            (head === 'triangle' || head === 'stealth' || head === 'diamond') &&
+            span < headLen * 2;
+          if (!coveredByDoubleHeads) {
+            expect(built.shaftGeom).not.toBeNull();
+          } else {
+            expect(built.headFillGeom || built.headStrokeGeom).not.toBeNull();
+          }
           assertTrianglesFacePlusZ(built.shaftGeom);
           assertTrianglesFacePlusZ(built.headFillGeom);
           assertTrianglesFacePlusZ(built.headStrokeGeom);

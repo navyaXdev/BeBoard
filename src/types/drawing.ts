@@ -1,3 +1,5 @@
+import type { BoardType } from './board';
+
 export type StrokeToolKind = 'pen' | 'sketch';
 export type DrawingInteractionMode = 'select' | 'pen' | 'sketch' | 'eraser';
 
@@ -21,6 +23,10 @@ export interface DrawingStroke {
   pressureSensitive: boolean;
   zIndex: number;
   createdAt: number;
+  /** Optional deterministic grain seed (fallback: FNV-1a hash of `id`) */
+  grainSeed?: number;
+  /** Optional cumulative world arc-length offset at start (preserved across eraser splits; fallback: 0) */
+  grainOffset?: number;
 }
 
 export interface ToolBrushSettings {
@@ -31,10 +37,17 @@ export interface ToolBrushSettings {
   pressureSensitive: boolean;
 }
 
+export interface BoardToolPreferences {
+  penSettings: ToolBrushSettings;
+  sketchSettings: ToolBrushSettings;
+}
+
 export interface DrawingPreferences {
   penSettings: ToolBrushSettings;
   sketchSettings: ToolBrushSettings;
   eraserThickness: number;
+  /** Optional per-board default brush settings (safe backward-compatible extension) */
+  byBoard?: Partial<Record<BoardType, BoardToolPreferences>>;
 }
 
 export const DRAWINGS_STORAGE_KEY = 'beboard.drawings.v1';

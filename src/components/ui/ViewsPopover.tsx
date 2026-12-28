@@ -148,7 +148,7 @@ export function ViewsPopover({ anchorRef, deckRef }: ViewsPopoverProps) {
                   className={[
                     'rounded-[2px] border px-1.5 py-0.5 font-hud-data text-xs font-bold leading-none',
                     isActive
-                      ? 'border-[#EADBB8]/45 bg-[#3D2F23] text-[#EADBB8]'
+                      ? 'border-[var(--hud-paper-border)]/45 bg-[var(--hud-active-bg)] text-[var(--hud-active-fg)]'
                       : 'border-[var(--hud-ink)]/35 bg-[var(--hud-paper)] text-[var(--hud-ink)]',
                   ].join(' ')}
                 >

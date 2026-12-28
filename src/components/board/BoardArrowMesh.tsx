@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
 import {
@@ -6,6 +6,11 @@ import {
   useArrowsStore,
 } from '../../store/useArrowsStore';
 import { useBoardStore } from '../../store/useBoardStore';
+import {
+  resolveEffectiveHazePadRatio,
+  resolveEffectiveMaterialOverride,
+  useDrawingMaterialsStore,
+} from '../../store/useDrawingMaterialsStore';
 import { useDocumentsStore } from '../../store/useDocumentsStore';
 import { useLayerHistoryStore } from '../../store/useLayerHistoryStore';
 import { useIsMultiSelected, useMultiSelectionStore } from '../../store/useMultiSelectionStore';
@@ -15,6 +20,11 @@ import { useShapesStore } from '../../store/useShapesStore';
 import { useViewerStore } from '../../store/useViewerStore';
 import { type BoardArrow } from '../../types/arrow';
 import { BOARD_FRONT_Z } from '../../types/note';
+import { hashStringToSeed } from '../../utils/annotationMaterialConfig';
+import {
+  acquireAnnotationMaterial,
+  releaseAnnotationMaterial,
+} from '../../utils/annotationMaterialFactory';
 import {
   buildArrowMeshData,
   computeArrowHandleScaleForDistance,
@@ -69,6 +79,7 @@ export function BoardArrowMesh({
   const handleAnchorPos = useMemo(() => new THREE.Vector3(), []);
 
   const isViewerOpen = useViewerStore((s) => s.activeViewer !== null);
+  const boardType = useBoardStore((s) => s.boardType);
   const interactionMode = useArrowsStore((s) => s.interactionMode);
   const selectedNodeIndex = useArrowsStore((s) => s.selectedNodeIndex);
   const removePoint = useArrowsStore((s) => s.removePoint);
@@ -83,20 +94,50 @@ export function BoardArrowMesh({
   const arrowZ = slot.z;
   const baseRenderOrder = slot.baseRenderOrder;
 
+  const chalkPrefs = useDrawingMaterialsStore((s) => s.chalk);
+  const markerPrefs = useDrawingMaterialsStore((s) => s.marker);
+  const comparisonMode = useDrawingMaterialsStore((s) => s.comparisonMode);
+  const matOverride = useMemo(
+    () =>
+      resolveEffectiveMaterialOverride(
+        boardType,
+        chalkPrefs,
+        markerPrefs,
+        comparisonMode,
+        'pen'
+      ),
+    [boardType, chalkPrefs, markerPrefs, comparisonMode]
+  );
+
+  const arrowSeed = useMemo(() => hashStringToSeed(arrow.id), [arrow.id]);
+  const hazePadRatio = resolveEffectiveHazePadRatio(
+    boardType,
+    chalkPrefs,
+    comparisonMode,
+    'pen'
+  );
+
   const built = useMemo(
     () =>
-      buildArrowMeshData({
-        nodes: arrow.nodes,
-        segments: arrow.segments,
-        strokeWidth: arrow.strokeWidth,
-        dashStyle: arrow.dashStyle,
-        lineCap: arrow.lineCap,
-        lineJoin: arrow.lineJoin,
-        startHead: arrow.startHead,
-        endHead: arrow.endHead,
-        intermediateHead: arrow.intermediateHead,
-        arrowheadSize: arrow.arrowheadSize,
-      }),
+      buildArrowMeshData(
+        {
+          nodes: arrow.nodes,
+          segments: arrow.segments,
+          strokeWidth: arrow.strokeWidth,
+          dashStyle: arrow.dashStyle,
+          lineCap: arrow.lineCap,
+          lineJoin: arrow.lineJoin,
+          startHead: arrow.startHead,
+          endHead: arrow.endHead,
+          intermediateHead: arrow.intermediateHead,
+          arrowheadSize: arrow.arrowheadSize,
+        },
+        {
+          opacity: arrow.opacity,
+          seed: arrowSeed,
+          hazePadRatio,
+        }
+      ),
     [
       arrow.nodes,
       arrow.segments,
@@ -108,8 +149,35 @@ export function BoardArrowMesh({
       arrow.endHead,
       arrow.intermediateHead,
       arrow.arrowheadSize,
+      arrow.opacity,
+      arrowSeed,
+      hazePadRatio,
     ]
   );
+
+  const shaftMeshRef = useRef<THREE.Mesh>(null);
+  const headFillMeshRef = useRef<THREE.Mesh>(null);
+  const headStrokeMeshRef = useRef<THREE.Mesh>(null);
+  const matKeyRef = useRef<string | null>(null);
+
+  // Acquire new material BEFORE releasing old (zero flash on board/color switch)
+  useLayoutEffect(() => {
+    const next = acquireAnnotationMaterial(boardType, 'pen', arrow.color, matOverride);
+    const prevKey = matKeyRef.current;
+    matKeyRef.current = next.key;
+    if (shaftMeshRef.current) shaftMeshRef.current.material = next.material;
+    if (headFillMeshRef.current) headFillMeshRef.current.material = next.material;
+    if (headStrokeMeshRef.current) headStrokeMeshRef.current.material = next.material;
+    if (prevKey && prevKey !== next.key) {
+      releaseAnnotationMaterial(prevKey);
+    }
+    return () => {
+      if (matKeyRef.current === next.key) {
+        matKeyRef.current = null;
+        releaseAnnotationMaterial(next.key);
+      }
+    };
+  }, [boardType, arrow.color, matOverride, built.shaftGeom, built.headFillGeom, built.headStrokeGeom]);
 
   useEffect(() => {
     return () => {
@@ -362,67 +430,37 @@ export function BoardArrowMesh({
         </mesh>
       )}
 
-      {/* Shaft ribbon */}
+      {/* Shaft ribbon (shared procedural chalk/marker shader, single-coverage) */}
       {built.shaftGeom && (
         <mesh
+          ref={shaftMeshRef}
           geometry={built.shaftGeom}
           position={[0, 0, 0.001]}
           renderOrder={baseRenderOrder + 2}
           raycast={() => {}}
-        >
-          <meshBasicMaterial
-            color={arrow.color}
-            transparent={arrow.opacity < 0.99}
-            opacity={arrow.opacity}
-            depthWrite={false}
-            toneMapped={false}
-            side={THREE.DoubleSide}
-            polygonOffset
-            polygonOffsetFactor={-1}
-          />
-        </mesh>
+        />
       )}
 
       {/* Solid polygon arrowheads */}
       {built.headFillGeom && (
         <mesh
+          ref={headFillMeshRef}
           geometry={built.headFillGeom}
-          position={[0, 0, 0.0015]}
-          renderOrder={baseRenderOrder + 3}
+          position={[0, 0, 0.001]}
+          renderOrder={baseRenderOrder + 2}
           raycast={() => {}}
-        >
-          <meshBasicMaterial
-            color={arrow.color}
-            transparent={arrow.opacity < 0.99}
-            opacity={arrow.opacity}
-            depthWrite={false}
-            toneMapped={false}
-            side={THREE.DoubleSide}
-            polygonOffset
-            polygonOffsetFactor={-2}
-          />
-        </mesh>
+        />
       )}
 
       {/* Open chevron stroke arrowheads */}
       {built.headStrokeGeom && (
         <mesh
+          ref={headStrokeMeshRef}
           geometry={built.headStrokeGeom}
-          position={[0, 0, 0.0015]}
-          renderOrder={baseRenderOrder + 3}
+          position={[0, 0, 0.001]}
+          renderOrder={baseRenderOrder + 2}
           raycast={() => {}}
-        >
-          <meshBasicMaterial
-            color={arrow.color}
-            transparent={arrow.opacity < 0.99}
-            opacity={arrow.opacity}
-            depthWrite={false}
-            toneMapped={false}
-            side={THREE.DoubleSide}
-            polygonOffset
-            polygonOffsetFactor={-2}
-          />
-        </mesh>
+        />
       )}
 
       {/* Bezier control handle stems */}
