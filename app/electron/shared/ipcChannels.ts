@@ -1,6 +1,15 @@
 export const DESKTOP_IPC_CHANNELS = {
   GET_APP_INFO: 'desktop:get-app-info',
   OPEN_EXTERNAL: 'desktop:open-external',
+  CREATE_PROJECT: 'desktop:project:create',
+  OPEN_PROJECT: 'desktop:project:open',
+  SAVE_PROJECT: 'desktop:project:save',
+  SAVE_PROJECT_AS: 'desktop:project:save-as',
+  IMPORT_PROJECT: 'desktop:project:import',
+  EXPORT_PROJECT: 'desktop:project:export',
+  GET_RECENT_PROJECTS: 'desktop:project:recent:list',
+  REMOVE_RECENT_PROJECT: 'desktop:project:recent:remove',
+  VALIDATE_PROJECT: 'desktop:project:validate',
 } as const;
 
 export interface DesktopAppInfo {
@@ -18,6 +27,115 @@ export interface DesktopOpenExternalResult {
   error?: string;
 }
 
+export interface DesktopRecentProject {
+  projectId: string;
+  name: string;
+  filePath: string;
+  lastOpenedAt: number;
+  lastModifiedAt: number;
+  available: boolean;
+}
+
+export interface DesktopProjectManifestSummary {
+  format: string;
+  schemaVersion: number;
+  appVersion: string;
+  projectId: string;
+  caseName: string;
+  createdAt: number;
+  exportedAt: number;
+  assetCounts: {
+    images: number;
+    documents: number;
+    thumbnails: number;
+  };
+  unknownFieldsPreserved: string[];
+}
+
+export interface DesktopCreateProjectRequest {
+  name: string;
+  description?: string;
+  projectId?: string;
+  initialBytes?: Uint8Array;
+}
+
+export interface DesktopCreateProjectResult {
+  ok: boolean;
+  cancelled?: boolean;
+  filePath?: string;
+  projectId?: string;
+  name?: string;
+  savedAt?: number;
+  error?: string;
+}
+
+export interface DesktopOpenProjectRequest {
+  filePath?: string;
+}
+
+export interface DesktopOpenProjectResult {
+  ok: boolean;
+  cancelled?: boolean;
+  filePath?: string;
+  bytes?: Uint8Array;
+  manifest?: DesktopProjectManifestSummary;
+  missingAssets?: string[];
+  warnings?: string[];
+  canRecoverBackup?: boolean;
+  error?: string;
+}
+
+export interface DesktopSaveProjectRequest {
+  filePath: string;
+  bytes: Uint8Array;
+  projectId: string;
+  name: string;
+}
+
+export interface DesktopSaveProjectAsRequest {
+  defaultName: string;
+  bytes: Uint8Array;
+  projectId: string;
+  name: string;
+}
+
+export interface DesktopSaveProjectResult {
+  ok: boolean;
+  cancelled?: boolean;
+  filePath?: string;
+  savedAt?: number;
+  backupCreated?: boolean;
+  error?: string;
+}
+
+export interface DesktopExportProjectRequest {
+  defaultName: string;
+  bytes: Uint8Array;
+}
+
+export interface DesktopExportProjectResult {
+  ok: boolean;
+  cancelled?: boolean;
+  filePath?: string;
+  error?: string;
+}
+
+export interface DesktopRecentProjectsResult {
+  ok: boolean;
+  projects: DesktopRecentProject[];
+  error?: string;
+}
+
+export interface DesktopValidateProjectResult {
+  ok: boolean;
+  valid?: boolean;
+  manifest?: DesktopProjectManifestSummary;
+  missingAssets?: string[];
+  warnings?: string[];
+  hasBackup?: boolean;
+  error?: string;
+}
+
 export interface DesktopIpcError {
   ok: false;
   error: string;
@@ -28,6 +146,15 @@ export interface BeBoardDesktopApi {
   readonly platform: string;
   getAppInfo(): Promise<DesktopAppInfo>;
   openExternal(url: string): Promise<DesktopOpenExternalResult>;
+  createProject(req: DesktopCreateProjectRequest): Promise<DesktopCreateProjectResult>;
+  openProject(req?: DesktopOpenProjectRequest): Promise<DesktopOpenProjectResult>;
+  saveProject(req: DesktopSaveProjectRequest): Promise<DesktopSaveProjectResult>;
+  saveProjectAs(req: DesktopSaveProjectAsRequest): Promise<DesktopSaveProjectResult>;
+  importProject(): Promise<DesktopOpenProjectResult>;
+  exportProject(req: DesktopExportProjectRequest): Promise<DesktopExportProjectResult>;
+  getRecentProjects(): Promise<DesktopRecentProjectsResult>;
+  removeRecentProject(filePath: string): Promise<DesktopRecentProjectsResult>;
+  validateProject(filePath: string): Promise<DesktopValidateProjectResult>;
 }
 
 export const APP_SCHEME = 'app';

@@ -193,7 +193,7 @@ async function inflateRawBytes(
   if (typeof DecompressionStream === 'undefined') {
     throw new Error('Compressed (DEFLATE) entries are not supported in this runtime.');
   }
-  const stream = new Blob([compressed as BlobPart])
+  const stream = new Blob([compressed.slice()])
     .stream()
     .pipeThrough(new DecompressionStream('deflate-raw'));
   const reader = stream.getReader();

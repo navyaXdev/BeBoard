@@ -41,7 +41,21 @@ try {
   // Pass 1 has fully exited here, releasing all Windows Chromium LevelDB/IndexedDB locks
   const p2 = runPass(2, pass2File);
 
-  const expectedKeys = ['getAppInfo', 'isDesktop', 'openExternal', 'platform'];
+  const expectedKeys = [
+    'createProject',
+    'exportProject',
+    'getAppInfo',
+    'getRecentProjects',
+    'importProject',
+    'isDesktop',
+    'openExternal',
+    'openProject',
+    'platform',
+    'removeRecentProject',
+    'saveProject',
+    'saveProjectAs',
+    'validateProject',
+  ];
   const r1 = p1.parsed;
   const r2 = p2.parsed;
 

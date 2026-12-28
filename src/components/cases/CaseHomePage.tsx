@@ -15,11 +15,17 @@ import type { CaseFilter, CaseRecord } from '../../types/case';
 import {
   deleteCaseWorkspace,
   duplicateCaseWorkspace,
-  exportCaseWorkspace,
   importBeboardWorkspace,
   migrateLegacyIntoNewCase,
   openCaseWorkspace,
 } from '../../utils/caseWorkspaceManager';
+import {
+  exportCaseSmart,
+  importNativeProjectDialog,
+  isDesktopApp,
+  openNativeProjectAndBind,
+} from '../../utils/desktopProjectBridge';
+import type { DesktopRecentProject } from '../../../app/electron/shared/ipcChannels';
 import {
   dismissLegacyMigration,
   needsLegacyMigrationDecision,
@@ -69,6 +75,19 @@ export function CaseHomePage() {
   const [hasLegacyPending, setHasLegacyPending] = useState<boolean>(() =>
     needsLegacyMigrationDecision()
   );
+  const [recentFiles, setRecentFiles] = useState<DesktopRecentProject[]>([]);
+  const desktop = isDesktopApp();
+
+  useEffect(() => {
+    if (!desktop) return;
+    let active = true;
+    void window.beboardDesktop?.getRecentProjects().then((res) => {
+      if (active && res.ok) setRecentFiles(res.projects);
+    });
+    return () => {
+      active = false;
+    };
+  }, [desktop, cases.length]);
 
   useEffect(() => {
     if (!statusMessage) return;
@@ -112,6 +131,36 @@ export function CaseHomePage() {
     }
   };
 
+  const handleOpenImport = () => {
+    if (desktop) {
+      void importNativeProjectDialog().then((res) => {
+        if (!res.ok && !res.cancelled && res.error) {
+          useCasesStore.setState({ statusMessage: res.error });
+        }
+      });
+      return;
+    }
+    setIsImportOpen(true);
+  };
+
+  const handleOpenNativePicker = () => {
+    if (desktop) {
+      void openNativeProjectAndBind().then((res) => {
+        if (!res.ok && !res.cancelled && res.error) {
+          useCasesStore.setState({ statusMessage: res.error });
+        }
+      });
+      return;
+    }
+    setIsOpenPickerOpen(true);
+  };
+
+  const handleRemoveRecent = (filePath: string) => {
+    void window.beboardDesktop?.removeRecentProject(filePath).then((res) => {
+      if (res.ok) setRecentFiles(res.projects);
+    });
+  };
+
   return (
     <div
       data-beboard-homepage="true"
@@ -125,7 +174,7 @@ export function CaseHomePage() {
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         totalCasesCount={counts.all}
-        onOpenImport={() => setIsImportOpen(true)}
+        onOpenImport={handleOpenImport}
         onOpenSettings={() => setIsSettingsOpen(true)}
       />
 
@@ -192,7 +241,7 @@ export function CaseHomePage() {
               </button>
               <button
                 type="button"
-                onClick={() => setIsImportOpen(true)}
+                onClick={handleOpenImport}
                 className="flex min-h-[38px] items-center gap-2 rounded-[5px] border border-[var(--hud-paper-border)]/45 bg-[var(--hud-key-bg)]/75 px-3 font-hud-data text-sm font-bold text-[var(--hud-ink)] hover:bg-[var(--hud-key-hover)]"
               >
                 <Upload className="h-4 w-4 text-[var(--hud-ink-soft)]" aria-hidden="true" />
@@ -266,9 +315,73 @@ export function CaseHomePage() {
           <CaseHero
             hasCases={cases.length > 0}
             onNewCase={() => setIsNewOpen(true)}
-            onOpenCase={() => setIsOpenPickerOpen(true)}
-            onImportProject={() => setIsImportOpen(true)}
+            onOpenCase={handleOpenNativePicker}
+            onImportProject={handleOpenImport}
           />
+
+          {desktop && recentFiles.length > 0 && (
+            <section
+              aria-label="Recent desktop project files"
+              className="mt-5 rounded-[6px] border border-[var(--hud-paper-border)]/45 bg-[var(--hud-paper)]/70 p-4"
+            >
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <h2 className="font-hud-heading text-[12px] tracking-[0.1em] text-[var(--hud-ink-soft)]">
+                  Recent Desktop Files
+                </h2>
+                <span className="font-hud-data text-xs font-semibold text-[var(--hud-ink-soft)]">
+                  {recentFiles.length}
+                </span>
+              </div>
+              <ul className="flex flex-col gap-1.5">
+                {recentFiles.slice(0, 5).map((rf) => (
+                  <li
+                    key={rf.filePath}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[var(--hud-paper-border)]/35 bg-[var(--hud-key-bg)]/80 px-3 py-2"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate font-hud-heading text-xs tracking-[0.04em] text-[var(--hud-ink)]">
+                          {rf.name}
+                        </span>
+                        {!rf.available && (
+                          <span className="rounded-[2px] border border-[var(--hud-red)]/45 bg-[var(--hud-danger-bg)] px-1.5 py-0.5 font-hud-data text-[10px] font-bold uppercase text-[var(--hud-red-ink)]">
+                            Missing
+                          </span>
+                        )}
+                      </div>
+                      <p className="truncate font-mono text-[11px] text-[var(--hud-ink-soft)]">
+                        {rf.filePath}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={!rf.available}
+                        onClick={() => {
+                          void openNativeProjectAndBind(rf.filePath).then((res) => {
+                            if (!res.ok && !res.cancelled && res.error) {
+                              useCasesStore.setState({ statusMessage: res.error });
+                            }
+                          });
+                        }}
+                        className="hud-key min-h-[28px] rounded-[3px] px-2.5 font-hud-heading text-[10px] tracking-[0.08em] disabled:opacity-45"
+                      >
+                        Open
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveRecent(rf.filePath)}
+                        aria-label={`Remove ${rf.name} from recent files`}
+                        className="rounded-[3px] p-1 text-[var(--hud-ink-soft)] hover:bg-[var(--hud-paper)] hover:text-[var(--hud-ink)]"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {!hasAnyCaseInCurrentScope && !searchQuery && filter !== 'favorites' && filter !== 'archived' ? (
             <div className="pt-8">
@@ -307,8 +420,8 @@ export function CaseHomePage() {
                 });
               }}
               onExport={(record) => {
-                void exportCaseWorkspace(record.id).then((res) => {
-                  if (!res.ok && res.error) {
+                void exportCaseSmart(record).then((res) => {
+                  if (!res.ok && !res.cancelled && res.error) {
                     useCasesStore.setState({ statusMessage: res.error });
                   }
                 });

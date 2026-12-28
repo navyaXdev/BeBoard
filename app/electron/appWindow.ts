@@ -29,6 +29,7 @@ import {
   type RendererTarget,
 } from './security';
 import { getMimeTypeForPath, resolveAppProtocolRequest } from './protocolResolver';
+import { registerProjectIpcHandlers } from './storage/projectIpc';
 import type { AppLogger } from './logger';
 
 /**
@@ -315,6 +316,12 @@ export function registerDesktopIpcHandlers(params: {
       }
     }
   );
+
+  registerProjectIpcHandlers({
+    getMainWindow: params.getMainWindow,
+    validateCaller,
+    logger: params.logger,
+  });
 }
 
 export function createMainWindow(params: {

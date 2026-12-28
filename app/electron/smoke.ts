@@ -261,7 +261,21 @@ app.whenReady().then(async () => {
   }
   console.log(JSON.stringify(payload));
 
-  const expectedKeys = ['getAppInfo', 'isDesktop', 'openExternal', 'platform'];
+  const expectedKeys = [
+    'createProject',
+    'exportProject',
+    'getAppInfo',
+    'getRecentProjects',
+    'importProject',
+    'isDesktop',
+    'openExternal',
+    'openProject',
+    'platform',
+    'removeRecentProject',
+    'saveProject',
+    'saveProjectAs',
+    'validateProject',
+  ];
   const ok = !isSecondPass
     ? results.origin === APP_ORIGIN &&
       results.rootHasChildren &&

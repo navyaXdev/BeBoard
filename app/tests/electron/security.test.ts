@@ -165,7 +165,21 @@ describe('Desktop Security Policies', () => {
     const api = createDesktopApi(invoke, 'win32');
 
     expect(Object.isFrozen(api)).toBe(true);
-    expect(Object.keys(api).sort()).toEqual(['getAppInfo', 'isDesktop', 'openExternal', 'platform']);
+    expect(Object.keys(api).sort()).toEqual([
+      'createProject',
+      'exportProject',
+      'getAppInfo',
+      'getRecentProjects',
+      'importProject',
+      'isDesktop',
+      'openExternal',
+      'openProject',
+      'platform',
+      'removeRecentProject',
+      'saveProject',
+      'saveProjectAs',
+      'validateProject',
+    ]);
     expect(api.isDesktop).toBe(true);
     expect(api.platform).toBe('win32');
     expect('ipcRenderer' in api).toBe(false);
@@ -175,6 +189,10 @@ describe('Desktop Security Policies', () => {
     expect(invoke).toHaveBeenCalledWith(DESKTOP_IPC_CHANNELS.GET_APP_INFO);
     await api.openExternal('https://example.com');
     expect(invoke).toHaveBeenCalledWith(DESKTOP_IPC_CHANNELS.OPEN_EXTERNAL, { url: 'https://example.com' });
+    await api.getRecentProjects();
+    expect(invoke).toHaveBeenCalledWith(DESKTOP_IPC_CHANNELS.GET_RECENT_PROJECTS);
+    await api.removeRecentProject('C:\\Cases\\a.beboard');
+    expect(invoke).toHaveBeenCalledWith(DESKTOP_IPC_CHANNELS.REMOVE_RECENT_PROJECT, { filePath: 'C:\\Cases\\a.beboard' });
   });
 
   it('enforces exact secure BrowserWindow flags and responsive sizing', () => {
