@@ -3,6 +3,12 @@ node_modules/
 temp/
 # Build output
 dist/
+app/dist-electron/
+app/release/
+app/temp/
+app/dist-electron/
+app/release/
+app/temp/
 build/
 coverage/
 *.tsbuildinfo

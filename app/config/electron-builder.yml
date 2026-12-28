@@ -1,0 +1,39 @@
+appId: com.beboard.desktop
+productName: BeBoard
+asar: true
+publish: null
+
+directories:
+  output: app/release
+  buildResources: app/assets/icons
+
+files:
+  - dist/**/*
+  - app/dist-electron/main.cjs
+  - app/dist-electron/preload.cjs
+  - package.json
+  - "!node_modules/**/*"
+
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
+
+win:
+  icon: app/assets/icons/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  deleteAppDataOnUninstall: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: BeBoard

@@ -1,6 +1,4 @@
-// @ts-expect-error Node built-ins are available in Vite runtime without @types/node
 import fs from 'node:fs';
-// @ts-expect-error Node built-ins are available in Vite runtime without @types/node
 import path from 'node:path';
 import type { Connect, Plugin, ResolvedConfig } from 'vite';
 import { defineConfig } from 'vite';

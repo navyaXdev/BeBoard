@@ -3,11 +3,18 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "main": "app/dist-electron/main.cjs",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:electron": "node app/scripts/build-electron.mjs",
+    "electron:dev": "node app/scripts/electron-dev.mjs",
+    "electron:start": "npm run build:electron && electron app/dist-electron/main.cjs",
+    "electron:smoke": "npm run build && npm run build:electron && node app/scripts/run-smoke.mjs",
+    "desktop:pack": "npm run build && npm run build:electron && electron-builder --config app/config/electron-builder.yml --dir --win --publish never",
+    "desktop:dist": "npm run build && npm run build:electron && electron-builder --config app/config/electron-builder.yml --win nsis --x64 --publish never"
   },
   "dependencies": {
     "@fontsource/barlow-condensed": "^5.3.1",
@@ -30,6 +37,8 @@
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.3",

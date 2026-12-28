@@ -217,3 +217,11 @@ soft shadows on a wall. It should feel like a real physical object.
   - Marker `pen`/`sketch`: `densityVariation: 0.2`, `edgeBreakup: 0.065`, `overlapDarken: 0.19`, `fillStreakStrength: 0.2`. Orange marker remains `#C2590A` pending explicit replacement choice.
 - **Dev Material Lab (`src/dev/MaterialLab.tsx`, `src/dev/materialLabConfig.ts`):** Loaded strictly behind `import.meta.env.DEV` + `?materialLab=1` (excluded from production bundles). Provides real Stage 1 / Stage 2 toggle, dynamic stage indicator, zoom presets, Light/Dark UI toggle, telemetry readout, and JSON parameter export.
 
+## Desktop (Windows Electron Foundation)
+- **Workspace isolation:** ALL desktop source code, configs, build scripts, icons, tests, docs, and generated outputs (`dist-electron/`, `release/`, `temp/`) live strictly under `app/`. Never scatter Electron code into `src/` or `public/`.
+- **Tooling:** Pinned `electron@45.8.2` + `electron-builder@26.18.0`; bundled as CommonJS into `app/dist-electron/{main,preload,smoke}.cjs` via `app/config/vite.electron.config.ts`.
+- **Origins & security:** Production serves `dist/` from `app.asar` via `protocol.handle('app', ...)` at `app://beboard/` (never `file://`); dev loads loopback `http://localhost:<port>` only when unpackaged. `nodeIntegration: false`, `contextIsolation: true`, `sandbox: true`, `webSecurity: true`, `webviewTag: false`. Deny-by-default permissions (`fullscreen` only, main frame + app origin). CSP uses exact SHA-256 hash for `index.html`'s theme-init script (no `'unsafe-inline'`). All 6 production Electron fuses enabled/disabled in `app/config/electron-builder.yml`.
+- **Preload bridge:** Single frozen `window.beboardDesktop = { isDesktop: true, platform, getAppInfo(), openExternal(url) }` (optional on `Window` in `src/types/desktop.d.ts`). Renderer stays web-compatible without Electron.
+- **Storage separation:** `%APPDATA%\BeBoard` (prod) vs `%APPDATA%\BeBoard (Dev)` (dev), separate from web browser origins. Move cases via `.beboard` export/import. `deleteAppDataOnUninstall: false`. See `app/docs/desktop.md` for full details and troubleshooting.
+
+
