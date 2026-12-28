@@ -1,5 +1,6 @@
 import { Moon, Search, Settings2, Sun, Upload, X } from 'lucide-react';
 import { useThemeStore } from '../../store/useThemeStore';
+import { BeBoardLogo } from '../ui/BeBoardLogo';
 
 interface CaseHeaderProps {
   searchQuery: string;
@@ -24,27 +25,11 @@ export function CaseHeader({
       <div className="flex min-h-[64px] w-full flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:flex-nowrap sm:px-6 lg:px-8">
         {/* Brand emblem + workspace identity */}
         <div className="flex min-w-0 items-center gap-3">
-          <div
-            aria-hidden="true"
-            className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-[6px] border border-[#1B4D3E]/65 bg-[#153529] shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]"
-          >
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none">
-              <rect
-                x="3.5"
-                y="4.5"
-                width="17"
-                height="15"
-                rx="1.5"
-                stroke="#D8C49A"
-                strokeWidth="1.5"
-              />
-              <line x1="7" y1="9" x2="12" y2="14" stroke="#6EC491" strokeWidth="1.4" />
-              <line x1="12" y1="14" x2="17" y2="8.5" stroke="#C9A46A" strokeWidth="1.4" />
-              <circle cx="7" cy="9" r="1.6" fill="#E6DEC8" />
-              <circle cx="12" cy="14" r="1.6" fill="#6EC491" />
-              <circle cx="17" cy="8.5" r="1.6" fill="#C9A46A" />
-            </svg>
-          </div>
+          <BeBoardLogo
+            size="sm"
+            className="h-9 w-auto"
+            alt="BeBoard"
+          />
           <div className="min-w-0">
             <div className="flex items-center gap-2.5">
               <span className="font-hud-heading text-[19px] leading-none tracking-[0.1em] text-[var(--hud-ink)]">

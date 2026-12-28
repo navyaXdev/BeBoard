@@ -1,4 +1,5 @@
 import { Laptop, Monitor, Smartphone, Tablet } from 'lucide-react';
+import { BeBoardLogo } from './BeBoardLogo';
 
 const BOARD_BG_STYLE = {
   touchAction: 'pan-y',
@@ -41,8 +42,13 @@ export function MobileUnsupportedScreen() {
           <span aria-hidden="true" className="hud-brass-rivet absolute right-2.5 bottom-2.5" />
 
           <div className="relative flex flex-col items-center">
-            {/* Compact BeBoard brand plate */}
-            <div className="font-hud-heading text-xs tracking-[0.14em] text-[var(--hud-ink-soft)]">
+            {/* Official BeBoard brand mark */}
+            <BeBoardLogo
+              size="sm"
+              className="h-11 w-auto"
+              alt="BeBoard"
+            />
+            <div className="mt-1.5 font-hud-heading text-xs tracking-[0.14em] text-[var(--hud-ink-soft)]">
               BEBOARD
             </div>
 

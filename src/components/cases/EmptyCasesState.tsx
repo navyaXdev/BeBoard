@@ -1,4 +1,5 @@
 import { FolderPlus, SearchX } from 'lucide-react';
+import { BeBoardLogo } from '../ui/BeBoardLogo';
 
 interface EmptyCasesStateProps {
   mode: 'no-cases' | 'no-matches';
@@ -42,12 +43,11 @@ export function EmptyCasesState({
 
   return (
     <div className="flex flex-col items-center justify-center rounded-[6px] border border-dashed border-[var(--hud-paper-border)]/65 bg-[var(--hud-key-bg)]/50 px-6 py-16 text-center">
-      <div
-        aria-hidden="true"
-        className="flex h-14 w-14 items-center justify-center rounded-full border border-[#1E5440]/40 bg-[#1E5440]/10 text-[var(--hud-success-ink)]"
-      >
-        <FolderPlus className="h-7 w-7" strokeWidth={1.8} />
-      </div>
+      <BeBoardLogo
+        size="md"
+        decorative
+        className="h-[76px] w-auto opacity-95"
+      />
       <h3 className="mt-4 font-hud-heading text-xl tracking-[0.06em] text-[var(--hud-ink)]">
         No Cases Yet
       </h3>

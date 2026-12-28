@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Archive, HardDrive, Moon, Settings2, Sun, X } from 'lucide-react';
 import { useThemeStore } from '../../store/useThemeStore';
 import { readLegacyMigrationRecord } from '../../utils/legacyMigration';
+import { BeBoardLogo } from '../ui/BeBoardLogo';
 
 interface SettingsDialogProps {
   isOpen: boolean;
@@ -78,6 +79,18 @@ export function SettingsDialog({
         </div>
 
         <div className="space-y-4">
+          <div className="flex items-center gap-3.5 rounded-[5px] border border-[var(--hud-paper-border)]/45 bg-[var(--hud-surface-recessed)]/45 p-3.5">
+            <BeBoardLogo size="sm" className="h-10 w-auto" alt="BeBoard" />
+            <div className="min-w-0">
+              <p className="font-hud-heading text-[15px] leading-tight tracking-[0.08em] text-[var(--hud-ink)]">
+                BeBoard
+              </p>
+              <p className="font-hud-data text-xs font-semibold text-[var(--hud-ink-soft)]">
+                3D Investigation &amp; Planning Workspace · v0.1.0
+              </p>
+            </div>
+          </div>
+
           <div className="rounded-[5px] border border-[var(--hud-paper-border)]/45 bg-[var(--hud-surface-recessed)]/45 p-4">
             <h3 className="font-hud-heading text-[12px] tracking-[0.08em] text-[var(--hud-ink)]">
               Application Theme
