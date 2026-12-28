@@ -1,16 +1,28 @@
 import { useEffect } from 'react';
 import { FileText, X } from 'lucide-react';
+import type { DesktopUpdateReleaseInfo } from '../electron/shared/ipcChannels';
 import { LOCAL_RELEASE_NOTES, type ReleaseNoteEntry } from '../electron/shared/releaseInfo';
 
 interface ReleaseNotesDialogProps {
   isOpen: boolean;
   entries?: readonly ReleaseNoteEntry[];
+  remoteRelease?: DesktopUpdateReleaseInfo | null;
   onClose: () => void;
+}
+
+function formatRemoteDate(dateStr: string | null): string {
+  if (!dateStr) return 'Published release';
+  try {
+    return new Date(dateStr).toLocaleDateString();
+  } catch {
+    return 'Published release';
+  }
 }
 
 export function ReleaseNotesDialog({
   isOpen,
   entries = LOCAL_RELEASE_NOTES,
+  remoteRelease = null,
   onClose,
 }: ReleaseNotesDialogProps) {
   useEffect(() => {
@@ -54,7 +66,7 @@ export function ReleaseNotesDialog({
                 Release Notes
               </h2>
               <p className="font-hud-data text-xs font-semibold text-[var(--hud-ink-soft)]">
-                Verified local build information
+                {remoteRelease ? 'Verified GitHub release & local build notes' : 'Verified local build information'}
               </p>
             </div>
           </div>
@@ -69,6 +81,22 @@ export function ReleaseNotesDialog({
         </div>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+          {remoteRelease && (
+            <article className="rounded-[5px] border border-[#1E5440]/55 bg-[var(--hud-key-bg)]/60 p-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="font-hud-heading text-[16px] tracking-[0.06em] text-[var(--hud-ink)]">
+                  v{remoteRelease.version} — {remoteRelease.title}
+                </h3>
+                <span className="rounded-[3px] border border-[#1E5440]/45 bg-[#1E5440]/10 px-2 py-0.5 font-hud-data text-[11px] font-bold uppercase tracking-[0.06em] text-[#1E5440]">
+                  {formatRemoteDate(remoteRelease.releaseDate)}
+                </span>
+              </div>
+              <p className="mt-2.5 whitespace-pre-line font-hud-data text-xs font-semibold text-[var(--hud-ink)]">
+                {remoteRelease.releaseNotes || 'No release description provided for this release.'}
+              </p>
+            </article>
+          )}
+
           {entries.map((entry) => (
             <article
               key={`${entry.version}-${entry.channel}`}

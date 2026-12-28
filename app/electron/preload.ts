@@ -3,11 +3,12 @@ import { createDesktopApi } from './shared/desktopApi';
 import {
   DESKTOP_IPC_CHANNELS,
   isAllowedMenuCommand,
+  isValidUpdateState,
   type DesktopMenuCommandPayload,
 } from './shared/ipcChannels';
 
 // Single self-contained sandbox-safe CJS preload.
-// Never exposes ipcRenderer, require, process, or any Electron object.
+// Never exposes ipcRenderer, autoUpdater, require, process, or any Electron object.
 const desktopApi = createDesktopApi(
   (channel, payload) =>
     payload === undefined
@@ -28,6 +29,16 @@ const desktopApi = createDesktopApi(
     ipcRenderer.on(DESKTOP_IPC_CHANNELS.MENU_COMMAND, handler);
     return () => {
       ipcRenderer.removeListener(DESKTOP_IPC_CHANNELS.MENU_COMMAND, handler);
+    };
+  },
+  (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, raw: unknown) => {
+      if (!isValidUpdateState(raw)) return;
+      listener(raw);
+    };
+    ipcRenderer.on(DESKTOP_IPC_CHANNELS.UPDATE_STATUS_EVENT, handler);
+    return () => {
+      ipcRenderer.removeListener(DESKTOP_IPC_CHANNELS.UPDATE_STATUS_EVENT, handler);
     };
   }
 );

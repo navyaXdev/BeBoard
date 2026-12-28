@@ -1,7 +1,12 @@
 appId: com.beboard.desktop
 productName: BeBoard
 asar: true
-publish: null
+publish:
+  - provider: github
+    owner: navyaXdev
+    repo: BeBoard
+    releaseType: release
+    private: false
 
 directories:
   output: app/release

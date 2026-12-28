@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useCasesStore } from '../../src/store/useCasesStore';
 import { useGlobalHistoryStore } from '../../src/store/useGlobalHistoryStore';
-import { closeCaseWorkspace } from '../../src/utils/caseWorkspaceManager';
+import { closeCaseWorkspace, flushPendingWorkspaceEdits } from '../../src/utils/caseWorkspaceManager';
 import {
   exportCaseSmart,
   flushNativeAutosave,
@@ -40,7 +40,7 @@ function isEditableElement(el: Element | null): boolean {
  * Renders nothing on web builds. On Electron desktop builds it:
  * - routes native Windows menu commands to existing BeBoard actions,
  * - syncs unsaved dirty state to the main process for close confirmation,
- * - handles safe Save & Close handoff,
+ * - guards update installation with pending-save flush verification,
  * - mounts About, Software Updates, Release Notes, and Documentation dialogs.
  */
 export function DesktopAppHost() {
@@ -69,6 +69,53 @@ export function DesktopAppHost() {
     }
   }, []);
 
+  const handleDownloadUpdate = useCallback(async () => {
+    const api = window.beboardDesktop;
+    if (!api) return;
+    setUpdateError(null);
+    try {
+      const res = await api.downloadUpdate();
+      setUpdateResult(res);
+    } catch (err) {
+      setUpdateError(err instanceof Error ? err.message : 'Failed to start update download.');
+    }
+  }, []);
+
+  const handleInstallUpdate = useCallback(async () => {
+    const api = window.beboardDesktop;
+    if (!api) return;
+    setUpdateError(null);
+    try {
+      // Save-before-install safety: flush inline editors and pending native writes first.
+      flushPendingWorkspaceEdits();
+      const saveRes = await flushNativeAutosave();
+      if (!saveRes.ok) {
+        setUpdateError(
+          saveRes.error ?? 'Could not save pending project changes. Installation paused to protect your data.'
+        );
+        return;
+      }
+      await api.setDirtyState(false);
+      const res = await api.installUpdate();
+      setUpdateResult(res);
+    } catch (err) {
+      setUpdateError(err instanceof Error ? err.message : 'Failed to install update.');
+    }
+  }, []);
+
+  const handlePostponeUpdate = useCallback(async () => {
+    const api = window.beboardDesktop;
+    if (!api) return;
+    try {
+      const res = await api.postponeUpdate();
+      setUpdateResult(res);
+    } catch {
+      // Keep UI closed gracefully
+    } finally {
+      setIsUpdatesOpen(false);
+    }
+  }, []);
+
   const openAboutDialog = useCallback(() => {
     setIsAboutOpen(true);
     if (!appInfo) {
@@ -87,6 +134,12 @@ export function DesktopAppHost() {
     if (!api) return;
 
     void api.getAppInfo().then(setAppInfo).catch(() => {});
+    void api.getUpdateStatus().then(setUpdateResult).catch(() => {});
+
+    const unsubUpdates = api.onUpdateStatus((next) => {
+      setUpdateResult(next);
+      if (next.status !== 'checking') setIsCheckingUpdates(false);
+    });
 
     let nativeDirty = false;
     let workspaceDirty = false;
@@ -242,6 +295,7 @@ export function DesktopAppHost() {
 
     return () => {
       unsubMenu();
+      unsubUpdates();
       unsubNative();
       unsubWorkspace();
       window.removeEventListener('beboard:desktop-open-about', onOpenAboutEvent);
@@ -266,10 +320,14 @@ export function DesktopAppHost() {
         result={updateResult}
         errorMessage={updateError}
         onRetry={() => void runUpdateCheck()}
+        onDownload={() => void handleDownloadUpdate()}
+        onInstall={() => void handleInstallUpdate()}
+        onPostpone={() => void handlePostponeUpdate()}
         onClose={() => setIsUpdatesOpen(false)}
       />
       <ReleaseNotesDialog
         isOpen={isReleaseNotesOpen}
+        remoteRelease={updateResult?.releaseInfo ?? null}
         onClose={() => setIsReleaseNotesOpen(false)}
       />
       <DocumentationDialog

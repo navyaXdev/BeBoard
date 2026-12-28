@@ -1,7 +1,19 @@
-import type { DesktopUpdateCheckResult } from '../updateService';
+import type {
+  DesktopUpdateCheckResult,
+  DesktopUpdateProgress,
+  DesktopUpdateReleaseInfo,
+  UpdateCheckStatus,
+} from '../updateService';
 import type { DesktopVersionInfo, ReleaseChannel } from './versionInfo';
 
-export type { DesktopUpdateCheckResult, DesktopVersionInfo, ReleaseChannel };
+export type {
+  DesktopUpdateCheckResult,
+  DesktopUpdateProgress,
+  DesktopUpdateReleaseInfo,
+  DesktopVersionInfo,
+  ReleaseChannel,
+  UpdateCheckStatus,
+};
 
 export const DESKTOP_IPC_CHANNELS = {
   GET_APP_INFO: 'desktop:get-app-info',
@@ -18,8 +30,41 @@ export const DESKTOP_IPC_CHANNELS = {
   SET_DIRTY_STATE: 'desktop:window:set-dirty',
   CONFIRM_CLOSE: 'desktop:window:confirm-close',
   CHECK_FOR_UPDATES: 'desktop:updates:check',
+  GET_UPDATE_STATUS: 'desktop:updates:status',
+  DOWNLOAD_UPDATE: 'desktop:updates:download',
+  INSTALL_UPDATE: 'desktop:updates:install',
+  POSTPONE_UPDATE: 'desktop:updates:postpone',
+  UPDATE_STATUS_EVENT: 'desktop:updates:event',
   MENU_COMMAND: 'desktop:menu:command',
 } as const;
+
+const VALID_UPDATE_STATUSES: ReadonlySet<string> = new Set<UpdateCheckStatus>([
+  'idle',
+  'checking',
+  'not-configured',
+  'up-to-date',
+  'available',
+  'downloading',
+  'downloaded',
+  'installing',
+  'error',
+]);
+
+export function isValidUpdateState(value: unknown): value is DesktopUpdateCheckResult {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const obj = value as Record<string, unknown>;
+  return (
+    typeof obj.status === 'string' &&
+    VALID_UPDATE_STATUSES.has(obj.status) &&
+    typeof obj.currentVersion === 'string' &&
+    typeof obj.message === 'string' &&
+    typeof obj.lastCheckedAt === 'number' &&
+    typeof obj.releaseServiceConfigured === 'boolean' &&
+    typeof obj.canDownload === 'boolean' &&
+    typeof obj.canInstall === 'boolean' &&
+    typeof obj.postponed === 'boolean'
+  );
+}
 
 export const ALLOWED_MENU_COMMANDS = [
   'new-project',
@@ -210,6 +255,11 @@ export interface BeBoardDesktopApi {
   setDirtyState(dirty: boolean): Promise<DesktopSimpleOkResult>;
   confirmClose(): Promise<DesktopSimpleOkResult>;
   checkForUpdates(): Promise<DesktopUpdateCheckResult>;
+  getUpdateStatus(): Promise<DesktopUpdateCheckResult>;
+  downloadUpdate(): Promise<DesktopUpdateCheckResult>;
+  installUpdate(): Promise<DesktopUpdateCheckResult>;
+  postponeUpdate(): Promise<DesktopUpdateCheckResult>;
+  onUpdateStatus(listener: (state: DesktopUpdateCheckResult) => void): () => void;
   onMenuCommand(listener: (payload: DesktopMenuCommandPayload) => void): () => void;
 }
 

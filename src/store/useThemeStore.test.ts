@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-// @ts-expect-error Node built-ins are available in Vitest runtime without @types/node
 import fs from 'node:fs';
-// @ts-expect-error Node built-ins are available in Vitest runtime without @types/node
 import path from 'node:path';
 import sizePanelSource from '../components/ui/SizePanel.tsx?raw';
 import toolbarSource from '../components/ui/Toolbar.tsx?raw';

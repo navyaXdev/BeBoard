@@ -32,8 +32,9 @@ import {
   type RendererTarget,
 } from './security';
 import { resolveVersionInfo } from './shared/versionInfo';
+import { autoUpdater } from 'electron-updater';
 import { installApplicationMenu } from './menu';
-import { createPlaceholderUpdateService } from './updateService';
+import { createUpdateService, type UpdaterAdapter } from './updateService';
 import {
   WINDOW_MAX_HEIGHT,
   WINDOW_MAX_WIDTH,
@@ -312,12 +313,40 @@ export function registerDesktopIpcHandlers(params: {
   lifecycle?: DesktopWindowLifecycleState;
 }): RegisteredDesktopHandles {
   const rateLimiter = createRateLimiter(5, 10_000);
-  const updateService = createPlaceholderUpdateService(resolveAppVersion);
   const lifecycle: DesktopWindowLifecycleState = params.lifecycle ?? {
     isDirty: false,
     allowClose: false,
   };
   let menuRefresher: () => void = () => {};
+
+  const pushUpdateStatus = (state: DesktopUpdateCheckResult) => {
+    const win = params.getMainWindow();
+    if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return;
+    win.webContents.send(DESKTOP_IPC_CHANNELS.UPDATE_STATUS_EVENT, state);
+  };
+
+  const updaterAdapter: UpdaterAdapter | null =
+    app.isPackaged && process.platform === 'win32'
+      ? (autoUpdater as unknown as UpdaterAdapter)
+      : null;
+
+  const updateService = createUpdateService({
+    getCurrentVersion: resolveAppVersion,
+    isPackaged: app.isPackaged,
+    platform: process.platform,
+    adapter: updaterAdapter,
+    logger: params.logger,
+    onStatusChange: pushUpdateStatus,
+    canInstallNow: () => {
+      if (lifecycle.isDirty) {
+        return {
+          ok: false,
+          reason: 'Please save all pending project changes before installing the update.',
+        };
+      }
+      return { ok: true };
+    },
+  });
 
   const notifyRecent = () => {
     menuRefresher();
@@ -422,6 +451,54 @@ export function registerDesktopIpcHandlers(params: {
         throw new Error('Unauthorized IPC sender.');
       }
       return updateService.checkForUpdates();
+    }
+  );
+
+  ipcMain.removeHandler(DESKTOP_IPC_CHANNELS.GET_UPDATE_STATUS);
+  ipcMain.handle(
+    DESKTOP_IPC_CHANNELS.GET_UPDATE_STATUS,
+    (event): DesktopUpdateCheckResult => {
+      if (!validateCaller(event)) {
+        params.logger.warn(`Rejected unauthorized IPC call: ${DESKTOP_IPC_CHANNELS.GET_UPDATE_STATUS}`);
+        throw new Error('Unauthorized IPC sender.');
+      }
+      return updateService.getUpdateStatus();
+    }
+  );
+
+  ipcMain.removeHandler(DESKTOP_IPC_CHANNELS.DOWNLOAD_UPDATE);
+  ipcMain.handle(
+    DESKTOP_IPC_CHANNELS.DOWNLOAD_UPDATE,
+    async (event): Promise<DesktopUpdateCheckResult> => {
+      if (!validateCaller(event)) {
+        params.logger.warn(`Rejected unauthorized IPC call: ${DESKTOP_IPC_CHANNELS.DOWNLOAD_UPDATE}`);
+        throw new Error('Unauthorized IPC sender.');
+      }
+      return updateService.downloadUpdate();
+    }
+  );
+
+  ipcMain.removeHandler(DESKTOP_IPC_CHANNELS.INSTALL_UPDATE);
+  ipcMain.handle(
+    DESKTOP_IPC_CHANNELS.INSTALL_UPDATE,
+    async (event): Promise<DesktopUpdateCheckResult> => {
+      if (!validateCaller(event)) {
+        params.logger.warn(`Rejected unauthorized IPC call: ${DESKTOP_IPC_CHANNELS.INSTALL_UPDATE}`);
+        throw new Error('Unauthorized IPC sender.');
+      }
+      return updateService.installUpdate();
+    }
+  );
+
+  ipcMain.removeHandler(DESKTOP_IPC_CHANNELS.POSTPONE_UPDATE);
+  ipcMain.handle(
+    DESKTOP_IPC_CHANNELS.POSTPONE_UPDATE,
+    (event): DesktopUpdateCheckResult => {
+      if (!validateCaller(event)) {
+        params.logger.warn(`Rejected unauthorized IPC call: ${DESKTOP_IPC_CHANNELS.POSTPONE_UPDATE}`);
+        throw new Error('Unauthorized IPC sender.');
+      }
+      return updateService.postponeInstall();
     }
   );
 

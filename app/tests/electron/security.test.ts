@@ -163,26 +163,41 @@ describe('Desktop Security Policies', () => {
   it('creates frozen desktop API with exact keys and routes to shared channels', async () => {
     const invoke = vi.fn(async () => ({ ok: true }));
     let subscribed: ((p: { command: string; filePath?: string }) => void) | null = null;
+    let subscribedUpdate: ((state: unknown) => void) | null = null;
     const unsubSpy = vi.fn();
-    const api = createDesktopApi(invoke, 'win32', (listener) => {
-      subscribed = listener as (p: { command: string; filePath?: string }) => void;
-      return unsubSpy;
-    });
+    const unsubUpdateSpy = vi.fn();
+    const api = createDesktopApi(
+      invoke,
+      'win32',
+      (listener) => {
+        subscribed = listener as (p: { command: string; filePath?: string }) => void;
+        return unsubSpy;
+      },
+      (listener) => {
+        subscribedUpdate = listener as (state: unknown) => void;
+        return unsubUpdateSpy;
+      }
+    );
 
     expect(Object.isFrozen(api)).toBe(true);
     expect(Object.keys(api).sort()).toEqual([
       'checkForUpdates',
       'confirmClose',
       'createProject',
+      'downloadUpdate',
       'exportProject',
       'getAppInfo',
       'getRecentProjects',
+      'getUpdateStatus',
       'importProject',
+      'installUpdate',
       'isDesktop',
       'onMenuCommand',
+      'onUpdateStatus',
       'openExternal',
       'openProject',
       'platform',
+      'postponeUpdate',
       'removeRecentProject',
       'saveProject',
       'saveProjectAs',
@@ -192,6 +207,7 @@ describe('Desktop Security Policies', () => {
     expect(api.isDesktop).toBe(true);
     expect(api.platform).toBe('win32');
     expect('ipcRenderer' in api).toBe(false);
+    expect('autoUpdater' in api).toBe(false);
     expect('require' in api).toBe(false);
 
     await api.getAppInfo();
@@ -208,6 +224,14 @@ describe('Desktop Security Policies', () => {
     expect(invoke).toHaveBeenCalledWith(DESKTOP_IPC_CHANNELS.CONFIRM_CLOSE);
     await api.checkForUpdates();
     expect(invoke).toHaveBeenCalledWith(DESKTOP_IPC_CHANNELS.CHECK_FOR_UPDATES);
+    await api.getUpdateStatus();
+    expect(invoke).toHaveBeenCalledWith(DESKTOP_IPC_CHANNELS.GET_UPDATE_STATUS);
+    await api.downloadUpdate();
+    expect(invoke).toHaveBeenCalledWith(DESKTOP_IPC_CHANNELS.DOWNLOAD_UPDATE);
+    await api.installUpdate();
+    expect(invoke).toHaveBeenCalledWith(DESKTOP_IPC_CHANNELS.INSTALL_UPDATE);
+    await api.postponeUpdate();
+    expect(invoke).toHaveBeenCalledWith(DESKTOP_IPC_CHANNELS.POSTPONE_UPDATE);
 
     const listener = vi.fn();
     const unsub = api.onMenuCommand(listener);
@@ -218,6 +242,24 @@ describe('Desktop Security Policies', () => {
     expect(listener).toHaveBeenCalledWith({ command: 'open-about' });
     unsub();
     expect(unsubSpy).toHaveBeenCalledTimes(1);
+
+    const updateListener = vi.fn();
+    const unsubUpdate = api.onUpdateStatus(updateListener);
+    expect(subscribedUpdate).not.toBeNull();
+    subscribedUpdate!({ status: 'bogus' });
+    subscribedUpdate!({
+      status: 'up-to-date',
+      currentVersion: '0.1.0',
+      message: 'Up to date',
+      lastCheckedAt: 100,
+      releaseServiceConfigured: true,
+      canDownload: false,
+      canInstall: false,
+      postponed: false,
+    });
+    expect(updateListener).toHaveBeenCalledTimes(1);
+    unsubUpdate();
+    expect(unsubUpdateSpy).toHaveBeenCalledTimes(1);
   });
 
   it('enforces exact secure BrowserWindow flags and responsive sizing', () => {

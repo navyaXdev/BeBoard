@@ -16,7 +16,7 @@ import {
 import { DESKTOP_BUILD_NUMBER, isValidSemver, resolveVersionInfo } from '../../electron/shared/versionInfo';
 import {
   UPDATE_NOT_CONFIGURED_MESSAGE,
-  createPlaceholderUpdateService,
+  createUpdateService,
 } from '../../electron/updateService';
 import {
   WINDOW_MAX_HEIGHT,
@@ -243,8 +243,13 @@ describe('Task 03 — Native Desktop Experience', () => {
     expect('homedir' in prodInfo).toBe(false);
   });
 
-  it('returns honest not-configured status from placeholder update service', async () => {
-    const svc = createPlaceholderUpdateService(() => '0.1.0', () => 1700000000000);
+  it('returns honest not-configured status in development builds', async () => {
+    const svc = createUpdateService({
+      getCurrentVersion: () => '0.1.0',
+      isPackaged: false,
+      platform: 'win32',
+      now: () => 1700000000000,
+    });
     const res = await svc.checkForUpdates();
     expect(res).toEqual({
       status: 'not-configured',
@@ -252,6 +257,9 @@ describe('Task 03 — Native Desktop Experience', () => {
       message: UPDATE_NOT_CONFIGURED_MESSAGE,
       lastCheckedAt: 1700000000000,
       releaseServiceConfigured: false,
+      canDownload: false,
+      canInstall: false,
+      postponed: false,
     });
   });
 
@@ -296,6 +304,9 @@ describe('Task 03 — Native Desktop Experience', () => {
           message: UPDATE_NOT_CONFIGURED_MESSAGE,
           lastCheckedAt: 1700000000000,
           releaseServiceConfigured: false,
+          canDownload: false,
+          canInstall: false,
+          postponed: false,
         },
         errorMessage: null,
         onRetry: () => {},
@@ -315,6 +326,9 @@ describe('Task 03 — Native Desktop Experience', () => {
           message: 'A new version is ready.',
           lastCheckedAt: 1700000000000,
           releaseServiceConfigured: true,
+          canDownload: true,
+          canInstall: false,
+          postponed: false,
         },
         errorMessage: null,
         onRetry: () => {},

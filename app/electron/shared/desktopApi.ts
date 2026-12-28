@@ -1,6 +1,7 @@
 import {
   DESKTOP_IPC_CHANNELS,
   isAllowedMenuCommand,
+  isValidUpdateState,
   type BeBoardDesktopApi,
   type DesktopAppInfo,
   type DesktopCreateProjectRequest,
@@ -24,17 +25,21 @@ export type DesktopInvokeFn = (channel: string, payload?: unknown) => Promise<un
 export type DesktopSubscribeMenuFn = (
   listener: (payload: DesktopMenuCommandPayload) => void
 ) => () => void;
+export type DesktopSubscribeUpdateFn = (
+  listener: (state: DesktopUpdateCheckResult) => void
+) => () => void;
 
 const NOOP_UNSUBSCRIBE = () => {};
 
 /**
  * Pure factory creating the single frozen `window.beboardDesktop` bridge.
- * Never exposes `ipcRenderer`, `require`, `process`, or any Electron object.
+ * Never exposes `ipcRenderer`, `autoUpdater`, `require`, `process`, or any Electron object.
  */
 export function createDesktopApi(
   invoke: DesktopInvokeFn,
   platform: string,
-  subscribeMenuCommand?: DesktopSubscribeMenuFn
+  subscribeMenuCommand?: DesktopSubscribeMenuFn,
+  subscribeUpdateStatus?: DesktopSubscribeUpdateFn
 ): Readonly<BeBoardDesktopApi> {
   const api: BeBoardDesktopApi = {
     isDesktop: true,
@@ -88,6 +93,27 @@ export function createDesktopApi(
     },
     checkForUpdates(): Promise<DesktopUpdateCheckResult> {
       return invoke(DESKTOP_IPC_CHANNELS.CHECK_FOR_UPDATES) as Promise<DesktopUpdateCheckResult>;
+    },
+    getUpdateStatus(): Promise<DesktopUpdateCheckResult> {
+      return invoke(DESKTOP_IPC_CHANNELS.GET_UPDATE_STATUS) as Promise<DesktopUpdateCheckResult>;
+    },
+    downloadUpdate(): Promise<DesktopUpdateCheckResult> {
+      return invoke(DESKTOP_IPC_CHANNELS.DOWNLOAD_UPDATE) as Promise<DesktopUpdateCheckResult>;
+    },
+    installUpdate(): Promise<DesktopUpdateCheckResult> {
+      return invoke(DESKTOP_IPC_CHANNELS.INSTALL_UPDATE) as Promise<DesktopUpdateCheckResult>;
+    },
+    postponeUpdate(): Promise<DesktopUpdateCheckResult> {
+      return invoke(DESKTOP_IPC_CHANNELS.POSTPONE_UPDATE) as Promise<DesktopUpdateCheckResult>;
+    },
+    onUpdateStatus(listener: (state: DesktopUpdateCheckResult) => void): () => void {
+      if (typeof listener !== 'function' || !subscribeUpdateStatus) {
+        return NOOP_UNSUBSCRIBE;
+      }
+      return subscribeUpdateStatus((raw) => {
+        if (!isValidUpdateState(raw)) return;
+        listener(raw);
+      });
     },
     onMenuCommand(listener: (payload: DesktopMenuCommandPayload) => void): () => void {
       if (typeof listener !== 'function' || !subscribeMenuCommand) {
