@@ -5,6 +5,7 @@ import { closeCaseWorkspace, flushPendingWorkspaceEdits } from '../../src/utils/
 import {
   exportCaseSmart,
   flushNativeAutosave,
+  hydrateBoundNativePathsFromRecent,
   importNativeProjectDialog,
   isDesktopApp,
   openNativeProjectAndBind,
@@ -136,6 +137,7 @@ export function DesktopAppHost() {
 
     void api.getAppInfo().then(setAppInfo).catch(() => {});
     void api.getUpdateStatus().then(setUpdateResult).catch(() => {});
+    void hydrateBoundNativePathsFromRecent();
 
     const unsubUpdates = api.onUpdateStatus((next) => {
       setUpdateResult(next);

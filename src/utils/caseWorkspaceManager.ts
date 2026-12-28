@@ -54,6 +54,7 @@ import {
 } from './workspaceStorage';
 import { migrateLegacyDataToCase } from './legacyMigration';
 import { normalizeCaseName, validateCaseName } from '../components/cases/caseUtils';
+import { unbindCaseNativeFile } from './desktopProjectBridge';
 
 export interface WorkspaceDeps {
   imageStore?: ImageBlobStore;
@@ -266,6 +267,7 @@ export async function deleteCaseWorkspace(
   const deleted = useCasesStore.getState().deleteCase(caseId);
   if (!deleted) return false;
 
+  unbindCaseNativeFile(caseId);
   deleteAllCaseStorageKeys(caseId);
   await deleteCaseImageBlobs(caseId, deps.imageStore ?? rawImageStorage).catch(() => {});
   await deleteCaseDocumentBlobs(caseId, deps.documentStore ?? rawDocumentStorage).catch(() => {});
