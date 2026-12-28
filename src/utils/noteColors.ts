@@ -1,3 +1,8 @@
+import {
+  readCaseStorageItem,
+  writeCaseStorageItem,
+} from './workspaceStorage';
+
 export const RECENT_COLORS_STORAGE_KEY = 'beboard.colors.v1';
 export const MAX_RECENT_COLORS = 8;
 export const DEFAULT_TEXT_COLOR = '#2B2118';
@@ -102,7 +107,7 @@ export function getContrastRatio(hexA: string, hexB: string): number {
 export function loadRecentColors(): string[] {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return [];
-    const raw = window.localStorage.getItem(RECENT_COLORS_STORAGE_KEY);
+    const raw = readCaseStorageItem(RECENT_COLORS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -124,7 +129,7 @@ export function loadRecentColors(): string[] {
 export function saveRecentColors(colors: string[]): void {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(RECENT_COLORS_STORAGE_KEY, JSON.stringify(colors));
+    writeCaseStorageItem(RECENT_COLORS_STORAGE_KEY, JSON.stringify(colors));
   } catch {
     // Ignore storage quota or private-mode errors gracefully
   }

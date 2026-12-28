@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import type { BoardBounds, BoardType } from '../types/board';
 import {
+  readCaseStorageItem,
+  writeCaseStorageItem,
+} from '../utils/workspaceStorage';
+import {
   type BoardToolPreferences,
   DEFAULT_ERASER_THICKNESS,
   DEFAULT_PEN_SETTINGS,
@@ -159,7 +163,7 @@ export function loadDrawPrefsFromStorage(): DrawingPreferences {
     if (typeof window === 'undefined' || !window.localStorage) {
       return makeFallback();
     }
-    const raw = window.localStorage.getItem(DRAW_PREFS_STORAGE_KEY);
+    const raw = readCaseStorageItem(DRAW_PREFS_STORAGE_KEY);
     if (!raw) {
       return makeFallback();
     }
@@ -212,7 +216,7 @@ export function loadDrawPrefsFromStorage(): DrawingPreferences {
 function saveDrawPrefsToStorage(prefs: DrawingPreferences): void {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(DRAW_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    writeCaseStorageItem(DRAW_PREFS_STORAGE_KEY, JSON.stringify(prefs));
   } catch {
     // Ignore storage quota issues for small preferences
   }
@@ -221,7 +225,7 @@ function saveDrawPrefsToStorage(prefs: DrawingPreferences): void {
 function loadRecentDrawColors(): string[] {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return [];
-    const raw = window.localStorage.getItem(DRAW_RECENT_COLORS_KEY);
+    const raw = readCaseStorageItem(DRAW_RECENT_COLORS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -244,7 +248,7 @@ function loadRecentDrawColors(): string[] {
 function saveRecentDrawColors(colors: ReadonlyArray<string>): void {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(DRAW_RECENT_COLORS_KEY, JSON.stringify(colors));
+    writeCaseStorageItem(DRAW_RECENT_COLORS_KEY, JSON.stringify(colors));
   } catch {
     // Ignore quota failure
   }
@@ -258,7 +262,7 @@ export function loadDrawingsFromStorage(): {
     if (typeof window === 'undefined' || !window.localStorage) {
       return { strokes: [], parsedOk: false };
     }
-    const raw = window.localStorage.getItem(DRAWINGS_STORAGE_KEY);
+    const raw = readCaseStorageItem(DRAWINGS_STORAGE_KEY);
     if (raw === null) {
       return { strokes: [], parsedOk: true };
     }
@@ -361,8 +365,7 @@ export function loadDrawingsFromStorage(): {
 function saveDrawingsToStorage(strokes: ReadonlyArray<DrawingStroke>): boolean {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return false;
-    window.localStorage.setItem(DRAWINGS_STORAGE_KEY, JSON.stringify(strokes));
-    return true;
+    return writeCaseStorageItem(DRAWINGS_STORAGE_KEY, JSON.stringify(strokes));
   } catch {
     return false;
   }

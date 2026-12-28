@@ -44,6 +44,11 @@ export type LayerOrderOperation =
  */
 export const RAISE_ON_INTERACT = false;
 
+import {
+  readCaseStorageItem,
+  writeCaseStorageItem,
+} from './workspaceStorage';
+
 export const LAYER_MIGRATION_STORAGE_KEY = 'beboard.layerOrderMigrated.v1';
 
 /**
@@ -572,14 +577,11 @@ export function computeInitialLayerMigration(
 
 export function readLayerMigrationFlag(storage?: Storage | null): boolean {
   try {
-    const s =
-      storage !== undefined
-        ? storage
-        : typeof window !== 'undefined'
-          ? window.localStorage
-          : null;
-    if (!s) return false;
-    return s.getItem(LAYER_MIGRATION_STORAGE_KEY) === '1';
+    if (storage !== undefined) {
+      if (!storage) return false;
+      return storage.getItem(LAYER_MIGRATION_STORAGE_KEY) === '1';
+    }
+    return readCaseStorageItem(LAYER_MIGRATION_STORAGE_KEY) === '1';
   } catch {
     return false;
   }
@@ -587,15 +589,12 @@ export function readLayerMigrationFlag(storage?: Storage | null): boolean {
 
 export function writeLayerMigrationFlag(storage?: Storage | null): boolean {
   try {
-    const s =
-      storage !== undefined
-        ? storage
-        : typeof window !== 'undefined'
-          ? window.localStorage
-          : null;
-    if (!s) return false;
-    s.setItem(LAYER_MIGRATION_STORAGE_KEY, '1');
-    return true;
+    if (storage !== undefined) {
+      if (!storage) return false;
+      storage.setItem(LAYER_MIGRATION_STORAGE_KEY, '1');
+      return true;
+    }
+    return writeCaseStorageItem(LAYER_MIGRATION_STORAGE_KEY, '1');
   } catch {
     return false;
   }

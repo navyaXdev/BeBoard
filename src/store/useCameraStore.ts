@@ -1,5 +1,9 @@
 import { create } from 'zustand';
 import type { CameraPresetId, MouseMode } from '../types/camera';
+import {
+  readCaseStorageItem,
+  writeCaseStorageItem,
+} from '../utils/workspaceStorage';
 
 const CAMERA_STORAGE_KEY = 'beboard.camera.v1';
 
@@ -9,7 +13,7 @@ function isValidMouseMode(value: unknown): value is MouseMode {
 
 function loadMouseMode(): MouseMode {
   try {
-    const raw = window.localStorage.getItem(CAMERA_STORAGE_KEY);
+    const raw = readCaseStorageItem(CAMERA_STORAGE_KEY);
     if (!raw) return 'pan';
     const parsed = JSON.parse(raw) as { mouseMode?: unknown };
     return isValidMouseMode(parsed?.mouseMode) ? parsed.mouseMode : 'pan';
@@ -20,7 +24,7 @@ function loadMouseMode(): MouseMode {
 
 function saveMouseMode(mouseMode: MouseMode): void {
   try {
-    window.localStorage.setItem(CAMERA_STORAGE_KEY, JSON.stringify({ mouseMode }));
+    writeCaseStorageItem(CAMERA_STORAGE_KEY, JSON.stringify({ mouseMode }));
   } catch {
     // Ignore storage quota or private-mode errors gracefully
   }
@@ -62,6 +66,7 @@ interface CameraStoreState {
   ) => void;
   clearNoteZoomTarget: () => void;
   setMouseMode: (mode: MouseMode) => void;
+  hydrateCamera: () => void;
   setViewsOpen: (open: boolean) => void;
   toggleViewsOpen: () => void;
   registerCameraProjectors: (
@@ -114,6 +119,17 @@ export const useCameraStore = create<CameraStoreState>((set) => ({
   setMouseMode: (mode) => {
     saveMouseMode(mode);
     set({ mouseMode: mode });
+  },
+
+  hydrateCamera: () => {
+    set({
+      mouseMode: loadMouseMode(),
+      activePreset: 'angled',
+      requestedPreset: 'angled',
+      presetNonce: Date.now(),
+      noteZoomTarget: null,
+      isViewsOpen: false,
+    });
   },
 
   setViewsOpen: (open) => set({ isViewsOpen: open }),

@@ -1,3 +1,11 @@
+import {
+  getActiveWorkspaceCaseId,
+  getCaseBlobPrefix,
+  isScopedBlobId,
+  scopedBlobId,
+  stripScopedBlobPrefix,
+} from './workspaceStorage';
+
 const DB_NAME = 'beboard';
 const DB_VERSION = 1;
 const STORE_NAME = 'images';
@@ -145,7 +153,88 @@ export class IndexedDbImageStore implements ImageBlobStore {
   }
 }
 
-export const defaultImageStorage: ImageBlobStore = new IndexedDbImageStore();
+export const rawImageStorage: ImageBlobStore = new IndexedDbImageStore();
+
+/**
+ * Case-aware proxy over IndexedDB image blobs.
+ * When a case workspace is active, all reads/writes/lists/deletes are strictly
+ * namespaced under `case::<caseId>::<imageId>`. When no case is active (e.g.
+ * legacy unit tests or unmigrated raw access), delegates directly to unprefixed IDs.
+ */
+export const defaultImageStorage: ImageBlobStore = {
+  isAvailable: () => rawImageStorage.isAvailable(),
+  save: (id, blob, createdAt) =>
+    rawImageStorage.save(scopedBlobId(getActiveWorkspaceCaseId(), id), blob, createdAt),
+  load: (id) =>
+    rawImageStorage.load(scopedBlobId(getActiveWorkspaceCaseId(), id)),
+  delete: (id) =>
+    rawImageStorage.delete(scopedBlobId(getActiveWorkspaceCaseId(), id)),
+  listRecords: async () => {
+    const activeId = getActiveWorkspaceCaseId();
+    const all = await rawImageStorage.listRecords();
+    if (!activeId) {
+      return all.filter((rec) => !isScopedBlobId(rec.id));
+    }
+    const out: StoredImageRecord[] = [];
+    for (const rec of all) {
+      const stripped = stripScopedBlobPrefix(activeId, rec.id);
+      if (stripped !== null) {
+        out.push({ ...rec, id: stripped });
+      }
+    }
+    return out;
+  },
+  listIds: async () => {
+    const recs = await defaultImageStorage.listRecords();
+    return recs.map((r) => r.id);
+  },
+};
+
+export async function listCaseImageRecords(
+  caseId: string,
+  rawStore: ImageBlobStore = rawImageStorage
+): Promise<StoredImageRecord[]> {
+  if (!rawStore.isAvailable()) return [];
+  const all = await rawStore.listRecords();
+  const out: StoredImageRecord[] = [];
+  for (const rec of all) {
+    const stripped = stripScopedBlobPrefix(caseId, rec.id);
+    if (stripped !== null) {
+      out.push({ ...rec, id: stripped });
+    }
+  }
+  return out;
+}
+
+export async function copyCaseImageBlobs(
+  sourceCaseId: string,
+  targetCaseId: string,
+  rawStore: ImageBlobStore = rawImageStorage
+): Promise<number> {
+  if (!rawStore.isAvailable()) return 0;
+  const records = await listCaseImageRecords(sourceCaseId, rawStore);
+  for (const rec of records) {
+    await rawStore.save(scopedBlobId(targetCaseId, rec.id), rec.blob, rec.createdAt);
+  }
+  return records.length;
+}
+
+export async function deleteCaseImageBlobs(
+  caseId: string,
+  rawStore: ImageBlobStore = rawImageStorage
+): Promise<number> {
+  if (!rawStore.isAvailable()) return 0;
+  const prefix = getCaseBlobPrefix(caseId);
+  const all = await rawStore.listRecords();
+  let deleted = 0;
+  for (const rec of all) {
+    if (rec.id.startsWith(prefix)) {
+      await rawStore.delete(rec.id);
+      deleted += 1;
+    }
+  }
+  return deleted;
+}
 
 /**
  * Deletes orphaned image records ONLY when:

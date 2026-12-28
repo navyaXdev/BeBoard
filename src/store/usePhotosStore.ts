@@ -9,6 +9,10 @@ import {
   getDefaultPhotoWidthForAspect,
 } from '../types/photo';
 import {
+  readCaseStorageItem,
+  writeCaseStorageItem,
+} from '../utils/workspaceStorage';
+import {
   type ImageBlobStore,
   canDeleteImageBlob,
   checkStorageHeadroom,
@@ -46,7 +50,7 @@ export function loadPhotosFromStorage(): ParsedPhotosResult {
     if (typeof window === 'undefined' || !window.localStorage) {
       return { photos: [], parsedOk: false };
     }
-    const raw = window.localStorage.getItem(PHOTOS_STORAGE_KEY);
+    const raw = readCaseStorageItem(PHOTOS_STORAGE_KEY);
     if (raw === null) {
       // Missing key cleanly means zero saved photos (safe for orphan cleanup)
       return { photos: [], parsedOk: true };
@@ -107,8 +111,7 @@ export function loadPhotosFromStorage(): ParsedPhotosResult {
 export function savePhotosToStorage(photos: ReadonlyArray<PinnedPhoto>): boolean {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return false;
-    window.localStorage.setItem(PHOTOS_STORAGE_KEY, JSON.stringify(photos));
-    return true;
+    return writeCaseStorageItem(PHOTOS_STORAGE_KEY, JSON.stringify(photos));
   } catch {
     return false;
   }
@@ -185,6 +188,7 @@ interface PhotosStoreState {
     photos: ReadonlyArray<PinnedPhoto>,
     options?: { persist?: boolean }
   ) => boolean;
+  hydratePhotos: () => void;
   runStartupOrphanCleanup: (imageStore?: ImageBlobStore) => Promise<string[]>;
 }
 
@@ -641,6 +645,24 @@ export const usePhotosStore = create<PhotosStoreState>((set, get) => ({
     }
     set({ photos: nextPhotos });
     return true;
+  },
+
+  hydratePhotos: () => {
+    const loaded = loadPhotosFromStorage();
+    set({
+      photos: loaded.photos,
+      metadataParsedOk: loaded.parsedOk,
+      selectedPhotoId: null,
+      focusedPhotoId: null,
+      draggingPhotoId: null,
+      resizingPhotoId: null,
+      editingCaptionPhotoId: null,
+      confirmDeletePhotoId: null,
+      isUploading: false,
+      uploadProgress: null,
+      statusMessage: null,
+      missingImageIds: {},
+    });
   },
 
   runStartupOrphanCleanup: async (imageStore = defaultImageStorage) => {

@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import { type BoardBounds, DEFAULT_BOUNDS } from '../types/board';
 import {
+  readCaseStorageItem,
+  writeCaseStorageItem,
+} from '../utils/workspaceStorage';
+import {
   type BoardTextBox,
   DEFAULT_TEXTBOX_ALIGN,
   DEFAULT_TEXTBOX_BORDER_STYLE,
@@ -245,7 +249,7 @@ export function loadTextBoxesFromStorage(): {
     if (typeof window === 'undefined' || !window.localStorage) {
       return { textBoxes: [], parsedOk: false };
     }
-    const raw = window.localStorage.getItem(TEXTBOX_STORAGE_KEY);
+    const raw = readCaseStorageItem(TEXTBOX_STORAGE_KEY);
     if (raw === null) {
       return { textBoxes: [], parsedOk: true };
     }
@@ -270,8 +274,7 @@ export function loadTextBoxesFromStorage(): {
 function saveTextBoxesToStorage(boxes: ReadonlyArray<BoardTextBox>): boolean {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return false;
-    window.localStorage.setItem(TEXTBOX_STORAGE_KEY, JSON.stringify(boxes));
-    return true;
+    return writeCaseStorageItem(TEXTBOX_STORAGE_KEY, JSON.stringify(boxes));
   } catch {
     return false;
   }

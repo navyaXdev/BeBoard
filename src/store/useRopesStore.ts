@@ -1,5 +1,9 @@
 import { create } from 'zustand';
 import {
+  readCaseStorageItem,
+  writeCaseStorageItem,
+} from '../utils/workspaceStorage';
+import {
   type ConnectableKind,
   MAX_ROPES,
   ROPES_STORAGE_KEY,
@@ -39,7 +43,7 @@ export function loadRopesFromStorage(): ParsedRopesResult {
     if (typeof window === 'undefined' || !window.localStorage) {
       return { ropes: [], parsedOk: false };
     }
-    const raw = window.localStorage.getItem(ROPES_STORAGE_KEY);
+    const raw = readCaseStorageItem(ROPES_STORAGE_KEY);
     if (raw === null) {
       return { ropes: [], parsedOk: true };
     }
@@ -117,8 +121,7 @@ export function loadRopesFromStorage(): ParsedRopesResult {
 export function saveRopesToStorage(ropes: ReadonlyArray<Rope>): boolean {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return false;
-    window.localStorage.setItem(ROPES_STORAGE_KEY, JSON.stringify(ropes));
-    return true;
+    return writeCaseStorageItem(ROPES_STORAGE_KEY, JSON.stringify(ropes));
   } catch {
     return false;
   }

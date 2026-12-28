@@ -5,6 +5,13 @@ import {
   DOCUMENTS_THUMB_STORE,
   type DocumentFile,
 } from '../types/document';
+import {
+  getActiveWorkspaceCaseId,
+  getCaseBlobPrefix,
+  isScopedBlobId,
+  scopedBlobId,
+  stripScopedBlobPrefix,
+} from './workspaceStorage';
 
 export const DOC_ORPHAN_GRACE_MS = 10 * 60 * 1000; // 10 minutes
 export const DOC_STORAGE_SAFETY_MARGIN_BYTES = 50 * 1024 * 1024; // 50 MB buffer
@@ -192,7 +199,127 @@ export class IndexedDbDocumentStore implements DocumentBlobStore {
   }
 }
 
-export const defaultDocumentStorage: DocumentBlobStore = new IndexedDbDocumentStore();
+export const rawDocumentStorage: DocumentBlobStore = new IndexedDbDocumentStore();
+
+/**
+ * Case-aware proxy over IndexedDB PDF & thumbnail blobs.
+ * Strictly isolates each case's documents under `case::<caseId>::<docId>`.
+ */
+export const defaultDocumentStorage: DocumentBlobStore = {
+  isAvailable: () => rawDocumentStorage.isAvailable(),
+  save: (id, blob, createdAt) =>
+    rawDocumentStorage.save(scopedBlobId(getActiveWorkspaceCaseId(), id), blob, createdAt),
+  load: (id) =>
+    rawDocumentStorage.load(scopedBlobId(getActiveWorkspaceCaseId(), id)),
+  delete: (id) =>
+    rawDocumentStorage.delete(scopedBlobId(getActiveWorkspaceCaseId(), id)),
+  listRecords: async () => {
+    const activeId = getActiveWorkspaceCaseId();
+    const all = await rawDocumentStorage.listRecords();
+    if (!activeId) return all.filter((r) => !isScopedBlobId(r.id));
+    const out: Array<{ id: string; createdAt: number }> = [];
+    for (const r of all) {
+      const stripped = stripScopedBlobPrefix(activeId, r.id);
+      if (stripped !== null) out.push({ id: stripped, createdAt: r.createdAt });
+    }
+    return out;
+  },
+  listIds: async () => {
+    const recs = await defaultDocumentStorage.listRecords();
+    return recs.map((r) => r.id);
+  },
+  saveThumb: (id, blob, createdAt) =>
+    rawDocumentStorage.saveThumb(scopedBlobId(getActiveWorkspaceCaseId(), id), blob, createdAt),
+  loadThumb: (id) =>
+    rawDocumentStorage.loadThumb(scopedBlobId(getActiveWorkspaceCaseId(), id)),
+  deleteThumb: (id) =>
+    rawDocumentStorage.deleteThumb(scopedBlobId(getActiveWorkspaceCaseId(), id)),
+  listThumbRecords: async () => {
+    const activeId = getActiveWorkspaceCaseId();
+    const all = await rawDocumentStorage.listThumbRecords();
+    if (!activeId) return all.filter((r) => !isScopedBlobId(r.id));
+    const out: Array<{ id: string; createdAt: number }> = [];
+    for (const r of all) {
+      const stripped = stripScopedBlobPrefix(activeId, r.id);
+      if (stripped !== null) out.push({ id: stripped, createdAt: r.createdAt });
+    }
+    return out;
+  },
+};
+
+export async function listCaseDocumentIds(
+  caseId: string,
+  rawStore: DocumentBlobStore = rawDocumentStorage
+): Promise<string[]> {
+  if (!rawStore.isAvailable()) return [];
+  const all = await rawStore.listRecords();
+  const ids: string[] = [];
+  for (const r of all) {
+    const stripped = stripScopedBlobPrefix(caseId, r.id);
+    if (stripped !== null) ids.push(stripped);
+  }
+  return ids;
+}
+
+export async function listCaseThumbIds(
+  caseId: string,
+  rawStore: DocumentBlobStore = rawDocumentStorage
+): Promise<string[]> {
+  if (!rawStore.isAvailable()) return [];
+  const all = await rawStore.listThumbRecords();
+  const ids: string[] = [];
+  for (const r of all) {
+    const stripped = stripScopedBlobPrefix(caseId, r.id);
+    if (stripped !== null) ids.push(stripped);
+  }
+  return ids;
+}
+
+export async function copyCaseDocumentBlobs(
+  sourceCaseId: string,
+  targetCaseId: string,
+  rawStore: DocumentBlobStore = rawDocumentStorage
+): Promise<number> {
+  if (!rawStore.isAvailable()) return 0;
+  const pdfIds = await listCaseDocumentIds(sourceCaseId, rawStore);
+  for (const id of pdfIds) {
+    const blob = await rawStore.load(scopedBlobId(sourceCaseId, id));
+    if (blob) {
+      await rawStore.save(scopedBlobId(targetCaseId, id), blob);
+    }
+  }
+  const thumbIds = await listCaseThumbIds(sourceCaseId, rawStore);
+  for (const id of thumbIds) {
+    const blob = await rawStore.loadThumb(scopedBlobId(sourceCaseId, id));
+    if (blob) {
+      await rawStore.saveThumb(scopedBlobId(targetCaseId, id), blob);
+    }
+  }
+  return pdfIds.length;
+}
+
+export async function deleteCaseDocumentBlobs(
+  caseId: string,
+  rawStore: DocumentBlobStore = rawDocumentStorage
+): Promise<number> {
+  if (!rawStore.isAvailable()) return 0;
+  const prefix = getCaseBlobPrefix(caseId);
+  let deleted = 0;
+  const allPdfs = await rawStore.listRecords();
+  for (const r of allPdfs) {
+    if (r.id.startsWith(prefix)) {
+      await rawStore.delete(r.id);
+      deleted += 1;
+    }
+  }
+  const allThumbs = await rawStore.listThumbRecords();
+  for (const r of allThumbs) {
+    if (r.id.startsWith(prefix)) {
+      await rawStore.deleteThumb(r.id);
+    }
+  }
+  return deleted;
+}
 
 /**
  * Orphan cleanup runs ONLY when "beboard.documents.v1" parsed cleanly (`metadataParsedOk === true`),

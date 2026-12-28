@@ -33,8 +33,11 @@ import {
 import { DocumentViewer } from './components/ui/DocumentViewer';
 import { NoteViewer } from './components/ui/NoteViewer';
 import { PhotoViewer } from './components/ui/PhotoViewer';
+import { ActiveCaseBar } from './components/cases/ActiveCaseBar';
+import { CaseHomePage } from './components/cases/CaseHomePage';
 import { useBoardStore } from './store/useBoardStore';
 import { useCameraStore } from './store/useCameraStore';
+import { useCasesStore } from './store/useCasesStore';
 import { useDocumentFlipStore } from './store/useDocumentFlipStore';
 import { useDocumentsStore } from './store/useDocumentsStore';
 import {
@@ -114,6 +117,7 @@ export function App() {
   const createNoteAt = useNotesStore((s) => s.createNoteAt);
   const deleteNote = useNotesStore((s) => s.deleteNote);
   const activeViewer = useViewerStore((s) => s.activeViewer);
+  const screen = useCasesStore((s) => s.screen);
 
   // Close global document/picker dialogs whenever a full-screen viewer opens so DOC stays inactive
   useEffect(() => {
@@ -233,10 +237,12 @@ export function App() {
   // Window-level PDF & image drag-and-drop + clipboard image paste
   useEffect(() => {
     const onDragOver = (e: DragEvent) => {
+      if (useCasesStore.getState().screen !== 'board') return;
       e.preventDefault();
     };
 
     const onDrop = (e: DragEvent) => {
+      if (useCasesStore.getState().screen !== 'board') return;
       e.preventDefault();
       if (useViewerStore.getState().activeViewer !== null) return;
       if (!e.dataTransfer?.files?.length) return;
@@ -273,6 +279,7 @@ export function App() {
     };
 
     const onPaste = (e: ClipboardEvent) => {
+      if (useCasesStore.getState().screen !== 'board') return;
       const notesState = useNotesStore.getState();
       const photosState = usePhotosStore.getState();
       if (
@@ -314,6 +321,7 @@ export function App() {
   // Global keyboard shortcuts (strictly guarded while typing, editing, confirming, or dragging)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (useCasesStore.getState().screen !== 'board') return;
       const isTypingInInput = isEditableTarget(e.target);
       const notesState = useNotesStore.getState();
       const photosState = usePhotosStore.getState();
@@ -871,6 +879,10 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [undo, redo, toggleGrid, selectPreset, createNoteAt, deleteNote]);
 
+  if (screen === 'home') {
+    return <CaseHomePage />;
+  }
+
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[var(--app-bg)]">
       <div
@@ -882,6 +894,7 @@ export function App() {
         }
       >
         <InvestigationBoard />
+        <ActiveCaseBar />
         <Toolbar />
         <SizePanel />
         <LayersPanel />

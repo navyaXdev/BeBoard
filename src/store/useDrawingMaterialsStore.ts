@@ -14,6 +14,10 @@ import {
   isChalkEqualToDefault,
   isMarkerEqualToDefault,
 } from '../utils/annotationMaterialConfig';
+import {
+  readCaseStorageItem,
+  writeCaseStorageItem,
+} from '../utils/workspaceStorage';
 
 export const DRAWING_MATERIALS_STORAGE_KEY = 'beboard.drawingMaterials.v1';
 export const DRAWING_MATERIALS_SCHEMA_VERSION = 1;
@@ -54,7 +58,7 @@ export function loadDrawingMaterialsFromStorage(): LoadedDrawingMaterials {
     if (typeof window === 'undefined' || !window.localStorage) {
       return { ...defaults, parsedOk: true };
     }
-    const raw = window.localStorage.getItem(DRAWING_MATERIALS_STORAGE_KEY);
+    const raw = readCaseStorageItem(DRAWING_MATERIALS_STORAGE_KEY);
     if (!raw) {
       return { ...defaults, parsedOk: true };
     }
@@ -89,7 +93,7 @@ export function loadDrawingMaterialsFromStorage(): LoadedDrawingMaterials {
 function saveDrawingMaterialsToStorage(payload: PersistedDrawingMaterialsV1): void {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(DRAWING_MATERIALS_STORAGE_KEY, JSON.stringify(payload));
+    writeCaseStorageItem(DRAWING_MATERIALS_STORAGE_KEY, JSON.stringify(payload));
   } catch {
     // Ignore storage quota or private-mode failures gracefully
   }
@@ -307,6 +311,7 @@ export const useDrawingMaterialsStore = create<DrawingMaterialsStoreState>((set,
       chalk: loaded.chalk,
       marker: loaded.marker,
       comparisonMode: loaded.comparisonMode,
+      isDialogOpen: false,
       metadataParsedOk: loaded.parsedOk,
     });
   },

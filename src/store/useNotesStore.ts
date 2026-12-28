@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import type { BoardBounds } from '../types/board';
 import {
+  readCaseStorageItem,
+  writeCaseStorageItem,
+} from '../utils/workspaceStorage';
+import {
   DEFAULT_NOTE_FORMAT,
   MAX_NOTE_CHARS,
   NEW_NOTE_FORMAT,
@@ -98,7 +102,7 @@ export function loadNotesFromStorageWithStatus(): {
     if (typeof window === 'undefined' || !window.localStorage) {
       return { notes: [], parsedOk: false };
     }
-    const raw = window.localStorage.getItem(NOTES_STORAGE_KEY);
+    const raw = readCaseStorageItem(NOTES_STORAGE_KEY);
     if (raw === null) return { notes: [], parsedOk: true };
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return { notes: [], parsedOk: false };
@@ -165,8 +169,7 @@ export function loadNotesFromStorage(): StickyNote[] {
 function saveNotesToStorage(notes: StickyNote[]): boolean {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return false;
-    window.localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(notes));
-    return true;
+    return writeCaseStorageItem(NOTES_STORAGE_KEY, JSON.stringify(notes));
   } catch {
     return false;
   }
@@ -730,6 +733,9 @@ export const useNotesStore = create<NotesStoreState>((set, get) => ({
       notes: loaded.notes,
       metadataParsedOk: loaded.parsedOk,
       recentColors: loadRecentColors(),
+      selectedNoteId: null,
+      editingNoteId: null,
+      draggingNoteId: null,
     });
   },
 

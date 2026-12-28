@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import type { BoardBounds } from '../types/board';
 import {
+  readCaseStorageItem,
+  writeCaseStorageItem,
+} from '../utils/workspaceStorage';
+import {
   ARROWS_STORAGE_KEY,
   ARROW_COLOR_SWATCHES,
   type ArrowBranchAttachment,
@@ -359,7 +363,7 @@ export function loadArrowsFromStorage(): {
     if (typeof window === 'undefined' || !window.localStorage) {
       return { arrows: [], parsedOk: false };
     }
-    const raw = window.localStorage.getItem(ARROWS_STORAGE_KEY);
+    const raw = readCaseStorageItem(ARROWS_STORAGE_KEY);
     if (raw === null) {
       return { arrows: [], parsedOk: true };
     }
@@ -570,8 +574,7 @@ export function loadArrowsFromStorage(): {
 function saveArrowsToStorage(arrows: ReadonlyArray<BoardArrow>): boolean {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return false;
-    window.localStorage.setItem(ARROWS_STORAGE_KEY, JSON.stringify(arrows));
-    return true;
+    return writeCaseStorageItem(ARROWS_STORAGE_KEY, JSON.stringify(arrows));
   } catch {
     return false;
   }
@@ -585,7 +588,7 @@ export function loadSnapPrefsFromStorage(): {
     if (typeof window === 'undefined' || !window.localStorage) {
       return { snapEnabled: true, snapRadius: DEFAULT_CONNECTOR_SNAP_RADIUS };
     }
-    const raw = window.localStorage.getItem(ARROW_SNAP_PREFS_STORAGE_KEY);
+    const raw = readCaseStorageItem(ARROW_SNAP_PREFS_STORAGE_KEY);
     if (!raw) {
       return { snapEnabled: true, snapRadius: DEFAULT_CONNECTOR_SNAP_RADIUS };
     }
@@ -609,7 +612,7 @@ export function loadSnapPrefsFromStorage(): {
 function saveSnapPrefsToStorage(snapEnabled: boolean, snapRadius: number): void {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(
+    writeCaseStorageItem(
       ARROW_SNAP_PREFS_STORAGE_KEY,
       JSON.stringify({ snapEnabled, snapRadius })
     );

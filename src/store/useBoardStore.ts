@@ -8,6 +8,10 @@ import {
 import { useNotesStore } from './useNotesStore';
 import { usePhotosStore } from './usePhotosStore';
 import { useShapesStore } from './useShapesStore';
+import {
+  readCaseStorageItem,
+  writeCaseStorageItem,
+} from '../utils/workspaceStorage';
 import { clampBoundsForItems } from '../utils/photoBounds';
 import {
   BOARD_PRESETS,
@@ -77,7 +81,7 @@ function sanitizeBounds(candidate: Partial<BoardBounds> | undefined): BoardBound
 
 function loadInitialState(): PersistedState {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = readCaseStorageItem(STORAGE_KEY);
     if (!raw) {
       return { bounds: { ...DEFAULT_BOUNDS }, showGrid: true, boardType: DEFAULT_BOARD_TYPE };
     }
@@ -99,7 +103,7 @@ function savePersistedState(
 ): void {
   try {
     const payload: PersistedState = { bounds, showGrid, boardType };
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    writeCaseStorageItem(STORAGE_KEY, JSON.stringify(payload));
   } catch {
     // Ignore storage quota or private-mode errors gracefully
   }
@@ -376,6 +380,13 @@ export const useBoardStore = create<BoardStoreState>((set, get) => ({
       bounds: loaded.bounds,
       showGrid: loaded.showGrid,
       boardType: loaded.boardType,
+      past: [],
+      future: [],
+      draggingHandle: null,
+      dragStartBounds: null,
+      isSizePanelOpen: false,
+      cameraCommand: null,
+      cameraFocusTarget: null,
     });
   },
 

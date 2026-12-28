@@ -4,6 +4,10 @@ import {
   type SelectableBoardKind,
   makeSelectionKey,
 } from './useMultiSelectionStore';
+import {
+  readCaseStorageItem,
+  writeCaseStorageItem,
+} from '../utils/workspaceStorage';
 
 export const GROUPS_STORAGE_KEY = 'beboard.groups.v1';
 export const MAX_BOARD_GROUPS = 200;
@@ -57,7 +61,7 @@ function loadGroupsFromStorage(): { groups: BoardGroup[]; parsedOk: boolean } {
     if (typeof window === 'undefined' || !window.localStorage) {
       return { groups: [], parsedOk: true };
     }
-    const raw = window.localStorage.getItem(GROUPS_STORAGE_KEY);
+    const raw = readCaseStorageItem(GROUPS_STORAGE_KEY);
     if (raw === null) return { groups: [], parsedOk: true };
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return { groups: [], parsedOk: false };
@@ -113,8 +117,7 @@ function loadGroupsFromStorage(): { groups: BoardGroup[]; parsedOk: boolean } {
 function saveGroupsToStorage(groups: ReadonlyArray<BoardGroup>): boolean {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return false;
-    window.localStorage.setItem(GROUPS_STORAGE_KEY, JSON.stringify(groups));
-    return true;
+    return writeCaseStorageItem(GROUPS_STORAGE_KEY, JSON.stringify(groups));
   } catch {
     return false;
   }

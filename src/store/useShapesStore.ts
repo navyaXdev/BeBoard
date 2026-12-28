@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import type { BoardBounds } from '../types/board';
 import {
+  readCaseStorageItem,
+  writeCaseStorageItem,
+} from '../utils/workspaceStorage';
+import {
   BUILT_IN_SHAPE_MAP,
   type BoardShape,
   type BuiltInShapeKind,
@@ -117,7 +121,7 @@ export function loadCustomShapesFromStorage(): {
     if (typeof window === 'undefined' || !window.localStorage) {
       return { customShapes: [], parsedOk: false };
     }
-    const raw = window.localStorage.getItem(CUSTOM_SHAPES_STORAGE_KEY);
+    const raw = readCaseStorageItem(CUSTOM_SHAPES_STORAGE_KEY);
     if (raw === null) {
       return { customShapes: [], parsedOk: true };
     }
@@ -177,7 +181,7 @@ export function loadShapesFromStorage(): {
     if (typeof window === 'undefined' || !window.localStorage) {
       return { shapes: [], parsedOk: false };
     }
-    const raw = window.localStorage.getItem(SHAPES_STORAGE_KEY);
+    const raw = readCaseStorageItem(SHAPES_STORAGE_KEY);
     if (raw === null) {
       return { shapes: [], parsedOk: true };
     }
@@ -310,8 +314,7 @@ export function loadShapesFromStorage(): {
 function saveShapesToStorage(shapes: ReadonlyArray<BoardShape>): boolean {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return false;
-    window.localStorage.setItem(SHAPES_STORAGE_KEY, JSON.stringify(shapes));
-    return true;
+    return writeCaseStorageItem(SHAPES_STORAGE_KEY, JSON.stringify(shapes));
   } catch {
     return false;
   }
@@ -320,8 +323,7 @@ function saveShapesToStorage(shapes: ReadonlyArray<BoardShape>): boolean {
 function saveCustomShapesToStorage(assets: ReadonlyArray<CustomShapeAsset>): boolean {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return false;
-    window.localStorage.setItem(CUSTOM_SHAPES_STORAGE_KEY, JSON.stringify(assets));
-    return true;
+    return writeCaseStorageItem(CUSTOM_SHAPES_STORAGE_KEY, JSON.stringify(assets));
   } catch {
     return false;
   }

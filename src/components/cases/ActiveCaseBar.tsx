@@ -1,0 +1,93 @@
+import { useEffect, useState } from 'react';
+import { AlertCircle, ArrowLeft, Check, Loader2 } from 'lucide-react';
+import { useCasesStore } from '../../store/useCasesStore';
+import { closeCaseWorkspace } from '../../utils/caseWorkspaceManager';
+import {
+  getSaveStatus,
+  subscribeSaveStatus,
+} from '../../utils/workspaceStorage';
+import type { ProjectSaveStatus } from '../../types/project';
+
+/**
+ * Top-left case navigation bar rendered inside the 3D board view.
+ * Shows the active independent case name, live persistence status
+ * (`Saving…` / `Saved` / `Save failed`), and a safe `Cases` return control
+ * that flushes pending edits before switching back to the homepage.
+ */
+export function ActiveCaseBar() {
+  const cases = useCasesStore((s) => s.cases);
+  const activeCaseId = useCasesStore((s) => s.activeCaseId);
+  const [saveStatus, setSaveStatus] = useState<ProjectSaveStatus>(() => getSaveStatus());
+
+  useEffect(() => {
+    setSaveStatus(getSaveStatus());
+    return subscribeSaveStatus(setSaveStatus);
+  }, [activeCaseId]);
+
+  const activeCase = cases.find((c) => c.id === activeCaseId) ?? null;
+
+  return (
+    <div className="pointer-events-none fixed left-3 top-3 z-30 flex max-w-[calc(100vw-8.5rem)] flex-col items-start gap-1.5 sm:left-4 sm:top-4">
+      <div className="pointer-events-auto flex items-center gap-2 rounded-[4px] border border-[var(--hud-paper-border)] bg-[var(--hud-paper)]/95 px-2 py-1 shadow-[0_4px_12px_rgba(0,0,0,0.35)]">
+        <button
+          type="button"
+          onClick={closeCaseWorkspace}
+          aria-label="Back to Cases homepage"
+          className="hud-key flex h-8 items-center gap-1.5 rounded-[3px] px-2.5 font-hud-heading text-[11px] tracking-[0.08em]"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Cases</span>
+        </button>
+
+        {activeCase && (
+          <span className="max-w-[16rem] truncate pr-0.5 font-hud-data text-sm font-bold text-[var(--hud-ink)]">
+            {activeCase.name}
+          </span>
+        )}
+
+        {saveStatus.phase === 'saving' && (
+          <span
+            role="status"
+            aria-live="polite"
+            className="flex items-center gap-1 border-l border-[var(--hud-paper-border)]/45 pl-2 pr-1 font-hud-data text-[11px] font-bold text-[var(--hud-ink-soft)]"
+          >
+            <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+            <span className="hidden sm:inline">Saving…</span>
+          </span>
+        )}
+
+        {saveStatus.phase === 'saved' && (
+          <span
+            role="status"
+            aria-live="polite"
+            title="All changes saved to this case's isolated local workspace"
+            className="flex items-center gap-1 border-l border-[var(--hud-paper-border)]/45 pl-2 pr-1 font-hud-data text-[11px] font-bold text-[var(--hud-success-ink)]"
+          >
+            <Check className="h-3 w-3" aria-hidden="true" />
+            <span className="hidden sm:inline">Saved</span>
+          </span>
+        )}
+
+        {saveStatus.phase === 'error' && (
+          <span
+            role="alert"
+            title={saveStatus.errorMessage ?? 'Save failed'}
+            className="flex items-center gap-1 border-l border-[var(--hud-paper-border)]/45 pl-2 pr-1 font-hud-data text-[11px] font-bold text-[var(--hud-red-ink)]"
+          >
+            <AlertCircle className="h-3 w-3" aria-hidden="true" />
+            <span className="hidden sm:inline">Save failed</span>
+          </span>
+        )}
+      </div>
+
+      {saveStatus.phase === 'error' && saveStatus.errorMessage && (
+        <div
+          role="alert"
+          className="pointer-events-auto max-w-[24rem] rounded-[4px] border border-[var(--hud-red)]/55 bg-[var(--hud-danger-bg)] px-2.5 py-1.5 font-hud-data text-xs font-bold text-[var(--hud-red-ink)] shadow-md"
+        >
+          {saveStatus.errorMessage}
+        </div>
+      )}
+    </div>
+  );
+}

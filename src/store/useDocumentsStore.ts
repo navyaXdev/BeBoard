@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import type { BoardBounds } from '../types/board';
 import {
+  readCaseStorageItem,
+  writeCaseStorageItem,
+} from '../utils/workspaceStorage';
+import {
   DOCUMENTS_STORAGE_KEY,
   DOC_DEFAULT_ASPECT_HW,
   DOC_MAX_ASPECT_HW,
@@ -59,7 +63,7 @@ export function loadDocumentFilesFromStorage(): ParsedDocumentFilesResult {
     if (typeof window === 'undefined' || !window.localStorage) {
       return { files: [], parsedOk: false };
     }
-    const raw = window.localStorage.getItem(DOCUMENTS_STORAGE_KEY);
+    const raw = readCaseStorageItem(DOCUMENTS_STORAGE_KEY);
     if (raw === null) {
       return { files: [], parsedOk: true };
     }
@@ -135,7 +139,7 @@ export function loadPinnedDocumentsFromStorage(): ParsedPinnedDocsResult {
     if (typeof window === 'undefined' || !window.localStorage) {
       return { pinnedDocs: [], parsedOk: false };
     }
-    const raw = window.localStorage.getItem(PINNED_DOCS_STORAGE_KEY);
+    const raw = readCaseStorageItem(PINNED_DOCS_STORAGE_KEY);
     if (raw === null) {
       return { pinnedDocs: [], parsedOk: true };
     }
@@ -211,8 +215,7 @@ export function loadPinnedDocumentsFromStorage(): ParsedPinnedDocsResult {
 export function saveDocumentFilesToStorage(files: ReadonlyArray<DocumentFile>): boolean {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return false;
-    window.localStorage.setItem(DOCUMENTS_STORAGE_KEY, JSON.stringify(files));
-    return true;
+    return writeCaseStorageItem(DOCUMENTS_STORAGE_KEY, JSON.stringify(files));
   } catch {
     return false;
   }
@@ -221,8 +224,7 @@ export function saveDocumentFilesToStorage(files: ReadonlyArray<DocumentFile>): 
 export function savePinnedDocsToStorage(docs: ReadonlyArray<PinnedDocument>): boolean {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return false;
-    window.localStorage.setItem(PINNED_DOCS_STORAGE_KEY, JSON.stringify(docs));
-    return true;
+    return writeCaseStorageItem(PINNED_DOCS_STORAGE_KEY, JSON.stringify(docs));
   } catch {
     return false;
   }
@@ -957,6 +959,15 @@ export const useDocumentsStore = create<DocumentsStoreState>((set, get) => ({
       filesParsedOk: filesLoad.parsedOk,
       pinnedDocsParsedOk: pinnedLoad.parsedOk,
       metadataParsedOk: filesLoad.parsedOk && pinnedLoad.parsedOk,
+      selectedDocumentId: null,
+      draggingDocumentId: null,
+      resizingDocumentId: null,
+      isDocumentsDialogOpen: false,
+      pickerSession: null,
+      confirmDeleteStackId: null,
+      confirmDeleteFileId: null,
+      statusMessage: null,
+      missingBlobDocIds: {},
     });
   },
 
