@@ -17,19 +17,20 @@ import { useTextBoxesStore } from '../../store/useTextBoxesStore';
 import { getBoardDimensions } from '../../types/board';
 import { BOARD_FRONT_Z } from '../../types/note';
 import type { CameraPresetId } from '../../types/camera';
+import {
+  type RoomCameraLimits,
+  clampControlsInsideRoom,
+  clampPoseToRoom,
+  computeRoomCameraLimits,
+} from '../../utils/cameraRoomLimits';
 
 const ANGLED_AZIMUTH_RAD = THREE.MathUtils.degToRad(11);
-const ANGLED_ELEVATION_RAD = THREE.MathUtils.degToRad(-6);
+const ANGLED_ELEVATION_RAD = THREE.MathUtils.degToRad(-5);
 const SIDE_AZIMUTH_RAD = THREE.MathUtils.degToRad(35);
-const TOP_DOWN_ELEVATION_RAD = THREE.MathUtils.degToRad(86);
+const TOP_DOWN_ELEVATION_RAD = THREE.MathUtils.degToRad(25); // clamped smoothly to 65° polar inside room ceiling
 
-const MIN_POLAR = 0.05;
-const MAX_POLAR = Math.PI * 0.65;
-const MIN_AZIMUTH = -Math.PI * 0.42;
-const MAX_AZIMUTH = Math.PI * 0.42;
 const MIN_DISTANCE = 3.5;
 const ZOOM_TO_NOTE_MIN_DISTANCE = 2.0;
-const MAX_DISTANCE = 260;
 const TRANSITION_DURATION_SEC = 0.7;
 
 interface SphericalPose {
@@ -71,16 +72,8 @@ function computePresetPose(
   height: number,
   centerX: number,
   centerY: number,
-  fovDeg: number,
-  aspect: number
+  limits: RoomCameraLimits
 ): SphericalPose {
-  const vFov = THREE.MathUtils.degToRad(fovDeg);
-  const tanV = Math.tan(vFov / 2);
-  const tanH = tanV * Math.max(0.4, aspect);
-
-  const halfW = (width + 2.4) / 2;
-  const halfH = (height + 2.1) / 2;
-
   let az = 0;
   let el = 0;
 
@@ -111,41 +104,37 @@ function computePresetPose(
       break;
   }
 
-  const absSinAz = Math.abs(Math.sin(az));
-  const cosAz = Math.cos(az);
-  const absSinEl = Math.abs(Math.sin(el));
-  const cosEl = Math.cos(el);
+  // Downward target bias shifts board slightly upward so bottom toolbar never covers the board or handles
+  const toolbarClearY = preset === 'angled' || preset === 'front' ? -height * 0.08 : 0;
 
-  // Account for perspective foreshortening & near-edge depth so full board fits from 8x5 to 60x40
-  const distW = halfW * absSinAz + (halfW * cosAz) / tanH;
-  const distH = halfH * absSinEl + (halfH * cosEl) / tanV;
-  const distTopEdgeW = halfH * absSinEl + halfW / tanH;
-  const fitDist = Math.max(6.5, Math.max(distW, distH, distTopEdgeW) * 1.1);
-
-  const radius =
+  const rawRadius =
     preset === 'closeUp'
-      ? THREE.MathUtils.clamp(
-          Math.max(4.5, Math.min(fitDist * 0.42, Math.max(width, height) * 0.45)),
-          MIN_DISTANCE,
-          MAX_DISTANCE
-        )
-      : THREE.MathUtils.clamp(fitDist, MIN_DISTANCE, MAX_DISTANCE);
+      ? Math.max(4.5, Math.min(limits.fitDistance * 0.45, Math.max(width, height) * 0.48))
+      : limits.fitDistance;
 
-  const phi = THREE.MathUtils.clamp(Math.PI / 2 - el, MIN_POLAR, MAX_POLAR);
-  const theta = THREE.MathUtils.clamp(az, MIN_AZIMUTH, MAX_AZIMUTH);
+  const clamped = clampPoseToRoom(
+    { x: centerX, y: centerY + toolbarClearY, z: 0 },
+    rawRadius,
+    Math.PI / 2 - el,
+    az,
+    limits,
+    MIN_DISTANCE
+  );
 
   return {
-    target: new THREE.Vector3(centerX, centerY, 0),
-    radius,
-    phi,
-    theta,
+    target: new THREE.Vector3(clamped.target.x, clamped.target.y, clamped.target.z),
+    radius: clamped.radius,
+    phi: clamped.phi,
+    theta: clamped.theta,
   };
 }
 
 function applyPoseImmediate(
   camera: THREE.Camera,
   controls: OrbitControlsImpl,
-  pose: SphericalPose
+  pose: SphericalPose,
+  limits: RoomCameraLimits,
+  scratchDir: THREE.Vector3
 ) {
   const offset = new THREE.Vector3().setFromSphericalCoords(
     pose.radius,
@@ -154,6 +143,7 @@ function applyPoseImmediate(
   );
   controls.target.copy(pose.target);
   camera.position.copy(pose.target).add(offset);
+  clampControlsInsideRoom(camera, controls.target, limits, scratchDir);
   controls.update();
 }
 
@@ -218,6 +208,13 @@ export function CameraRig() {
   const initializedRef = useRef(false);
   const [minControlsDistance, setMinControlsDistance] = useState(MIN_DISTANCE);
 
+  const fov = (camera as THREE.PerspectiveCamera).fov ?? 44;
+  const aspect = size.width / Math.max(1, size.height);
+  const roomLimits = useMemo(
+    () => computeRoomCameraLimits(bounds, fov, aspect),
+    [bounds, fov, aspect]
+  );
+
   const transitionRef = useRef<TransitionState>({
     active: false,
     elapsed: 0,
@@ -234,6 +231,7 @@ export function CameraRig() {
 
   const tempSpherical = useMemo(() => new THREE.Spherical(), []);
   const tempOffset = useMemo(() => new THREE.Vector3(), []);
+  const clampScratchDir = useMemo(() => new THREE.Vector3(), []);
   const centerRaycaster = useMemo(() => new THREE.Raycaster(), []);
   const frontPlane = useMemo(
     () => new THREE.Plane(new THREE.Vector3(0, 0, 1), -BOARD_FRONT_Z),
@@ -290,9 +288,24 @@ export function CameraRig() {
       if (!controls) return;
       controls.minDistance = minDistLimit;
 
+      const clampedEnd = clampPoseToRoom(
+        endPose.target,
+        endPose.radius,
+        endPose.phi,
+        endPose.theta,
+        roomLimits,
+        minDistLimit
+      );
+      const safeEndPose: SphericalPose = {
+        target: new THREE.Vector3(clampedEnd.target.x, clampedEnd.target.y, clampedEnd.target.z),
+        radius: clampedEnd.radius,
+        phi: clampedEnd.phi,
+        theta: clampedEnd.theta,
+      };
+
       if (prefersReducedMotion()) {
         transitionRef.current.active = false;
-        applyPoseImmediate(camera, controls, endPose);
+        applyPoseImmediate(camera, controls, safeEndPose, roomLimits, clampScratchDir);
         return;
       }
 
@@ -300,7 +313,7 @@ export function CameraRig() {
       tempSpherical.setFromVector3(tempOffset);
 
       // Keep angular interpolation along the shortest non-wrapping front hemisphere arc
-      let deltaTheta = endPose.theta - tempSpherical.theta;
+      let deltaTheta = safeEndPose.theta - tempSpherical.theta;
       while (deltaTheta > Math.PI) deltaTheta -= Math.PI * 2;
       while (deltaTheta < -Math.PI) deltaTheta += Math.PI * 2;
 
@@ -309,15 +322,23 @@ export function CameraRig() {
       t.elapsed = 0;
       t.duration = TRANSITION_DURATION_SEC;
       t.startTarget.copy(controls.target);
-      t.endTarget.copy(endPose.target);
-      t.startRadius = THREE.MathUtils.clamp(tempSpherical.radius, minDistLimit, MAX_DISTANCE);
-      t.endRadius = THREE.MathUtils.clamp(endPose.radius, minDistLimit, MAX_DISTANCE);
-      t.startPhi = THREE.MathUtils.clamp(tempSpherical.phi, MIN_POLAR, MAX_POLAR);
-      t.endPhi = THREE.MathUtils.clamp(endPose.phi, MIN_POLAR, MAX_POLAR);
+      t.endTarget.copy(safeEndPose.target);
+      t.startRadius = THREE.MathUtils.clamp(
+        tempSpherical.radius,
+        minDistLimit,
+        roomLimits.maxDistance
+      );
+      t.endRadius = safeEndPose.radius;
+      t.startPhi = THREE.MathUtils.clamp(
+        tempSpherical.phi,
+        roomLimits.minPolar,
+        roomLimits.maxPolar
+      );
+      t.endPhi = safeEndPose.phi;
       t.startTheta = tempSpherical.theta;
       t.endTheta = tempSpherical.theta + deltaTheta;
     },
-    [camera, tempOffset, tempSpherical]
+    [camera, tempOffset, tempSpherical, roomLimits, clampScratchDir]
   );
 
   // Set initial Angled startup view once on mount
@@ -329,40 +350,29 @@ export function CameraRig() {
     if (!controls) return;
 
     const { width, height, centerX, centerY } = getBoardDimensions(bounds);
-    const fov = (camera as THREE.PerspectiveCamera).fov ?? 44;
-    const aspect = size.width / Math.max(1, size.height);
-    const pose = computePresetPose('angled', width, height, centerX, centerY, fov, aspect);
-    applyPoseImmediate(camera, controls, pose);
-  }, [bounds, camera, size.width, size.height]);
+    const pose = computePresetPose('angled', width, height, centerX, centerY, roomLimits);
+    applyPoseImmediate(camera, controls, pose, roomLimits, clampScratchDir);
+  }, [bounds, camera, roomLimits, clampScratchDir]);
+
+  // Keep live camera strictly inside updated room walls whenever board size or viewport aspect changes
+  useEffect(() => {
+    if (!initializedRef.current) return;
+    const controls = controlsRef.current;
+    if (!controls) return;
+    if (clampControlsInsideRoom(camera, controls.target, roomLimits, clampScratchDir)) {
+      controls.update();
+    }
+  }, [roomLimits, camera, clampScratchDir]);
 
   // Execute preset view selection transitions
   useEffect(() => {
     if (!requestedPreset) return;
     const { width, height, centerX, centerY } = getBoardDimensions(bounds);
-    const fov = (camera as THREE.PerspectiveCamera).fov ?? 44;
-    const aspect = size.width / Math.max(1, size.height);
-    const pose = computePresetPose(
-      requestedPreset,
-      width,
-      height,
-      centerX,
-      centerY,
-      fov,
-      aspect
-    );
+    const pose = computePresetPose(requestedPreset, width, height, centerX, centerY, roomLimits);
     setMinControlsDistance(MIN_DISTANCE);
     beginTransitionTo(pose, MIN_DISTANCE);
     clearRequestedPreset();
-  }, [
-    requestedPreset,
-    presetNonce,
-    bounds,
-    camera,
-    size.width,
-    size.height,
-    beginTransitionTo,
-    clearRequestedPreset,
-  ]);
+  }, [requestedPreset, presetNonce, bounds, roomLimits, beginTransitionTo, clearRequestedPreset]);
 
   // Execute toolbar camera commands (reset, fit -> Angled; zoomIn, zoomOut)
   useEffect(() => {
@@ -371,11 +381,9 @@ export function CameraRig() {
     if (!controls) return;
 
     const { width, height, centerX, centerY } = getBoardDimensions(bounds);
-    const fov = (camera as THREE.PerspectiveCamera).fov ?? 44;
-    const aspect = size.width / Math.max(1, size.height);
 
     if (cameraCommand === 'reset' || cameraCommand === 'fit') {
-      const pose = computePresetPose('angled', width, height, centerX, centerY, fov, aspect);
+      const pose = computePresetPose('angled', width, height, centerX, centerY, roomLimits);
       setMinControlsDistance(MIN_DISTANCE);
       setActivePreset('angled');
       beginTransitionTo(pose, MIN_DISTANCE);
@@ -390,7 +398,7 @@ export function CameraRig() {
       const newRadius = THREE.MathUtils.clamp(
         tempSpherical.radius * factor,
         floor,
-        MAX_DISTANCE
+        roomLimits.maxDistance
       );
       setActivePreset(null);
       beginTransitionTo(
@@ -410,8 +418,7 @@ export function CameraRig() {
     cameraCommandNonce,
     bounds,
     camera,
-    size.width,
-    size.height,
+    roomLimits,
     clearCameraCommand,
     setActivePreset,
     beginTransitionTo,
@@ -451,13 +458,11 @@ export function CameraRig() {
     clearCameraFocusTarget,
     setActivePreset,
     beginTransitionTo,
-    minControlsDistance,
     tempOffset,
     tempSpherical,
   ]);
 
-  // Smoothly zoom camera to frame a selected sticky note at ~40% screen width,
-  // keeping current viewing angle and clearing near-plane frame/wall clipping in Top-down & Front.
+  // Smoothly zoom camera to frame a selected sticky note at ~40% screen width, clamped inside room
   useEffect(() => {
     if (!noteZoomTarget) return;
     const controls = controlsRef.current;
@@ -466,9 +471,7 @@ export function CameraRig() {
     tempOffset.copy(camera.position).sub(controls.target);
     tempSpherical.setFromVector3(tempOffset);
 
-    const fovDeg = (camera as THREE.PerspectiveCamera).fov ?? 44;
-    const aspect = size.width / Math.max(1, size.height);
-    const tanV = Math.tan(THREE.MathUtils.degToRad(fovDeg) / 2);
+    const tanV = Math.tan(THREE.MathUtils.degToRad(fov) / 2);
     const tanH = tanV * Math.max(0.4, aspect);
 
     const effectiveWidth =
@@ -491,23 +494,18 @@ export function CameraRig() {
       desiredRadius = projectedTargetWidth / (2 * tanH);
     }
 
-    // Keep >= 0.30u Z-clearance in front of board/frame so Top-down never clips near plane (0.1)
     const minZSafeDist = 0.3 / Math.max(0.05, Math.sin(tempSpherical.phi));
     const targetRadius = THREE.MathUtils.clamp(
       desiredRadius,
       Math.max(ZOOM_TO_NOTE_MIN_DISTANCE, minZSafeDist),
-      MAX_DISTANCE
+      roomLimits.maxDistance
     );
 
     setMinControlsDistance(ZOOM_TO_NOTE_MIN_DISTANCE);
     setActivePreset(null);
     beginTransitionTo(
       {
-        target: new THREE.Vector3(
-          noteZoomTarget.x,
-          noteZoomTarget.y,
-          BOARD_FRONT_Z
-        ),
+        target: new THREE.Vector3(noteZoomTarget.x, noteZoomTarget.y, BOARD_FRONT_Z),
         radius: targetRadius,
         phi: tempSpherical.phi,
         theta: tempSpherical.theta,
@@ -518,38 +516,43 @@ export function CameraRig() {
   }, [
     noteZoomTarget,
     camera,
-    size.width,
-    size.height,
+    fov,
+    aspect,
+    roomLimits,
     clearNoteZoomTarget,
     setActivePreset,
     beginTransitionTo,
-    minControlsDistance,
     tempOffset,
     tempSpherical,
   ]);
 
-  // Eased 600-800ms spherical transition in useFrame
+  // Eased 600-800ms spherical transition + zero-allocation room clamp during damping
   useFrame((_, delta) => {
     const controls = controlsRef.current;
+    if (!controls) return;
     const t = transitionRef.current;
-    if (!controls || !t.active) return;
 
-    t.elapsed += Math.min(delta, 0.05);
-    const rawProgress = Math.min(1, t.elapsed / t.duration);
-    const eased = easeInOutCubic(rawProgress);
+    if (t.active) {
+      t.elapsed += Math.min(delta, 0.05);
+      const rawProgress = Math.min(1, t.elapsed / t.duration);
+      const eased = easeInOutCubic(rawProgress);
 
-    controls.target.lerpVectors(t.startTarget, t.endTarget, eased);
-    const radius = THREE.MathUtils.lerp(t.startRadius, t.endRadius, eased);
-    const phi = THREE.MathUtils.lerp(t.startPhi, t.endPhi, eased);
-    const theta = THREE.MathUtils.lerp(t.startTheta, t.endTheta, eased);
+      controls.target.lerpVectors(t.startTarget, t.endTarget, eased);
+      const radius = THREE.MathUtils.lerp(t.startRadius, t.endRadius, eased);
+      const phi = THREE.MathUtils.lerp(t.startPhi, t.endPhi, eased);
+      const theta = THREE.MathUtils.lerp(t.startTheta, t.endTheta, eased);
 
-    tempOffset.setFromSphericalCoords(radius, phi, theta);
-    camera.position.copy(controls.target).add(tempOffset);
-    camera.lookAt(controls.target);
+      tempOffset.setFromSphericalCoords(radius, phi, theta);
+      camera.position.copy(controls.target).add(tempOffset);
+      clampControlsInsideRoom(camera, controls.target, roomLimits, clampScratchDir);
+      camera.lookAt(controls.target);
 
-    if (rawProgress >= 1) {
-      t.active = false;
-      controls.update();
+      if (rawProgress >= 1) {
+        t.active = false;
+        controls.update();
+      }
+    } else {
+      clampControlsInsideRoom(camera, controls.target, roomLimits, clampScratchDir);
     }
   });
 
@@ -624,16 +627,21 @@ export function CameraRig() {
       zoomSpeed={1.05}
       rotateSpeed={0.68}
       minDistance={minControlsDistance}
-      maxDistance={MAX_DISTANCE}
-      minAzimuthAngle={MIN_AZIMUTH}
-      maxAzimuthAngle={MAX_AZIMUTH}
-      minPolarAngle={MIN_POLAR}
-      maxPolarAngle={MAX_POLAR}
+      maxDistance={roomLimits.maxDistance}
+      minAzimuthAngle={roomLimits.minAzimuth}
+      maxAzimuthAngle={roomLimits.maxAzimuth}
+      minPolarAngle={roomLimits.minPolar}
+      maxPolarAngle={roomLimits.maxPolar}
       mouseButtons={mouseButtons}
       touches={touches}
       onStart={() => {
         transitionRef.current.active = false;
         setActivePreset(null);
+      }}
+      onChange={() => {
+        const controls = controlsRef.current;
+        if (!controls) return;
+        clampControlsInsideRoom(camera, controls.target, roomLimits, clampScratchDir);
       }}
     />
   );
