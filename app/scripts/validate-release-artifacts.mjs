@@ -84,14 +84,16 @@ function checkAuthenticodeStatus(exePath) {
   }
 }
 
-export function validateReleaseArtifacts(rootDir, mode = 'dist') {
+export function validateReleaseArtifacts(rootDir, mode = 'dist', releaseDirOverride = null) {
   const errors = [];
   const warnings = [];
   const artifacts = {};
 
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
   const version = pkg.version;
-  const releaseDir = path.join(rootDir, 'app', 'release');
+  const releaseDir = releaseDirOverride
+    ? path.resolve(rootDir, releaseDirOverride)
+    : path.join(rootDir, 'app', 'release');
   const unpackedDir = path.join(releaseDir, 'win-unpacked');
   const exePath = path.join(unpackedDir, 'BeBoard.exe');
   const asarPath = path.join(unpackedDir, 'resources', 'app.asar');
@@ -215,9 +217,13 @@ if (isMain) {
   const rootDir = path.resolve(__dirname, '../..');
   const modeArg = process.argv.find((a) => a.startsWith('--mode='));
   const mode = modeArg ? modeArg.split('=')[1] : 'dist';
-  const report = validateReleaseArtifacts(rootDir, mode);
+  const dirArg = process.argv.find((a) => a.startsWith('--dir='));
+  const releaseDirOverride = dirArg ? dirArg.slice('--dir='.length) : null;
+  const report = validateReleaseArtifacts(rootDir, mode, releaseDirOverride);
 
-  const reportDir = path.join(rootDir, 'app', 'release');
+  const reportDir = releaseDirOverride
+    ? path.resolve(rootDir, releaseDirOverride)
+    : path.join(rootDir, 'app', 'release');
   if (fs.existsSync(reportDir)) {
     fs.writeFileSync(
       path.join(reportDir, 'release-validation-report.json'),
