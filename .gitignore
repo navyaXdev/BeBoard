@@ -1,25 +1,27 @@
 # Dependencies
 node_modules/
-temp/
-# Build output
+
+# Web & general build output
 dist/
-app/dist-electron/
-app/release/
-app/temp/
-app/dist-electron/
-app/release/
-app/temp/
 build/
 coverage/
 *.tsbuildinfo
 .vite/
 
-# Secrets
+# Desktop build & release outputs (never commit generated binaries)
+app/dist-electron/
+app/release/
+app/temp/
+
+# Secrets & code-signing certificates
 .env
 .env.*
 !.env.example
 *.pem
 *.key
+*.pfx
+*.p12
+*.cer
 
 # Logs
 logs/
@@ -30,16 +32,15 @@ npm-debug.log*
 playwright-report/
 test-results/
 
-# Editor and system files
+# Temporary files & local folders
+temp/
+reports/
+skill-repos/
+app/docs
+
+# Editor and OS files
 .vscode/*
 !.vscode/extensions.json
 .idea/
 .DS_Store
 Thumbs.db
-
-# Downloaded skill repositories
-skill-repos/
-
-temp/
-reports
-app/docs
