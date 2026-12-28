@@ -248,10 +248,15 @@ export async function readBeboardZip(bytes: Uint8Array): Promise<ParsedArchive> 
     throw new Error('Invalid project archive: missing ZIP central directory.');
   }
 
+  const diskNumber = view.getUint16(eocdOffset + 4, true);
+  const centralDirDisk = view.getUint16(eocdOffset + 6, true);
   const totalEntries = view.getUint16(eocdOffset + 10, true);
   const centralDirSize = view.getUint32(eocdOffset + 12, true);
   const centralDirOffset = view.getUint32(eocdOffset + 16, true);
 
+  if (diskNumber !== 0 || centralDirDisk !== 0) {
+    throw new Error('Invalid project archive: multi-disk ZIP archives are not supported.');
+  }
   if (totalEntries > PROJECT_MAX_ENTRY_COUNT) {
     throw new Error('Invalid project archive: contains too many files.');
   }
@@ -262,13 +267,15 @@ export async function readBeboardZip(bytes: Uint8Array): Promise<ParsedArchive> 
   const entries = new Map<string, Uint8Array>();
   const warnings: string[] = [];
   let cursor = centralDirOffset;
-  let totalUncompressed = 0;
+  let declaredTotalUncompressed = 0;
+  let actualTotalUncompressed = 0;
 
   for (let i = 0; i < totalEntries; i++) {
     if (cursor + 46 > bytes.byteLength || view.getUint32(cursor, true) !== CENTRAL_DIR_HEADER_SIG) {
       throw new Error('Invalid project archive: corrupted central directory entry.');
     }
 
+    const flags = view.getUint16(cursor + 8, true);
     const method = view.getUint16(cursor + 10, true);
     const expectedCrc = view.getUint32(cursor + 16, true);
     const compressedSize = view.getUint32(cursor + 20, true);
@@ -276,6 +283,7 @@ export async function readBeboardZip(bytes: Uint8Array): Promise<ParsedArchive> 
     const nameLen = view.getUint16(cursor + 28, true);
     const extraLen = view.getUint16(cursor + 30, true);
     const commentLen = view.getUint16(cursor + 32, true);
+    const externalAttrs = view.getUint32(cursor + 38, true);
     const localHeaderOffset = view.getUint32(cursor + 42, true);
 
     if (cursor + 46 + nameLen + extraLen + commentLen > bytes.byteLength) {
@@ -285,6 +293,15 @@ export async function readBeboardZip(bytes: Uint8Array): Promise<ParsedArchive> 
     const rawName = textDecoder.decode(bytes.subarray(cursor + 46, cursor + 46 + nameLen));
     cursor += 46 + nameLen + extraLen + commentLen;
 
+    // Reject encrypted entries and Unix symlink entries
+    if ((flags & 0x0001) !== 0) {
+      throw new Error(`Invalid project archive: encrypted entry "${rawName}" is not supported.`);
+    }
+    const unixMode = (externalAttrs >>> 16) & 0o170000;
+    if (unixMode === 0o120000) {
+      throw new Error(`Invalid project archive: symlink entry "${rawName}" is not allowed.`);
+    }
+
     // Skip explicit directory entries cleanly
     if (rawName.endsWith('/')) continue;
 
@@ -292,11 +309,17 @@ export async function readBeboardZip(bytes: Uint8Array): Promise<ParsedArchive> 
     if (!safePath) {
       throw new Error(`Invalid project archive: unsafe entry path "${rawName}".`);
     }
+    if (entries.has(safePath)) {
+      throw new Error(`Invalid project archive: duplicate entry path "${safePath}".`);
+    }
+    if (method === METHOD_STORE && compressedSize !== uncompressedSize) {
+      throw new Error(`Invalid project archive: size mismatch for stored entry "${safePath}".`);
+    }
     if (uncompressedSize > PROJECT_MAX_SINGLE_ENTRY_BYTES) {
       throw new Error(`Invalid project archive: entry "${safePath}" exceeds size limit.`);
     }
-    totalUncompressed += uncompressedSize;
-    if (totalUncompressed > PROJECT_MAX_TOTAL_UNCOMPRESSED_BYTES) {
+    declaredTotalUncompressed += uncompressedSize;
+    if (declaredTotalUncompressed > PROJECT_MAX_TOTAL_UNCOMPRESSED_BYTES) {
       throw new Error('Invalid project archive: uncompressed size exceeds safety limit.');
     }
 
@@ -316,13 +339,27 @@ export async function readBeboardZip(bytes: Uint8Array): Promise<ParsedArchive> 
     }
 
     const rawSlice = bytes.subarray(dataStart, dataEnd);
+    const remainingBudget = Math.max(
+      0,
+      PROJECT_MAX_TOTAL_UNCOMPRESSED_BYTES - actualTotalUncompressed
+    );
+    const entryBudget = Math.min(PROJECT_MAX_SINGLE_ENTRY_BYTES, remainingBudget);
+
     let data: Uint8Array;
     if (method === METHOD_STORE) {
+      if (rawSlice.byteLength > entryBudget) {
+        throw new Error('Invalid project archive: uncompressed size exceeds safety limit.');
+      }
       data = rawSlice.slice();
     } else if (method === METHOD_DEFLATE) {
-      data = await inflateRawBytes(rawSlice, PROJECT_MAX_SINGLE_ENTRY_BYTES);
+      data = await inflateRawBytes(rawSlice, entryBudget);
     } else {
       throw new Error(`Invalid project archive: unsupported compression method (${method}) for "${safePath}".`);
+    }
+
+    actualTotalUncompressed += data.byteLength;
+    if (actualTotalUncompressed > PROJECT_MAX_TOTAL_UNCOMPRESSED_BYTES) {
+      throw new Error('Invalid project archive: uncompressed size exceeds safety limit.');
     }
 
     const actualCrc = crc32(data);
@@ -330,10 +367,6 @@ export async function readBeboardZip(bytes: Uint8Array): Promise<ParsedArchive> 
       throw new Error(`Invalid project archive: checksum mismatch for "${safePath}".`);
     }
 
-    if (entries.has(safePath)) {
-      warnings.push(`Duplicate entry "${safePath}" ignored.`);
-      continue;
-    }
     entries.set(safePath, data);
   }
 

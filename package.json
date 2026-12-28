@@ -13,8 +13,10 @@
     "electron:dev": "node app/scripts/electron-dev.mjs",
     "electron:start": "npm run build:electron && electron app/dist-electron/main.cjs",
     "electron:smoke": "npm run build && npm run build:electron && node app/scripts/run-smoke.mjs",
-    "desktop:pack": "npm run build && npm run build:electron && electron-builder --config app/config/electron-builder.yml --dir --win --publish never",
-    "desktop:dist": "npm run build && npm run build:electron && electron-builder --config app/config/electron-builder.yml --win nsis --x64 --publish never"
+    "desktop:validate": "node app/scripts/validate-release-preflight.mjs",
+    "desktop:verify-artifacts": "node app/scripts/validate-release-artifacts.mjs --mode=dist",
+    "desktop:pack": "npm run desktop:validate && npm run build && npm run build:electron && electron-builder --config app/config/electron-builder.yml --dir --win --x64 --publish never && node app/scripts/validate-release-artifacts.mjs --mode=dir",
+    "desktop:dist": "npm run desktop:validate && npm run build && npm run build:electron && electron-builder --config app/config/electron-builder.yml --win nsis --x64 --publish never && node app/scripts/validate-release-artifacts.mjs --mode=dist"
   },
   "dependencies": {
     "@fontsource/barlow-condensed": "^5.3.1",

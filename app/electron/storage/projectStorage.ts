@@ -175,6 +175,14 @@ export async function readProjectFileSafe(filePath: string): Promise<
   const resolved = pathCheck.filePath;
 
   try {
+    const lstat = await fs.promises.lstat(resolved);
+    if (lstat.isSymbolicLink()) {
+      return {
+        ok: false,
+        code: 'INVALID_PATH',
+        error: 'Symbolic links are not permitted as project files.',
+      };
+    }
     const stat = await fs.promises.stat(resolved);
     if (!stat.isFile()) {
       return { ok: false, code: 'INVALID_PATH', error: 'Selected path is not a file.' };

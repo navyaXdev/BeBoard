@@ -35,6 +35,8 @@ let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 let saveInFlight = false;
 let rerunQueued = false;
 let unsubscribeWorkspace: (() => void) | null = null;
+let beforeUnloadListener: (() => void) | null = null;
+let autosaveRefCount = 0;
 
 function emitState(next: NativeSaveState): void {
   currentState = next;
@@ -326,26 +328,37 @@ export async function importNativeProjectDialog(): Promise<{
  * and scheduling debounced native `.beboard` autosaves.
  */
 export function ensureNativeAutosaveSubscription(): () => void {
-  if (unsubscribeWorkspace) return unsubscribeWorkspace;
   if (!isDesktopApp()) return () => {};
 
-  unsubscribeWorkspace = subscribeSaveStatus((status) => {
-    if (status.phase === 'saved') {
-      scheduleNativeAutosave();
-    }
-  });
+  autosaveRefCount += 1;
+  if (autosaveRefCount === 1) {
+    unsubscribeWorkspace = subscribeSaveStatus((status) => {
+      if (status.phase === 'saved') {
+        scheduleNativeAutosave();
+      }
+    });
 
-  const onBeforeUnload = () => {
-    void flushNativeAutosave();
-  };
-  window.addEventListener('beforeunload', onBeforeUnload);
+    beforeUnloadListener = () => {
+      void flushNativeAutosave();
+    };
+    window.addEventListener('beforeunload', beforeUnloadListener);
+  }
 
+  let released = false;
   return () => {
-    window.removeEventListener('beforeunload', onBeforeUnload);
-    clearAutosaveTimer();
-    if (unsubscribeWorkspace) {
-      unsubscribeWorkspace();
-      unsubscribeWorkspace = null;
+    if (released) return;
+    released = true;
+    autosaveRefCount = Math.max(0, autosaveRefCount - 1);
+    if (autosaveRefCount === 0) {
+      if (beforeUnloadListener) {
+        window.removeEventListener('beforeunload', beforeUnloadListener);
+        beforeUnloadListener = null;
+      }
+      clearAutosaveTimer();
+      if (unsubscribeWorkspace) {
+        unsubscribeWorkspace();
+        unsubscribeWorkspace = null;
+      }
     }
   };
 }

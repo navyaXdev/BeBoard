@@ -1,5 +1,6 @@
 appId: com.beboard.desktop
 productName: BeBoard
+copyright: "© 2026 BeBoard"
 asar: true
 publish:
   - provider: github
@@ -29,6 +30,9 @@ electronFuses:
 
 win:
   icon: app/assets/icons/icon.ico
+  artifactName: "${productName}-Setup-${version}.${ext}"
+  requestedExecutionLevel: asInvoker
+  verifyUpdateCodeSignature: true
   target:
     - target: nsis
       arch:
@@ -37,8 +41,17 @@ win:
 nsis:
   oneClick: false
   perMachine: false
+  allowElevation: true
   allowToChangeInstallationDirectory: true
   deleteAppDataOnUninstall: false
   createDesktopShortcut: true
   createStartMenuShortcut: true
+  menuCategory: false
   shortcutName: BeBoard
+  runAfterFinish: true
+  installerIcon: app/assets/icons/icon.ico
+  uninstallerIcon: app/assets/icons/icon.ico
+  uninstallDisplayName: "${productName} ${version}"
+  differentialPackage: true
+  unicode: true
+  warningsAsErrors: true

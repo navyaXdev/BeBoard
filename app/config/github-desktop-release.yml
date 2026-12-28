@@ -1,0 +1,120 @@
+# BeBoard Desktop — Windows Release Workflow Template
+#
+# Kept strictly inside `app/config/` to respect the repository's `app/` isolation rule.
+# To enable on GitHub Actions, copy this file to:
+#   .github/workflows/desktop-release.yml
+#
+# Security & approval guarantees:
+# - Never publishes automatically on normal branch pushes.
+# - Only runs on manual `workflow_dispatch` (or explicit release tag `v*` when reviewed).
+# - Always creates a DRAFT release for manual review; publishing requires explicit approval.
+# - Uses GitHub Environments (`production-release`) if configured for required reviewers.
+# - Reads signing secrets strictly from repository/environment secrets (never committed).
+
+name: BeBoard Windows Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      create_draft_release:
+        description: "Upload validated artifacts to a DRAFT GitHub Release (requires manual publish)"
+        required: false
+        type: boolean
+        default: false
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: beboard-win-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-validate:
+    name: Build & Validate Windows x64 Installer
+    runs-on: windows-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies reproducibly
+        run: npm ci
+
+      - name: Run release preflight validation
+        run: npm run desktop:validate
+
+      - name: TypeScript check
+        run: npx tsc -b --pretty false
+
+      - name: Run unit tests
+        run: npx vitest run
+
+      - name: Build web renderer & Electron bundles
+        run: |
+          npm run build
+          npm run build:electron
+
+      - name: Build & validate Windows NSIS installer (unsigned unless secrets set)
+        shell: pwsh
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: |
+          npx electron-builder --config app/config/electron-builder.yml --win nsis --x64 --publish never
+          node app/scripts/validate-release-artifacts.mjs --mode=dist
+
+      - name: Upload installer & validation report for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: beboard-windows-x64-release
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            app/release/BeBoard-Setup-*.exe
+            app/release/BeBoard-Setup-*.exe.blockmap
+            app/release/latest.yml
+            app/release/release-validation-report.json
+
+  draft-release:
+    name: Upload Draft GitHub Release (Manual Publish Required)
+    needs: build-and-validate
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_draft_release == true)
+    runs-on: ubuntu-latest
+    environment: production-release
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download validated release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: beboard-windows-x64-release
+          path: artifacts
+
+      - name: Create DRAFT GitHub Release (never auto-publishes)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.ref_name }}"
+          if [[ "$TAG" != v* ]]; then
+            echo "Draft release creation requires a vMAJOR.MINOR.PATCH tag."
+            exit 1
+          fi
+          gh release create "$TAG" \
+            artifacts/*.exe \
+            artifacts/*.blockmap \
+            artifacts/latest.yml \
+            --draft \
+            --title "BeBoard $TAG" \
+            --generate-notes

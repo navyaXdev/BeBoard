@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { PROJECT_MAX_ARCHIVE_BYTES } from '../../../src/types/project';
 import { validateBeboardBuffer } from './projectValidator';
 
 export const MAX_BACKUPS_PER_PROJECT = 5;
@@ -39,7 +40,13 @@ export class BackupManager {
     projectId: string,
     sourceFilePath: string
   ): Promise<BackupEntry | null> {
+    let tmpPath: string | null = null;
     try {
+      const lstat = await fs.promises.lstat(sourceFilePath);
+      if (lstat.isSymbolicLink() || !lstat.isFile() || lstat.size > PROJECT_MAX_ARCHIVE_BYTES) {
+        return null;
+      }
+
       const existingBytes = new Uint8Array(await fs.promises.readFile(sourceFilePath));
       const check = validateBeboardBuffer(existingBytes);
       if (!check.ok) {
@@ -54,8 +61,11 @@ export class BackupManager {
       const nonce = Math.random().toString(36).slice(2, 6);
       const fileName = `backup-${stamp}-${nonce}.beboard`;
       const destPath = path.join(dir, fileName);
+      tmpPath = `${destPath}.tmp-${process.pid}`;
 
-      await fs.promises.writeFile(destPath, existingBytes);
+      await fs.promises.writeFile(tmpPath, existingBytes);
+      await fs.promises.rename(tmpPath, destPath);
+      tmpPath = null;
       await this.prune(projectId);
 
       const stat = await fs.promises.stat(destPath);
@@ -66,6 +76,13 @@ export class BackupManager {
         createdAt: stat.mtimeMs,
       };
     } catch {
+      if (tmpPath) {
+        try {
+          if (fs.existsSync(tmpPath)) await fs.promises.unlink(tmpPath);
+        } catch {
+          // Ignore temp cleanup failure
+        }
+      }
       return null;
     }
   }

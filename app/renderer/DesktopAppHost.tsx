@@ -53,6 +53,7 @@ export function DesktopAppHost() {
   const [isCheckingUpdates, setIsCheckingUpdates] = useState(false);
   const [updateResult, setUpdateResult] = useState<DesktopUpdateCheckResult | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
+  const [webglLost, setWebglLost] = useState(false);
 
   const runUpdateCheck = useCallback(async () => {
     const api = window.beboardDesktop;
@@ -290,8 +291,12 @@ export function DesktopAppHost() {
 
     const onOpenAboutEvent = () => openAboutDialog();
     const onOpenUpdatesEvent = () => openUpdatesDialog();
+    const onWebglLost = () => setWebglLost(true);
+    const onWebglRestored = () => setWebglLost(false);
     window.addEventListener('beboard:desktop-open-about', onOpenAboutEvent);
     window.addEventListener('beboard:desktop-open-updates', onOpenUpdatesEvent);
+    window.addEventListener('webglcontextlost', onWebglLost, true);
+    window.addEventListener('webglcontextrestored', onWebglRestored, true);
 
     return () => {
       unsubMenu();
@@ -300,6 +305,8 @@ export function DesktopAppHost() {
       unsubWorkspace();
       window.removeEventListener('beboard:desktop-open-about', onOpenAboutEvent);
       window.removeEventListener('beboard:desktop-open-updates', onOpenUpdatesEvent);
+      window.removeEventListener('webglcontextlost', onWebglLost, true);
+      window.removeEventListener('webglcontextrestored', onWebglRestored, true);
     };
   }, [desktop, openAboutDialog, openUpdatesDialog]);
 
@@ -334,6 +341,21 @@ export function DesktopAppHost() {
         isOpen={isDocsOpen}
         onClose={() => setIsDocsOpen(false)}
       />
+      {webglLost && (
+        <div
+          role="alert"
+          className="hud-paper-sheet fixed bottom-5 left-1/2 z-[80] flex -translate-x-1/2 items-center gap-3 rounded-[5px] border border-[var(--hud-red)]/60 bg-[var(--hud-danger-bg)] px-4 py-2.5 font-hud-data text-xs font-bold text-[var(--hud-red-ink)] shadow-xl"
+        >
+          <span>Graphics context was lost. Saved projects remain safe.</span>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="hud-key rounded-[3px] px-2.5 py-1 font-hud-heading text-[10px] tracking-[0.08em] text-[var(--hud-ink)]"
+          >
+            Reload
+          </button>
+        </div>
+      )}
     </>
   );
 }

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { validateProjectFilePath } from './projectValidator';
 
 export const MAX_RECENT_PROJECTS = 25;
 export const RECENT_PROJECTS_FILENAME = 'recent-projects.json';
@@ -64,13 +65,17 @@ export class RecentProjectsStore {
         ) {
           continue;
         }
-        const key = canonicalPathKey(item.filePath);
+        const pathCheck = validateProjectFilePath(item.filePath);
+        if (!pathCheck.ok) {
+          continue;
+        }
+        const key = canonicalPathKey(pathCheck.filePath);
         if (seenPaths.has(key)) continue;
         seenPaths.add(key);
         valid.push({
           projectId: item.projectId.trim(),
           name: item.name.trim().slice(0, 120),
-          filePath: path.resolve(item.filePath),
+          filePath: pathCheck.filePath,
           lastOpenedAt:
             typeof item.lastOpenedAt === 'number' && Number.isFinite(item.lastOpenedAt)
               ? item.lastOpenedAt

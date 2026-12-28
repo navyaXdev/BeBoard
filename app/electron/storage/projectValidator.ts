@@ -141,10 +141,19 @@ export function validateBeboardBuffer(bytes: Uint8Array): ProjectValidationResul
     };
   }
 
+  const diskNumber = view.getUint16(eocdOffset + 4, true);
+  const centralDirDisk = view.getUint16(eocdOffset + 6, true);
   const totalEntries = view.getUint16(eocdOffset + 10, true);
   const centralDirSize = view.getUint32(eocdOffset + 12, true);
   const centralDirOffset = view.getUint32(eocdOffset + 16, true);
 
+  if (diskNumber !== 0 || centralDirDisk !== 0) {
+    return {
+      ok: false,
+      code: 'INVALID_ARCHIVE',
+      error: 'Multi-disk ZIP archives are not supported.',
+    };
+  }
   if (totalEntries > PROJECT_MAX_ENTRY_COUNT) {
     return {
       ok: false,
@@ -175,6 +184,7 @@ export function validateBeboardBuffer(bytes: Uint8Array): ProjectValidationResul
       };
     }
 
+    const flags = view.getUint16(cursor + 8, true);
     const method = view.getUint16(cursor + 10, true);
     const expectedCrc = view.getUint32(cursor + 16, true);
     const compressedSize = view.getUint32(cursor + 20, true);
@@ -182,6 +192,7 @@ export function validateBeboardBuffer(bytes: Uint8Array): ProjectValidationResul
     const nameLen = view.getUint16(cursor + 28, true);
     const extraLen = view.getUint16(cursor + 30, true);
     const commentLen = view.getUint16(cursor + 32, true);
+    const externalAttrs = view.getUint32(cursor + 38, true);
     const localHeaderOffset = view.getUint32(cursor + 42, true);
 
     if (cursor + 46 + nameLen + extraLen + commentLen > bytes.byteLength) {
@@ -195,6 +206,23 @@ export function validateBeboardBuffer(bytes: Uint8Array): ProjectValidationResul
     const rawName = textDecoder.decode(bytes.subarray(cursor + 46, cursor + 46 + nameLen));
     cursor += 46 + nameLen + extraLen + commentLen;
 
+    // Reject encrypted entries and Unix symlink entries
+    if ((flags & 0x0001) !== 0) {
+      return {
+        ok: false,
+        code: 'INVALID_ARCHIVE',
+        error: `Encrypted entry "${rawName}" is not supported in .beboard archives.`,
+      };
+    }
+    const unixMode = (externalAttrs >>> 16) & 0o170000;
+    if (unixMode === 0o120000) {
+      return {
+        ok: false,
+        code: 'PATH_TRAVERSAL',
+        error: `Symlink entry "${rawName}" is not allowed inside .beboard archives.`,
+      };
+    }
+
     if (rawName.endsWith('/')) continue;
 
     const safePath = sanitizeArchivePath(rawName);
@@ -203,6 +231,20 @@ export function validateBeboardBuffer(bytes: Uint8Array): ProjectValidationResul
         ok: false,
         code: 'PATH_TRAVERSAL',
         error: `Unsafe entry path rejected inside archive: "${rawName}".`,
+      };
+    }
+    if (entryPaths.has(safePath)) {
+      return {
+        ok: false,
+        code: 'INVALID_ARCHIVE',
+        error: `Duplicate entry path rejected inside archive: "${safePath}".`,
+      };
+    }
+    if (method === METHOD_STORE && compressedSize !== uncompressedSize) {
+      return {
+        ok: false,
+        code: 'INVALID_ARCHIVE',
+        error: `Size mismatch for stored entry "${safePath}".`,
       };
     }
     if (uncompressedSize > PROJECT_MAX_SINGLE_ENTRY_BYTES) {

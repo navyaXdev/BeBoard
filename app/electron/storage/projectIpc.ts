@@ -8,6 +8,7 @@ import {
   type DesktopSaveProjectResult,
   type DesktopValidateProjectResult,
 } from '../shared/ipcChannels';
+import { PROJECT_MAX_ARCHIVE_BYTES } from '../../../src/types/project';
 import { createRandomProjectId } from './id';
 import { ProjectRepository } from './projectRepository';
 import { normalizeSafeProjectFileName } from './projectValidator';
@@ -18,14 +19,16 @@ const BEBOARD_DIALOG_FILTER = [
 ];
 
 function asUint8Array(value: unknown): Uint8Array | null {
-  if (value instanceof Uint8Array) return value;
-  if (ArrayBuffer.isView(value)) {
-    return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  let out: Uint8Array | null = null;
+  if (value instanceof Uint8Array) {
+    out = value;
+  } else if (ArrayBuffer.isView(value)) {
+    out = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  } else if (value instanceof ArrayBuffer) {
+    out = new Uint8Array(value);
   }
-  if (value instanceof ArrayBuffer) {
-    return new Uint8Array(value);
-  }
-  return null;
+  if (!out || out.byteLength > PROJECT_MAX_ARCHIVE_BYTES) return null;
+  return out;
 }
 
 function asNonEmptyString(value: unknown, maxLen: number): string | null {
@@ -125,6 +128,9 @@ export function registerProjectIpcHandlers(params: {
       let fromDialog = false;
 
       if (typeof payload.filePath === 'string' && payload.filePath.trim().length > 0) {
+        if (payload.filePath.trim().length > 520) {
+          return { ok: false, error: 'Invalid project file path.' };
+        }
         targetPath = payload.filePath.trim();
       } else {
         const parent = ensureDialogParent();

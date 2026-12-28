@@ -36,6 +36,8 @@ import { PhotoViewer } from './components/ui/PhotoViewer';
 import { ActiveCaseBar } from './components/cases/ActiveCaseBar';
 import { CaseHomePage } from './components/cases/CaseHomePage';
 import { DesktopAppHost } from '../app/renderer/DesktopAppHost';
+import { DesktopErrorBoundary } from '../app/renderer/DesktopErrorBoundary';
+import { isDesktopApp } from './utils/desktopProjectBridge';
 import { useBoardStore } from './store/useBoardStore';
 import { useCameraStore } from './store/useCameraStore';
 import { useCasesStore } from './store/useCasesStore';
@@ -881,15 +883,16 @@ export function App() {
   }, [undo, redo, toggleGrid, selectPreset, createNoteAt, deleteNote]);
 
   if (screen === 'home') {
-    return (
+    const home = (
       <>
         <CaseHomePage />
         <DesktopAppHost />
       </>
     );
+    return isDesktopApp() ? <DesktopErrorBoundary>{home}</DesktopErrorBoundary> : home;
   }
 
-  return (
+  const workspace = (
     <main className="relative h-screen w-screen overflow-hidden bg-[var(--app-bg)]">
       <div
         inert={activeViewer !== null}
@@ -930,6 +933,8 @@ export function App() {
       <DesktopAppHost />
     </main>
   );
+
+  return isDesktopApp() ? <DesktopErrorBoundary>{workspace}</DesktopErrorBoundary> : workspace;
 }
 
 export default App;
