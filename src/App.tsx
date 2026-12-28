@@ -35,6 +35,7 @@ import { NoteViewer } from './components/ui/NoteViewer';
 import { PhotoViewer } from './components/ui/PhotoViewer';
 import { ActiveCaseBar } from './components/cases/ActiveCaseBar';
 import { CaseHomePage } from './components/cases/CaseHomePage';
+import { DesktopAppHost } from '../app/renderer/DesktopAppHost';
 import { useBoardStore } from './store/useBoardStore';
 import { useCameraStore } from './store/useCameraStore';
 import { useCasesStore } from './store/useCasesStore';
@@ -880,7 +881,12 @@ export function App() {
   }, [undo, redo, toggleGrid, selectPreset, createNoteAt, deleteNote]);
 
   if (screen === 'home') {
-    return <CaseHomePage />;
+    return (
+      <>
+        <CaseHomePage />
+        <DesktopAppHost />
+      </>
+    );
   }
 
   return (
@@ -921,6 +927,7 @@ export function App() {
       {activeViewer?.kind === 'note' && <NoteViewer />}
       {activeViewer?.kind === 'photo' && <PhotoViewer />}
       {activeViewer?.kind === 'document' && <DocumentViewer />}
+      <DesktopAppHost />
     </main>
   );
 }

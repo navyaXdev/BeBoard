@@ -262,18 +262,22 @@ app.whenReady().then(async () => {
   console.log(JSON.stringify(payload));
 
   const expectedKeys = [
+    'checkForUpdates',
+    'confirmClose',
     'createProject',
     'exportProject',
     'getAppInfo',
     'getRecentProjects',
     'importProject',
     'isDesktop',
+    'onMenuCommand',
     'openExternal',
     'openProject',
     'platform',
     'removeRecentProject',
     'saveProject',
     'saveProjectAs',
+    'setDirtyState',
     'validateProject',
   ];
   const ok = !isSecondPass

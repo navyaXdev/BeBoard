@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   BrowserWindow,
-  Menu,
   app,
   dialog,
   ipcMain,
@@ -15,10 +14,14 @@ import {
   APP_SCHEME,
   DESKTOP_IPC_CHANNELS,
   type DesktopAppInfo,
+  type DesktopMenuCommand,
   type DesktopOpenExternalResult,
+  type DesktopSimpleOkResult,
+  type DesktopUpdateCheckResult,
 } from './shared/ipcChannels';
 import {
   PRODUCTION_CSP_HEADER,
+  computeInitialWindowSize,
   createBrowserWindowOptions,
   createRateLimiter,
   isIpcSenderAllowed,
@@ -28,8 +31,18 @@ import {
   validateExternalHttpsUrl,
   type RendererTarget,
 } from './security';
+import { resolveVersionInfo } from './shared/versionInfo';
+import { installApplicationMenu } from './menu';
+import { createPlaceholderUpdateService } from './updateService';
+import {
+  WINDOW_MAX_HEIGHT,
+  WINDOW_MAX_WIDTH,
+  loadWindowState,
+  saveWindowState,
+} from './windowState';
 import { getMimeTypeForPath, resolveAppProtocolRequest } from './protocolResolver';
 import { registerProjectIpcHandlers } from './storage/projectIpc';
+import type { ProjectRepository } from './storage/projectRepository';
 import type { AppLogger } from './logger';
 
 /**
@@ -258,12 +271,65 @@ export function resolveAppVersion(): string {
   }
 }
 
+export function resolveDesktopVersionInfo(): DesktopAppInfo {
+  const info = resolveVersionInfo({
+    pkgVersion: resolveAppVersion(),
+    isPackaged: app.isPackaged,
+    platform: process.platform,
+    arch: process.arch,
+    electronVersion: process.versions.electron,
+  });
+  return {
+    appVersion: info.version,
+    platform: info.platform,
+    isPackaged: info.isPackaged,
+    buildNumber: info.buildNumber,
+    channel: info.channel,
+    arch: info.arch,
+    electronVersion: info.electronVersion,
+    copyright: info.copyright,
+    displayVersion: info.displayVersion,
+  };
+}
+
+export interface DesktopWindowLifecycleState {
+  isDirty: boolean;
+  allowClose: boolean;
+}
+
+export interface RegisteredDesktopHandles {
+  repository: ProjectRepository;
+  lifecycle: DesktopWindowLifecycleState;
+  sendMenuCommand: (command: DesktopMenuCommand, filePath?: string) => void;
+  refreshMenu: () => void;
+}
+
 export function registerDesktopIpcHandlers(params: {
   getMainWindow: () => BrowserWindow | null;
   allowedOrigin: string;
   logger: AppLogger;
-}): void {
+  onRecentChanged?: () => void;
+  lifecycle?: DesktopWindowLifecycleState;
+}): RegisteredDesktopHandles {
   const rateLimiter = createRateLimiter(5, 10_000);
+  const updateService = createPlaceholderUpdateService(resolveAppVersion);
+  const lifecycle: DesktopWindowLifecycleState = params.lifecycle ?? {
+    isDirty: false,
+    allowClose: false,
+  };
+  let menuRefresher: () => void = () => {};
+
+  const notifyRecent = () => {
+    menuRefresher();
+    params.onRecentChanged?.();
+  };
+
+  const sendMenuCommand = (command: DesktopMenuCommand, filePath?: string) => {
+    const win = params.getMainWindow();
+    if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return;
+    const payload = filePath ? { command, filePath } : { command };
+    win.webContents.send(DESKTOP_IPC_CHANNELS.MENU_COMMAND, payload);
+  };
 
   const validateCaller = (event: Electron.IpcMainInvokeEvent): boolean => {
     const win = params.getMainWindow();
@@ -284,11 +350,7 @@ export function registerDesktopIpcHandlers(params: {
       params.logger.warn(`Rejected unauthorized IPC call: ${DESKTOP_IPC_CHANNELS.GET_APP_INFO}`);
       throw new Error('Unauthorized IPC sender.');
     }
-    return {
-      appVersion: resolveAppVersion(),
-      platform: process.platform,
-      isPackaged: app.isPackaged,
-    };
+    return resolveDesktopVersionInfo();
   });
 
   ipcMain.removeHandler(DESKTOP_IPC_CHANNELS.OPEN_EXTERNAL);
@@ -317,37 +379,194 @@ export function registerDesktopIpcHandlers(params: {
     }
   );
 
-  registerProjectIpcHandlers({
+  ipcMain.removeHandler(DESKTOP_IPC_CHANNELS.SET_DIRTY_STATE);
+  ipcMain.handle(
+    DESKTOP_IPC_CHANNELS.SET_DIRTY_STATE,
+    (event, rawPayload: unknown): DesktopSimpleOkResult => {
+      if (!validateCaller(event)) {
+        params.logger.warn(`Rejected unauthorized IPC call: ${DESKTOP_IPC_CHANNELS.SET_DIRTY_STATE}`);
+        return { ok: false, error: 'Unauthorized request.' };
+      }
+      if (!rawPayload || typeof rawPayload !== 'object' || Array.isArray(rawPayload)) {
+        return { ok: false, error: 'Invalid dirty-state payload.' };
+      }
+      lifecycle.isDirty = (rawPayload as Record<string, unknown>).dirty === true;
+      return { ok: true };
+    }
+  );
+
+  ipcMain.removeHandler(DESKTOP_IPC_CHANNELS.CONFIRM_CLOSE);
+  ipcMain.handle(
+    DESKTOP_IPC_CHANNELS.CONFIRM_CLOSE,
+    (event): DesktopSimpleOkResult => {
+      if (!validateCaller(event)) {
+        params.logger.warn(`Rejected unauthorized IPC call: ${DESKTOP_IPC_CHANNELS.CONFIRM_CLOSE}`);
+        return { ok: false, error: 'Unauthorized request.' };
+      }
+      lifecycle.isDirty = false;
+      lifecycle.allowClose = true;
+      const win = params.getMainWindow();
+      if (win && !win.isDestroyed()) {
+        win.close();
+      }
+      return { ok: true };
+    }
+  );
+
+  ipcMain.removeHandler(DESKTOP_IPC_CHANNELS.CHECK_FOR_UPDATES);
+  ipcMain.handle(
+    DESKTOP_IPC_CHANNELS.CHECK_FOR_UPDATES,
+    async (event): Promise<DesktopUpdateCheckResult> => {
+      if (!validateCaller(event)) {
+        params.logger.warn(`Rejected unauthorized IPC call: ${DESKTOP_IPC_CHANNELS.CHECK_FOR_UPDATES}`);
+        throw new Error('Unauthorized IPC sender.');
+      }
+      return updateService.checkForUpdates();
+    }
+  );
+
+  const repository = registerProjectIpcHandlers({
     getMainWindow: params.getMainWindow,
     validateCaller,
     logger: params.logger,
+    onRecentChanged: notifyRecent,
   });
+
+  menuRefresher = installApplicationMenu({
+    getMainWindow: params.getMainWindow,
+    sendCommand: sendMenuCommand,
+    getRecentProjects: () => repository.getRecentProjects(),
+    clearRecentProjects: () => {
+      for (const entry of repository.getRecentProjects()) {
+        repository.removeRecentProject(entry.filePath);
+      }
+      sendMenuCommand('recent-changed');
+    },
+  });
+
+  return {
+    repository,
+    lifecycle,
+    sendMenuCommand,
+    refreshMenu: () => menuRefresher(),
+  };
 }
 
 export function createMainWindow(params: {
   target: RendererTarget;
   logger: AppLogger;
   showOnReady?: boolean;
+  lifecycle?: DesktopWindowLifecycleState;
+  sendMenuCommand?: (command: DesktopMenuCommand, filePath?: string) => void;
+  onWindowStateChange?: () => void;
 }): BrowserWindow {
-  const workArea = screen.getPrimaryDisplay().workAreaSize;
+  const primaryWorkArea = screen.getPrimaryDisplay().workAreaSize;
+  const fallbackSize = computeInitialWindowSize(primaryWorkArea.width, primaryWorkArea.height);
+  const allDisplays = screen.getAllDisplays().map((d) => d.workArea);
+  const userDataDir = app.getPath('userData');
+  const savedState = loadWindowState(userDataDir, allDisplays, fallbackSize);
+
   const options = createBrowserWindowOptions({
     preloadPath: resolvePreloadPath(),
     iconPath: resolveWindowIconPath(),
-    workAreaWidth: workArea.width,
-    workAreaHeight: workArea.height,
+    workAreaWidth: primaryWorkArea.width,
+    workAreaHeight: primaryWorkArea.height,
     isPackaged: app.isPackaged,
+    initialBounds: {
+      width: savedState.width,
+      height: savedState.height,
+      ...(typeof savedState.x === 'number' && typeof savedState.y === 'number'
+        ? { x: savedState.x, y: savedState.y }
+        : {}),
+    },
+    maxWidth: WINDOW_MAX_WIDTH,
+    maxHeight: WINDOW_MAX_HEIGHT,
   });
-
-  if (app.isPackaged) {
-    Menu.setApplicationMenu(null);
-  }
 
   const win = new BrowserWindow(options);
 
   let autoReloadAttempted = false;
+  let persistTimer: ReturnType<typeof setTimeout> | null = null;
+  let promptOpen = false;
+
+  const persistBoundsNow = () => {
+    if (win.isDestroyed()) return;
+    const isMaximized = win.isMaximized();
+    const bounds = isMaximized || win.isMinimized() || win.isFullScreen()
+      ? win.getNormalBounds()
+      : win.getBounds();
+    saveWindowState(userDataDir, {
+      width: bounds.width,
+      height: bounds.height,
+      x: bounds.x,
+      y: bounds.y,
+      isMaximized,
+    });
+  };
+
+  const schedulePersistBounds = () => {
+    if (persistTimer) clearTimeout(persistTimer);
+    persistTimer = setTimeout(() => {
+      persistTimer = null;
+      persistBoundsNow();
+    }, 250);
+  };
+
+  win.on('resize', schedulePersistBounds);
+  win.on('move', schedulePersistBounds);
+  win.on('maximize', () => {
+    schedulePersistBounds();
+    params.onWindowStateChange?.();
+  });
+  win.on('unmaximize', () => {
+    schedulePersistBounds();
+    params.onWindowStateChange?.();
+  });
+
+  win.on('close', (event) => {
+    if (persistTimer) {
+      clearTimeout(persistTimer);
+      persistTimer = null;
+    }
+    persistBoundsNow();
+
+    const lc = params.lifecycle;
+    if (!lc || !lc.isDirty || lc.allowClose || promptOpen) {
+      return;
+    }
+
+    event.preventDefault();
+    promptOpen = true;
+    void dialog
+      .showMessageBox(win, {
+        type: 'warning',
+        title: 'Unsaved Changes',
+        message: 'You have unsaved project changes.',
+        detail: 'Save your changes before closing BeBoard?',
+        buttons: ['Save && Close', 'Close Without Saving', 'Cancel'],
+        defaultId: 0,
+        cancelId: 2,
+      })
+      .then((res) => {
+        promptOpen = false;
+        if (win.isDestroyed()) return;
+        if (res.response === 0) {
+          params.sendMenuCommand?.('request-save-and-close');
+        } else if (res.response === 1) {
+          lc.allowClose = true;
+          win.close();
+        }
+      })
+      .catch(() => {
+        promptOpen = false;
+      });
+  });
 
   win.once('ready-to-show', () => {
     void win.webContents.setVisualZoomLevelLimits(1, 1).catch(() => {});
+    if (savedState.isMaximized) {
+      win.maximize();
+    }
     if (params.showOnReady !== false) {
       win.show();
     }

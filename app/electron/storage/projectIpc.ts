@@ -40,8 +40,16 @@ export function registerProjectIpcHandlers(params: {
   validateCaller: (event: Electron.IpcMainInvokeEvent) => boolean;
   logger: AppLogger;
   repository?: ProjectRepository;
+  onRecentChanged?: () => void;
 }): ProjectRepository {
   const repo = params.repository ?? new ProjectRepository(app.getPath('userData'));
+  const notifyRecent = () => {
+    try {
+      params.onRecentChanged?.();
+    } catch {
+      // Non-fatal menu refresh error
+    }
+  };
 
   const ensureDialogParent = () => {
     const win = params.getMainWindow();
@@ -75,6 +83,7 @@ export function registerProjectIpcHandlers(params: {
         title: 'Create BeBoard Project',
         defaultPath: normalizeSafeProjectFileName(name),
         filters: BEBOARD_DIALOG_FILTER,
+        properties: ['showOverwriteConfirmation'],
       };
       const picked = parent
         ? await dialog.showSaveDialog(parent, dialogOpts)
@@ -92,6 +101,7 @@ export function registerProjectIpcHandlers(params: {
         initialBytes: initialBytes ?? undefined,
       });
       if (!res.ok) return res;
+      notifyRecent();
       params.logger.info(`Created native project: ${projectId}`);
       return res;
     }
@@ -135,6 +145,7 @@ export function registerProjectIpcHandlers(params: {
 
       const res = await repo.openProjectAtPath(targetPath, { fromDialog });
       if (!res.ok) return res;
+      notifyRecent();
       params.logger.info(`Opened native project: ${res.manifest.projectId}`);
       return res;
     }
@@ -191,6 +202,7 @@ export function registerProjectIpcHandlers(params: {
         title: 'Save BeBoard Project As',
         defaultPath: normalizeSafeProjectFileName(defaultName),
         filters: BEBOARD_DIALOG_FILTER,
+        properties: ['showOverwriteConfirmation'],
       };
       const picked = parent
         ? await dialog.showSaveDialog(parent, opts)
@@ -199,13 +211,15 @@ export function registerProjectIpcHandlers(params: {
         return { ok: false, cancelled: true };
       }
 
-      return repo.saveProjectAtPath({
+      const saved = await repo.saveProjectAtPath({
         filePath: picked.filePath,
         projectId,
         name,
         bytes,
         fromDialog: true,
       });
+      if (saved.ok) notifyRecent();
+      return saved;
     }
   );
 
@@ -260,6 +274,7 @@ export function registerProjectIpcHandlers(params: {
         title: 'Export .beboard Project',
         defaultPath: normalizeSafeProjectFileName(defaultName),
         filters: BEBOARD_DIALOG_FILTER,
+        properties: ['showOverwriteConfirmation'],
       };
       const picked = parent
         ? await dialog.showSaveDialog(parent, opts)
@@ -299,7 +314,9 @@ export function registerProjectIpcHandlers(params: {
       if (!filePath) {
         return { ok: false, projects: repo.getRecentProjects(), error: 'Invalid file path.' };
       }
-      return { ok: true, projects: repo.removeRecentProject(filePath) };
+      const projects = repo.removeRecentProject(filePath);
+      notifyRecent();
+      return { ok: true, projects };
     }
   );
 

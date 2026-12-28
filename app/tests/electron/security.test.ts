@@ -162,22 +162,31 @@ describe('Desktop Security Policies', () => {
 
   it('creates frozen desktop API with exact keys and routes to shared channels', async () => {
     const invoke = vi.fn(async () => ({ ok: true }));
-    const api = createDesktopApi(invoke, 'win32');
+    let subscribed: ((p: { command: string; filePath?: string }) => void) | null = null;
+    const unsubSpy = vi.fn();
+    const api = createDesktopApi(invoke, 'win32', (listener) => {
+      subscribed = listener as (p: { command: string; filePath?: string }) => void;
+      return unsubSpy;
+    });
 
     expect(Object.isFrozen(api)).toBe(true);
     expect(Object.keys(api).sort()).toEqual([
+      'checkForUpdates',
+      'confirmClose',
       'createProject',
       'exportProject',
       'getAppInfo',
       'getRecentProjects',
       'importProject',
       'isDesktop',
+      'onMenuCommand',
       'openExternal',
       'openProject',
       'platform',
       'removeRecentProject',
       'saveProject',
       'saveProjectAs',
+      'setDirtyState',
       'validateProject',
     ]);
     expect(api.isDesktop).toBe(true);
@@ -193,6 +202,22 @@ describe('Desktop Security Policies', () => {
     expect(invoke).toHaveBeenCalledWith(DESKTOP_IPC_CHANNELS.GET_RECENT_PROJECTS);
     await api.removeRecentProject('C:\\Cases\\a.beboard');
     expect(invoke).toHaveBeenCalledWith(DESKTOP_IPC_CHANNELS.REMOVE_RECENT_PROJECT, { filePath: 'C:\\Cases\\a.beboard' });
+    await api.setDirtyState(true);
+    expect(invoke).toHaveBeenCalledWith(DESKTOP_IPC_CHANNELS.SET_DIRTY_STATE, { dirty: true });
+    await api.confirmClose();
+    expect(invoke).toHaveBeenCalledWith(DESKTOP_IPC_CHANNELS.CONFIRM_CLOSE);
+    await api.checkForUpdates();
+    expect(invoke).toHaveBeenCalledWith(DESKTOP_IPC_CHANNELS.CHECK_FOR_UPDATES);
+
+    const listener = vi.fn();
+    const unsub = api.onMenuCommand(listener);
+    expect(subscribed).not.toBeNull();
+    subscribed!({ command: 'open-about' });
+    subscribed!({ command: 'not-allowed-command' });
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledWith({ command: 'open-about' });
+    unsub();
+    expect(unsubSpy).toHaveBeenCalledTimes(1);
   });
 
   it('enforces exact secure BrowserWindow flags and responsive sizing', () => {
@@ -209,7 +234,7 @@ describe('Desktop Security Policies', () => {
       isPackaged: true,
     });
     expect(prodOpts.show).toBe(false);
-    expect(prodOpts.autoHideMenuBar).toBe(true);
+    expect(prodOpts.autoHideMenuBar).toBe(false);
     expect(prodOpts.webPreferences).toEqual({
       preload: 'C:/app/preload.cjs',
       nodeIntegration: false,

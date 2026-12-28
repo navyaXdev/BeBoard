@@ -42,18 +42,22 @@ try {
   const p2 = runPass(2, pass2File);
 
   const expectedKeys = [
+    'checkForUpdates',
+    'confirmClose',
     'createProject',
     'exportProject',
     'getAppInfo',
     'getRecentProjects',
     'importProject',
     'isDesktop',
+    'onMenuCommand',
     'openExternal',
     'openProject',
     'platform',
     'removeRecentProject',
     'saveProject',
     'saveProjectAs',
+    'setDirtyState',
     'validateProject',
   ];
   const r1 = p1.parsed;

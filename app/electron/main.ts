@@ -104,13 +104,19 @@ if (!gotLock) {
     }
 
     installWebContentsSecurity(target.allowedOrigin, logger);
-    registerDesktopIpcHandlers({
+    const handles = registerDesktopIpcHandlers({
       getMainWindow: () => mainWindow,
       allowedOrigin: target.allowedOrigin,
       logger,
     });
 
-    mainWindow = createMainWindow({ target, logger });
+    mainWindow = createMainWindow({
+      target,
+      logger,
+      lifecycle: handles.lifecycle,
+      sendMenuCommand: handles.sendMenuCommand,
+      onWindowStateChange: handles.refreshMenu,
+    });
     mainWindow.on('closed', () => {
       mainWindow = null;
     });

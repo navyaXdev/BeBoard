@@ -48,22 +48,6 @@ export function ActiveCaseBar() {
     };
   }, [activeCaseId, desktop]);
 
-  useEffect(() => {
-    if (!desktop) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        if (e.shiftKey) {
-          void saveActiveCaseNativeAs();
-        } else {
-          void saveActiveCaseNative();
-        }
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [desktop]);
-
   const activeCase = cases.find((c) => c.id === activeCaseId) ?? null;
 
   const handleReturnHome = async () => {

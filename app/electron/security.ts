@@ -242,6 +242,14 @@ export function createBrowserWindowOptions(params: {
   workAreaWidth: number;
   workAreaHeight: number;
   isPackaged: boolean;
+  initialBounds?: {
+    width: number;
+    height: number;
+    x?: number;
+    y?: number;
+  };
+  maxWidth?: number;
+  maxHeight?: number;
 }) {
   const size = computeInitialWindowSize(params.workAreaWidth, params.workAreaHeight);
   const webPreferences: SecureWebPreferences = {
@@ -255,17 +263,25 @@ export function createBrowserWindowOptions(params: {
     devTools: !params.isPackaged,
   };
 
+  const width = params.initialBounds?.width ?? size.width;
+  const height = params.initialBounds?.height ?? size.height;
+  const hasPos =
+    typeof params.initialBounds?.x === 'number' &&
+    typeof params.initialBounds?.y === 'number';
+
   return {
-    width: size.width,
-    height: size.height,
+    width,
+    height,
+    ...(hasPos ? { x: params.initialBounds!.x, y: params.initialBounds!.y } : { center: true }),
     minWidth: size.minWidth,
     minHeight: size.minHeight,
-    center: true,
+    ...(typeof params.maxWidth === 'number' ? { maxWidth: params.maxWidth } : {}),
+    ...(typeof params.maxHeight === 'number' ? { maxHeight: params.maxHeight } : {}),
     show: false,
     backgroundColor: '#121815',
     title: 'BeBoard',
     icon: params.iconPath,
-    autoHideMenuBar: true,
+    autoHideMenuBar: false,
     webPreferences,
   };
 }

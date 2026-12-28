@@ -1,11 +1,13 @@
 import {
   DESKTOP_IPC_CHANNELS,
+  isAllowedMenuCommand,
   type BeBoardDesktopApi,
   type DesktopAppInfo,
   type DesktopCreateProjectRequest,
   type DesktopCreateProjectResult,
   type DesktopExportProjectRequest,
   type DesktopExportProjectResult,
+  type DesktopMenuCommandPayload,
   type DesktopOpenExternalResult,
   type DesktopOpenProjectRequest,
   type DesktopOpenProjectResult,
@@ -13,10 +15,17 @@ import {
   type DesktopSaveProjectAsRequest,
   type DesktopSaveProjectRequest,
   type DesktopSaveProjectResult,
+  type DesktopSimpleOkResult,
+  type DesktopUpdateCheckResult,
   type DesktopValidateProjectResult,
 } from './ipcChannels';
 
 export type DesktopInvokeFn = (channel: string, payload?: unknown) => Promise<unknown>;
+export type DesktopSubscribeMenuFn = (
+  listener: (payload: DesktopMenuCommandPayload) => void
+) => () => void;
+
+const NOOP_UNSUBSCRIBE = () => {};
 
 /**
  * Pure factory creating the single frozen `window.beboardDesktop` bridge.
@@ -24,7 +33,8 @@ export type DesktopInvokeFn = (channel: string, payload?: unknown) => Promise<un
  */
 export function createDesktopApi(
   invoke: DesktopInvokeFn,
-  platform: string
+  platform: string,
+  subscribeMenuCommand?: DesktopSubscribeMenuFn
 ): Readonly<BeBoardDesktopApi> {
   const api: BeBoardDesktopApi = {
     isDesktop: true,
@@ -67,6 +77,30 @@ export function createDesktopApi(
       return invoke(DESKTOP_IPC_CHANNELS.VALIDATE_PROJECT, {
         filePath,
       }) as Promise<DesktopValidateProjectResult>;
+    },
+    setDirtyState(dirty: boolean): Promise<DesktopSimpleOkResult> {
+      return invoke(DESKTOP_IPC_CHANNELS.SET_DIRTY_STATE, {
+        dirty: Boolean(dirty),
+      }) as Promise<DesktopSimpleOkResult>;
+    },
+    confirmClose(): Promise<DesktopSimpleOkResult> {
+      return invoke(DESKTOP_IPC_CHANNELS.CONFIRM_CLOSE) as Promise<DesktopSimpleOkResult>;
+    },
+    checkForUpdates(): Promise<DesktopUpdateCheckResult> {
+      return invoke(DESKTOP_IPC_CHANNELS.CHECK_FOR_UPDATES) as Promise<DesktopUpdateCheckResult>;
+    },
+    onMenuCommand(listener: (payload: DesktopMenuCommandPayload) => void): () => void {
+      if (typeof listener !== 'function' || !subscribeMenuCommand) {
+        return NOOP_UNSUBSCRIBE;
+      }
+      return subscribeMenuCommand((raw) => {
+        if (!raw || !isAllowedMenuCommand(raw.command)) return;
+        const safePayload: DesktopMenuCommandPayload =
+          typeof raw.filePath === 'string' && raw.filePath.length > 0
+            ? { command: raw.command, filePath: raw.filePath }
+            : { command: raw.command };
+        listener(safePayload);
+      });
     },
   };
   return Object.freeze(api);

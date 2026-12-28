@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
-import { Archive, HardDrive, Moon, Settings2, Sun, X } from 'lucide-react';
+import { Archive, HardDrive, Info, Moon, Settings2, Sun, X } from 'lucide-react';
+import pkg from '../../../package.json';
 import { useThemeStore } from '../../store/useThemeStore';
+import { isDesktopApp } from '../../utils/desktopProjectBridge';
 import { readLegacyMigrationRecord } from '../../utils/legacyMigration';
 import { BeBoardLogo } from '../ui/BeBoardLogo';
 
@@ -79,16 +81,31 @@ export function SettingsDialog({
         </div>
 
         <div className="space-y-4">
-          <div className="flex items-center gap-3.5 rounded-[5px] border border-[var(--hud-paper-border)]/45 bg-[var(--hud-surface-recessed)]/45 p-3.5">
-            <BeBoardLogo size="sm" className="h-10 w-auto" alt="BeBoard" />
-            <div className="min-w-0">
-              <p className="font-hud-heading text-[15px] leading-tight tracking-[0.08em] text-[var(--hud-ink)]">
-                BeBoard
-              </p>
-              <p className="font-hud-data text-xs font-semibold text-[var(--hud-ink-soft)]">
-                3D Investigation &amp; Planning Workspace · v0.1.0
-              </p>
+          <div className="flex items-center justify-between gap-3.5 rounded-[5px] border border-[var(--hud-paper-border)]/45 bg-[var(--hud-surface-recessed)]/45 p-3.5">
+            <div className="flex min-w-0 items-center gap-3.5">
+              <BeBoardLogo size="sm" className="h-10 w-auto" alt="BeBoard" />
+              <div className="min-w-0">
+                <p className="font-hud-heading text-[15px] leading-tight tracking-[0.08em] text-[var(--hud-ink)]">
+                  BeBoard
+                </p>
+                <p className="font-hud-data text-xs font-semibold text-[var(--hud-ink-soft)]">
+                  3D Investigation &amp; Planning Workspace · v{pkg.version}
+                </p>
+              </div>
             </div>
+            {isDesktopApp() && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  window.dispatchEvent(new CustomEvent('beboard:desktop-open-about'));
+                }}
+                className="hud-key flex h-8 shrink-0 items-center gap-1.5 rounded-[4px] px-2.5 font-hud-heading text-[10px] tracking-[0.08em]"
+              >
+                <Info className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>About</span>
+              </button>
+            )}
           </div>
 
           <div className="rounded-[5px] border border-[var(--hud-paper-border)]/45 bg-[var(--hud-surface-recessed)]/45 p-4">

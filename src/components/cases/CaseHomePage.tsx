@@ -81,11 +81,20 @@ export function CaseHomePage() {
   useEffect(() => {
     if (!desktop) return;
     let active = true;
-    void window.beboardDesktop?.getRecentProjects().then((res) => {
-      if (active && res.ok) setRecentFiles(res.projects);
-    });
+    const refreshRecent = () => {
+      void window.beboardDesktop?.getRecentProjects().then((res) => {
+        if (active && res.ok) setRecentFiles(res.projects);
+      });
+    };
+    refreshRecent();
+
+    const onOpenNew = () => setIsNewOpen(true);
+    window.addEventListener('beboard:desktop-new-project', onOpenNew);
+    window.addEventListener('beboard:desktop-recent-changed', refreshRecent);
     return () => {
       active = false;
+      window.removeEventListener('beboard:desktop-new-project', onOpenNew);
+      window.removeEventListener('beboard:desktop-recent-changed', refreshRecent);
     };
   }, [desktop, cases.length]);
 

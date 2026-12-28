@@ -1,3 +1,8 @@
+import type { DesktopUpdateCheckResult } from '../updateService';
+import type { DesktopVersionInfo, ReleaseChannel } from './versionInfo';
+
+export type { DesktopUpdateCheckResult, DesktopVersionInfo, ReleaseChannel };
+
 export const DESKTOP_IPC_CHANNELS = {
   GET_APP_INFO: 'desktop:get-app-info',
   OPEN_EXTERNAL: 'desktop:open-external',
@@ -10,12 +15,54 @@ export const DESKTOP_IPC_CHANNELS = {
   GET_RECENT_PROJECTS: 'desktop:project:recent:list',
   REMOVE_RECENT_PROJECT: 'desktop:project:recent:remove',
   VALIDATE_PROJECT: 'desktop:project:validate',
+  SET_DIRTY_STATE: 'desktop:window:set-dirty',
+  CONFIRM_CLOSE: 'desktop:window:confirm-close',
+  CHECK_FOR_UPDATES: 'desktop:updates:check',
+  MENU_COMMAND: 'desktop:menu:command',
 } as const;
+
+export const ALLOWED_MENU_COMMANDS = [
+  'new-project',
+  'open-project',
+  'open-recent',
+  'save-project',
+  'save-project-as',
+  'import-project',
+  'export-project',
+  'close-project',
+  'edit-undo',
+  'edit-redo',
+  'open-about',
+  'open-release-notes',
+  'open-documentation',
+  'check-for-updates',
+  'request-save-and-close',
+  'recent-changed',
+] as const;
+
+export type DesktopMenuCommand = (typeof ALLOWED_MENU_COMMANDS)[number];
+
+const MENU_COMMAND_SET: ReadonlySet<string> = new Set(ALLOWED_MENU_COMMANDS);
+
+export function isAllowedMenuCommand(value: unknown): value is DesktopMenuCommand {
+  return typeof value === 'string' && MENU_COMMAND_SET.has(value);
+}
+
+export interface DesktopMenuCommandPayload {
+  command: DesktopMenuCommand;
+  filePath?: string;
+}
 
 export interface DesktopAppInfo {
   appVersion: string;
   platform: string;
   isPackaged: boolean;
+  buildNumber: number;
+  channel: ReleaseChannel;
+  arch: string;
+  electronVersion: string;
+  copyright: string;
+  displayVersion: string;
 }
 
 export interface DesktopOpenExternalRequest {
@@ -136,6 +183,11 @@ export interface DesktopValidateProjectResult {
   error?: string;
 }
 
+export interface DesktopSimpleOkResult {
+  ok: boolean;
+  error?: string;
+}
+
 export interface DesktopIpcError {
   ok: false;
   error: string;
@@ -155,6 +207,10 @@ export interface BeBoardDesktopApi {
   getRecentProjects(): Promise<DesktopRecentProjectsResult>;
   removeRecentProject(filePath: string): Promise<DesktopRecentProjectsResult>;
   validateProject(filePath: string): Promise<DesktopValidateProjectResult>;
+  setDirtyState(dirty: boolean): Promise<DesktopSimpleOkResult>;
+  confirmClose(): Promise<DesktopSimpleOkResult>;
+  checkForUpdates(): Promise<DesktopUpdateCheckResult>;
+  onMenuCommand(listener: (payload: DesktopMenuCommandPayload) => void): () => void;
 }
 
 export const APP_SCHEME = 'app';
